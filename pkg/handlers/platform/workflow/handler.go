@@ -173,15 +173,35 @@ func (h *handler) handle(ctx context.Context, item operation.Item, extension *pl
 	// tracks the effective state, which honors the chart-requirement dependency order - the workflow does
 	// not hibernate while something still depends on it, and does not wake while something it requires is
 	// still hibernated. The Hibernated condition is what gates passing the hibernated flag to the chart.
-	if updateHibernatingCondition(&status.Conditions, extension.Spec.IsHibernated()) {
+	// The request is the workflow's own spec.hibernate OR the parent deployment's spec.hibernate, so a
+	// deployment-level hibernate pulls its workflows down (in dependency order) and wakes them back up.
+	hibernate := extension.Spec.IsHibernated() || h.deploymentHibernate(ctx, extension)
+
+	if updateHibernatingCondition(&status.Conditions, hibernate) {
 		changed = true
 	}
 
-	if updateHibernatedCondition(&status.Conditions, h.evaluateHibernated(item, extension, status)) {
+	if updateHibernatedCondition(&status.Conditions, h.evaluateHibernated(item, extension, status, hibernate)) {
 		changed = true
 	}
 
 	return changed, err
+}
+
+// deploymentHibernate reports whether the parent ArangoDeployment requests hibernation. A
+// deployment-level spec.hibernate forces the workflow to hibernate regardless of its own spec.hibernate.
+// Any lookup failure (missing reference, not found) is treated as "not hibernating".
+func (h *handler) deploymentHibernate(ctx context.Context, extension *platformApi.ArangoPlatformWorkflow) bool {
+	if extension.Spec.Deployment == nil {
+		return false
+	}
+
+	depl, err := h.client.DatabaseV1().ArangoDeployments(extension.GetNamespace()).Get(ctx, extension.Spec.Deployment.GetName(), meta.GetOptions{})
+	if err != nil {
+		return false
+	}
+
+	return depl.Spec.IsHibernate()
 }
 
 // updateHibernatingCondition reflects the requested hibernation state on the Hibernating status condition.
@@ -207,7 +227,7 @@ func updateHibernatedCondition(conditions *api.ConditionList, hibernated bool) b
 
 // evaluateHibernated returns the effective Hibernated state for the workflow, honoring the chart-requirement
 // dependency order across the services and workflows sharing the cache.
-func (h *handler) evaluateHibernated(item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus) bool {
+func (h *handler) evaluateHibernated(item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, hibernate bool) bool {
 	var requirements platformApi.ChartDetailsPlatformRequirements
 	if info := status.ChartInfo; info != nil {
 		requirements = info.Details.GetPlatform().GetRequirements()
@@ -219,7 +239,7 @@ func (h *handler) evaluateHibernated(item operation.Item, extension *platformApi
 		Name:       item.Name,
 		Chart:      extension.Spec.Chart.GetName(),
 		Requires:   platform.CustomRequirementCharts(requirements),
-		Hibernate:  extension.Spec.IsHibernated(),
+		Hibernate:  hibernate,
 		Hibernated: status.Conditions.IsTrue(platformApi.HibernatedCondition),
 	})
 }
@@ -529,6 +549,8 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 			Deployment: types.ServicePlatformDeployment{
 				Name: depl.GetName(),
 			},
+			// The effective hibernated state, condition-gated and honoring chart-requirement ordering.
+			// The parent deployment's hibernate is already folded into that condition (see handle).
 			Hibernated: status.Conditions.IsTrue(platformApi.HibernatedCondition),
 		},
 	}.Values()
