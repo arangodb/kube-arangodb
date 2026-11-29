@@ -57,9 +57,15 @@ func internalSidecarStorageV2Args(storage *platformApi.ArangoPlatformStorage) k8
 		options.Add("--storage.v2.s3.region", s3.GetRegion())
 		options.Add("--storage.v2.s3.bucket.name", s3.GetBucketName())
 		options.Add("--storage.v2.s3.bucket.prefix", s3.GetBucketPrefix())
-		options.Add("--storage.v2.s3.provider.type", string(aws.ProviderTypeFile))
-		options.Add("--storage.v2.s3.provider.file.access-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsAccessKey))
-		options.Add("--storage.v2.s3.provider.file.secret-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsSecretKey))
+		if s3.GetEnvAuth() {
+			// Resolve credentials via the AWS SDK default chain (Pod Identity / IRSA / env / instance role);
+			// no credentials secret is mounted.
+			options.Add("--storage.v2.s3.provider.type", string(aws.ProviderTypeDefault))
+		} else {
+			options.Add("--storage.v2.s3.provider.type", string(aws.ProviderTypeFile))
+			options.Add("--storage.v2.s3.provider.file.access-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsAccessKey))
+			options.Add("--storage.v2.s3.provider.file.secret-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsSecretKey))
+		}
 
 		if !s3.GetCASecret().IsEmpty() {
 			options.Add("--storage.v2.s3.ca", filepath.Join(internalSidecarStorageCAPath, utilConstants.SecretCACertificate))
@@ -102,12 +108,14 @@ func internalSidecarStorageV2Volumes(storage *platformApi.ArangoPlatformStorage)
 	var volumeMounts []core.VolumeMount
 
 	if s3 := storage.Spec.GetBackend().GetS3(); s3 != nil {
-		secretObj := s3.GetCredentialsSecret()
-		volumes = append(volumes, k8sutil.CreateVolumeWithSecret(internalSidecarStorageCredentialsMount, secretObj.GetName()))
-		volumeMounts = append(volumeMounts, core.VolumeMount{
-			Name:      internalSidecarStorageCredentialsMount,
-			MountPath: internalSidecarStorageCredentialsPath,
-		})
+		if !s3.GetEnvAuth() {
+			secretObj := s3.GetCredentialsSecret()
+			volumes = append(volumes, k8sutil.CreateVolumeWithSecret(internalSidecarStorageCredentialsMount, secretObj.GetName()))
+			volumeMounts = append(volumeMounts, core.VolumeMount{
+				Name:      internalSidecarStorageCredentialsMount,
+				MountPath: internalSidecarStorageCredentialsPath,
+			})
+		}
 
 		if caSecret := s3.GetCASecret(); !caSecret.IsEmpty() {
 			volumes = append(volumes, k8sutil.CreateVolumeWithSecret(internalSidecarStorageCAMount, caSecret.GetName()))

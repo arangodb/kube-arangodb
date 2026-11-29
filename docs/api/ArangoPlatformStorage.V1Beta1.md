@@ -115,7 +115,7 @@ ProjectID specifies the GCP ProjectID
 
 ### .spec.backend.s3.allowInsecure
 
-Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/platform/v1beta1/storage_spec_backend_s3.go#L49)</sup>
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/platform/v1beta1/storage_spec_backend_s3.go#L55)</sup>
 
 AllowInsecure if set to true, the Endpoint certificates won't be checked
 
@@ -171,9 +171,21 @@ Endpoint specifies the S3 API-compatible endpoint which implements storage
 
 ***
 
+### .spec.backend.s3.envAuth
+
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/platform/v1beta1/storage_spec_backend_s3.go#L52)</sup>
+
+EnvAuth, if set to true, authenticates against the S3 API through the AWS SDK default credential
+chain (environment variables, EKS Pod Identity, IRSA web identity, instance role) instead of a
+static-key CredentialsSecret. When enabled, CredentialsSecret is optional and ignored.
+
+Default Value: `false`
+
+***
+
 ### .spec.backend.s3.region
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/platform/v1beta1/storage_spec_backend_s3.go#L61)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/platform/v1beta1/storage_spec_backend_s3.go#L67)</sup>
 
 Region defines the availability zone name.
 

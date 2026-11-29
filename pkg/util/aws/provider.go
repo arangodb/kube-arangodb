@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -32,6 +32,10 @@ const (
 	ProviderTypeConfig ProviderType = "config"
 	ProviderTypeStatic ProviderType = "static"
 	ProviderTypeFile   ProviderType = "file"
+	// ProviderTypeDefault lets the AWS SDK resolve credentials through its default credential chain
+	// (environment variables, EKS Pod Identity, IRSA web identity, instance role). No explicit
+	// credentials are supplied.
+	ProviderTypeDefault ProviderType = "default"
 )
 
 type Provider struct {
@@ -52,6 +56,9 @@ func (p Provider) provider() (credentials.Provider, error) {
 		return p.Static.provider()
 	case ProviderTypeFile:
 		return p.File.provider()
+	case ProviderTypeDefault:
+		// No explicit provider: the session resolves credentials via the SDK default chain.
+		return nil, nil
 	default:
 		return nil, errors.Errorf("Unknown provider: %s", p.Type)
 	}

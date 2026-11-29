@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -48,4 +48,43 @@ func Test_ArangoPlatformStorageSpec(t *testing.T) {
 		BucketName: util.NewType("bucket"),
 	}
 	require.NoError(t, s.Validate())
+}
+
+func Test_ArangoPlatformStorageSpecBackendS3_EnvAuth(t *testing.T) {
+	base := func() *ArangoPlatformStorageSpecBackendS3 {
+		return &ArangoPlatformStorageSpecBackendS3{
+			Endpoint:   util.NewType("https://s3.example.com"),
+			BucketName: util.NewType("bucket"),
+		}
+	}
+
+	t.Run("Default is static credentials", func(t *testing.T) {
+		require.False(t, base().GetEnvAuth())
+	})
+
+	t.Run("Static mode requires credentialsSecret", func(t *testing.T) {
+		s := base()
+		require.Error(t, s.Validate(), "a credentialsSecret is required when envAuth is disabled")
+	})
+
+	t.Run("EnvAuth makes credentialsSecret optional", func(t *testing.T) {
+		s := base()
+		s.EnvAuth = util.NewType(true)
+		require.NoError(t, s.Validate())
+		require.True(t, s.GetCredentialsSecret().IsEmpty())
+	})
+
+	t.Run("EnvAuth with a credentialsSecret is still accepted but ignored", func(t *testing.T) {
+		s := base()
+		s.EnvAuth = util.NewType(true)
+		s.CredentialsSecret = &sharedApi.Object{Name: "a-secret"}
+		require.NoError(t, s.Validate())
+	})
+
+	t.Run("EnvAuth validates a provided credentialsSecret shape", func(t *testing.T) {
+		s := base()
+		s.EnvAuth = util.NewType(true)
+		s.CredentialsSecret = &sharedApi.Object{Name: "Invalid_Name"}
+		require.Error(t, s.Validate())
+	})
 }

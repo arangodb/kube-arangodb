@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -38,12 +38,18 @@ type ArangoPlatformStorageSpecBackendS3 struct {
 	// Endpoint specifies the S3 API-compatible endpoint which implements storage
 	// +doc/required
 	Endpoint *string `json:"endpoint"`
-	// CredentialsSecret specifies the Kubernetes Secret containing AccessKey and SecretKey for S3 API authorization
-	// +doc/required
+	// CredentialsSecret specifies the Kubernetes Secret containing AccessKey and SecretKey for S3 API authorization.
+	// Required unless EnvAuth is enabled, in which case it is optional and ignored.
+	// +doc/default: nil
 	// +doc/skip: namespace
 	// +doc/skip: uid
 	// +doc/skip: checksum
-	CredentialsSecret *sharedApi.Object `json:"credentialsSecret"`
+	CredentialsSecret *sharedApi.Object `json:"credentialsSecret,omitempty"`
+	// EnvAuth, if set to true, authenticates against the S3 API through the AWS SDK default credential
+	// chain (environment variables, EKS Pod Identity, IRSA web identity, instance role) instead of a
+	// static-key CredentialsSecret. When enabled, CredentialsSecret is optional and ignored.
+	// +doc/default: false
+	EnvAuth *bool `json:"envAuth,omitempty"`
 	// AllowInsecure if set to true, the Endpoint certificates won't be checked
 	// +doc/default: false
 	AllowInsecure *bool `json:"allowInsecure,omitempty"`
@@ -75,9 +81,18 @@ func (s *ArangoPlatformStorageSpecBackendS3) Validate() error {
 	}
 
 	errs = append(errs,
-		shared.PrefixResourceErrors("credentialsSecret", s.GetCredentialsSecret().Validate()),
 		shared.PrefixResourceError("bucketName", shared.ValidateRequired(s.BucketName, shared.ValidateResourceName)),
 	)
+
+	if s.GetEnvAuth() {
+		// Credentials are resolved from the environment; a CredentialsSecret is optional, but validate
+		// its shape when one is nevertheless provided.
+		if cred := s.GetCredentialsSecret(); !cred.IsEmpty() {
+			errs = append(errs, shared.PrefixResourceErrors("credentialsSecret", cred.Validate()))
+		}
+	} else {
+		errs = append(errs, shared.PrefixResourceErrors("credentialsSecret", s.GetCredentialsSecret().Validate()))
+	}
 
 	if caSecret := s.GetCASecret(); !caSecret.IsEmpty() {
 		errs = append(errs, shared.PrefixResourceErrors("caSecret", caSecret.Validate()))
@@ -112,6 +127,13 @@ func (s *ArangoPlatformStorageSpecBackendS3) GetCredentialsSecret() *sharedApi.O
 		return &sharedApi.Object{}
 	}
 	return s.CredentialsSecret
+}
+
+func (s *ArangoPlatformStorageSpecBackendS3) GetEnvAuth() bool {
+	if s == nil || s.EnvAuth == nil {
+		return false
+	}
+	return *s.EnvAuth
 }
 
 func (s *ArangoPlatformStorageSpecBackendS3) GetAllowInsecure() bool {
