@@ -22,7 +22,7 @@ package s3
 
 import (
 	"context"
-	"net/http"
+	goHttp "net/http"
 	goStrings "strings"
 	"testing"
 
@@ -81,7 +81,7 @@ func Test_callerIdentity(t *testing.T) {
 }
 
 func runUserAgentHandler(t *testing.T, ctx context.Context) string {
-	httpReq, err := http.NewRequest(http.MethodGet, "https://s3.example.com", nil)
+	httpReq, err := goHttp.NewRequest(goHttp.MethodGet, "https://s3.example.com", nil)
 	require.NoError(t, err)
 
 	req := &request.Request{HTTPRequest: httpReq}
