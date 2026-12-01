@@ -78,7 +78,7 @@ func Test_createInternalSidecarArgs_PassSidecarDebugOptions(t *testing.T) {
 		*features.PassSidecarDebugOptions().EnabledPointer() = false
 		setConfiguredLogLevels(t, "debug")
 
-		args := createInternalSidecarArgs(api.DeploymentSpec{}, api.ServerGroupSpec{}, nil)
+		args := createInternalSidecarArgs(api.DeploymentSpec{}, api.ServerGroupSpec{}, nil, false)
 		require.Zero(t, countLevels(args), "no --log.level must be emitted while the feature is disabled")
 	})
 
@@ -86,7 +86,7 @@ func Test_createInternalSidecarArgs_PassSidecarDebugOptions(t *testing.T) {
 		*features.PassSidecarDebugOptions().EnabledPointer() = true
 		setConfiguredLogLevels(t, "debug")
 
-		args := createInternalSidecarArgs(api.DeploymentSpec{}, api.ServerGroupSpec{}, nil)
+		args := createInternalSidecarArgs(api.DeploymentSpec{}, api.ServerGroupSpec{}, nil, false)
 		require.True(t, hasArg(args, "--log.level=debug"))
 		require.Equal(t, 1, countLevels(args))
 	})
@@ -95,7 +95,7 @@ func Test_createInternalSidecarArgs_PassSidecarDebugOptions(t *testing.T) {
 		*features.PassSidecarDebugOptions().EnabledPointer() = true
 		setConfiguredLogLevels(t, "info", "grpc-service=debug")
 
-		args := createInternalSidecarArgs(api.DeploymentSpec{}, api.ServerGroupSpec{}, nil)
+		args := createInternalSidecarArgs(api.DeploymentSpec{}, api.ServerGroupSpec{}, nil, false)
 		require.True(t, hasArg(args, "--log.level=info"))
 		require.True(t, hasArg(args, "--log.level=grpc-service=debug"))
 		require.Equal(t, 2, countLevels(args))

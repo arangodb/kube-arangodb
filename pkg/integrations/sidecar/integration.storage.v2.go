@@ -47,6 +47,11 @@ const (
 type IntegrationStorageV2 struct {
 	Core    *Core
 	Storage *platformApi.ArangoPlatformStorage
+
+	// EnvAuth, when true, wires the S3 backend to resolve credentials through the AWS SDK default chain
+	// (Pod Identity / IRSA / env / instance role) instead of the mounted accessKey/secretKey. It is
+	// derived by the operator from the AWS_ENV_AUTH marker in the credentials Secret, not from the API.
+	EnvAuth bool
 }
 
 func (i IntegrationStorageV2) Name() []string {
@@ -112,9 +117,9 @@ func (i IntegrationStorageV2) Envs() ([]core.EnvVar, error) {
 			},
 		)
 
-		if s3.GetEnvAuth() {
+		if i.EnvAuth {
 			// Resolve credentials via the AWS SDK default chain (Pod Identity / IRSA / env / instance role);
-			// no credentials secret is mounted.
+			// the credentials secret (which carries only the AWS_ENV_AUTH marker) is not mounted.
 			envs = append(envs,
 				core.EnvVar{
 					Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_TYPE",
@@ -248,7 +253,7 @@ func (i IntegrationStorageV2) Volumes() ([]core.Volume, []core.VolumeMount, erro
 	var volumes []core.Volume
 
 	if s := i.Storage.Spec.GetBackend().GetS3(); s != nil {
-		if !s.GetEnvAuth() {
+		if !i.EnvAuth {
 			secretObj := s.GetCredentialsSecret()
 			if secretObj.GetNamespace(i.Storage) != i.Storage.GetNamespace() {
 				return nil, nil, errors.New("secrets from different namespace are not supported yet")

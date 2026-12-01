@@ -732,11 +732,6 @@ func (in *ArangoPlatformStorageSpecBackendS3) DeepCopyInto(out *ArangoPlatformSt
 		*out = new(v1.Object)
 		(*in).DeepCopyInto(*out)
 	}
-	if in.EnvAuth != nil {
-		in, out := &in.EnvAuth, &out.EnvAuth
-		*out = new(bool)
-		**out = **in
-	}
 	if in.AllowInsecure != nil {
 		in, out := &in.AllowInsecure, &out.AllowInsecure
 		*out = new(bool)

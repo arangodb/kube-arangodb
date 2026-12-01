@@ -82,6 +82,11 @@ const (
 
 	SecretCredentialsAccessKey = "accessKey" // Key in Secret used to store an S3 API access key
 	SecretCredentialsSecretKey = "secretKey" // Key in Secret used to store an S3 API secret key
+	// SecretCredentialsS3EnvAuth, when present in the S3 credentials Secret with a truthy value, makes the
+	// platform storage S3 backend resolve credentials through the AWS SDK default chain (environment
+	// variables, EKS Pod Identity, IRSA web identity, instance role) instead of the accessKey/secretKey
+	// pair. It is a Secret-data flag, so enabling it requires no ArangoPlatformStorage API change.
+	SecretCredentialsS3EnvAuth = "AWS_ENV_AUTH"
 
 	SecretCredentialsServiceAccount = "serviceAccount" // Key in Secret used to store an GCS ServiceAccount File
 

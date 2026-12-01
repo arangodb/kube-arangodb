@@ -606,8 +606,9 @@ func (m *MemberArangoDPod) createServingSidecarExporter() (*core.Container, []co
 	image := m.context.GetOperatorImage()
 
 	storage := m.getInternalSidecarStorage()
+	storageEnvAuth := storageS3EnvAuth(m.context.ACS().CurrentClusterCache(), storage)
 
-	args := createInternalSidecarArgs(m.Deployment, m.GroupSpec, storage)
+	args := createInternalSidecarArgs(m.Deployment, m.GroupSpec, storage, storageEnvAuth)
 
 	baseResources := kresources.CleanContainerResource(
 		kresources.UpscaleResourceRequirements(
@@ -633,7 +634,7 @@ func (m *MemberArangoDPod) createServingSidecarExporter() (*core.Container, []co
 
 	var volumes []core.Volume
 	if storage != nil {
-		vols, mounts := internalSidecarStorageV2Volumes(storage)
+		vols, mounts := internalSidecarStorageV2Volumes(storage, storageEnvAuth)
 		volumes = append(volumes, vols...)
 		c.VolumeMounts = append(c.VolumeMounts, mounts...)
 	}

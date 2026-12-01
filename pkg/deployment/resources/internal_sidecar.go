@@ -39,7 +39,7 @@ import (
 	kresources "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/resources"
 )
 
-func createInternalSidecarArgs(spec api.DeploymentSpec, groupSpec api.ServerGroupSpec, storage *platformApi.ArangoPlatformStorage) []string {
+func createInternalSidecarArgs(spec api.DeploymentSpec, groupSpec api.ServerGroupSpec, storage *platformApi.ArangoPlatformStorage, storageEnvAuth bool) []string {
 	options := k8sutil.CreateOptionPairs(64)
 
 	if spec.Authentication.IsAuthenticated() {
@@ -79,7 +79,7 @@ func createInternalSidecarArgs(spec api.DeploymentSpec, groupSpec api.ServerGrou
 	options.Addf("--sidecar.gateway.external.address", "0.0.0.0:%d", shared.InternalSidecarContainerPortHTTPExternal)
 
 	if storage != nil {
-		options.Merge(internalSidecarStorageV2Args(storage))
+		options.Merge(internalSidecarStorageV2Args(storage, storageEnvAuth))
 	}
 
 	return options.AsArgs()

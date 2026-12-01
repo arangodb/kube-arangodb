@@ -58,9 +58,7 @@ v1alpha1:
                       - name
                     type: object
                   credentialsSecret:
-                    description: |-
-                      CredentialsSecret specifies the Kubernetes Secret containing AccessKey and SecretKey for S3 API authorization.
-                      Required unless EnvAuth is enabled, in which case it is optional and ignored.
+                    description: CredentialsSecret specifies the Kubernetes Secret containing AccessKey and SecretKey for S3 API authorization
                     properties:
                       name:
                         description: Name of the object
@@ -71,17 +69,12 @@ v1alpha1:
                   endpoint:
                     description: Endpoint specifies the S3 API-compatible endpoint which implements storage
                     type: string
-                  envAuth:
-                    description: |-
-                      EnvAuth, if set to true, authenticates against the S3 API through the AWS SDK default credential
-                      chain (environment variables, EKS Pod Identity, IRSA web identity, instance role) instead of a
-                      static-key CredentialsSecret. When enabled, CredentialsSecret is optional and ignored.
-                    type: boolean
                   region:
                     description: Region defines the availability zone name.
                     type: string
                 required:
                   - bucketName
+                  - credentialsSecret
                   - endpoint
                 type: object
             type: object
@@ -200,9 +193,7 @@ v1beta1:
                       - name
                     type: object
                   credentialsSecret:
-                    description: |-
-                      CredentialsSecret specifies the Kubernetes Secret containing AccessKey and SecretKey for S3 API authorization.
-                      Required unless EnvAuth is enabled, in which case it is optional and ignored.
+                    description: CredentialsSecret specifies the Kubernetes Secret containing AccessKey and SecretKey for S3 API authorization
                     properties:
                       name:
                         description: Name of the object
@@ -213,17 +204,12 @@ v1beta1:
                   endpoint:
                     description: Endpoint specifies the S3 API-compatible endpoint which implements storage
                     type: string
-                  envAuth:
-                    description: |-
-                      EnvAuth, if set to true, authenticates against the S3 API through the AWS SDK default credential
-                      chain (environment variables, EKS Pod Identity, IRSA web identity, instance role) instead of a
-                      static-key CredentialsSecret. When enabled, CredentialsSecret is optional and ignored.
-                    type: boolean
                   region:
                     description: Region defines the availability zone name.
                     type: string
                 required:
                   - bucketName
+                  - credentialsSecret
                   - endpoint
                 type: object
             type: object
