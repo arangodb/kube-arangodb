@@ -1,8 +1,8 @@
 ---
+grand_parent: Resources
 layout: page
 parent: CRD reference
 title: ArangoPermissionRoleGroupBinding V1Alpha1
-grand_parent: Resources
 ---
 
 # API Reference for ArangoPermissionRoleGroupBinding V1Alpha1

@@ -1,8 +1,8 @@
 ---
+grand_parent: Resources
 layout: page
 parent: CRD reference
 title: ArangoPlatform V1Beta1 Authentication ALB
-grand_parent: Resources
 ---
 
 # API Reference for ArangoPlatform V1Beta1 Authentication ALB

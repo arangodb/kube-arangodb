@@ -1,9 +1,9 @@
 ---
+has_children: true
 layout: page
 nav_order: 4
-title: List of all features
-has_children: true
 parent: Resources
+title: List of all features
 ---
 
 ## List of Community Edition features

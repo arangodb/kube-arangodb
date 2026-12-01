@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -42,9 +42,11 @@ func Test_GenerateFeaturesIndex(t *testing.T) {
 
 	const basePath = "docs/features"
 	writeFrontMatter(t, out, map[string]string{
-		"layout":    "page",
-		"title":     "List of all features",
-		"nav_order": "10",
+		"layout":       "page",
+		"title":        "List of all features",
+		"nav_order":    "4",
+		"has_children": "true",
+		"parent":       "Resources",
 	})
 
 	write(t, out, "## List of Community Edition features\n")

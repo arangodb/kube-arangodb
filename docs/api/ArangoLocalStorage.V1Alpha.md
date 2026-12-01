@@ -1,8 +1,8 @@
 ---
+grand_parent: Resources
 layout: page
 parent: CRD reference
 title: ArangoLocalStorage V1Alpha
-grand_parent: Resources
 ---
 
 # API Reference for ArangoLocalStorage V1Alpha

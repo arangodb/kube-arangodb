@@ -1,8 +1,8 @@
 ---
+grand_parent: Resources
 layout: page
 parent: CRD reference
 title: ArangoDeployment V1
-grand_parent: Resources
 ---
 
 # API Reference for ArangoDeployment V1

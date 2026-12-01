@@ -1,8 +1,8 @@
 ---
+grand_parent: Resources
 layout: page
 parent: CRD reference
 title: ArangoPlatformChart V1Beta1
-grand_parent: Resources
 ---
 
 # API Reference for ArangoPlatformChart V1Beta1
