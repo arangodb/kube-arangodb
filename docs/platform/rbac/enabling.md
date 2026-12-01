@@ -8,29 +8,43 @@ nav_order: 1
 
 # Enabling RBAC
 
-> **Alpha Feature** - RBAC is currently in alpha (`v1alpha1`). APIs, CRD schemas,
-> and behavior may change in future releases without notice.
+ArangoPlatform RBAC lets you control **who** (users and groups) can perform **which actions**
+(defined by roles and policies) against a deployment. This page shows how to turn it on, roll it out
+safely, and authenticate to the RBAC API.
 
-## Prerequisites
+> **Alpha feature.** RBAC is currently `v1alpha1`. APIs, CRD schemas, and behavior may change in future
+> releases without notice.
 
-RBAC authorization requires:
-- Gateway integration enabled on the ArangoDeployment
-- Integration sidecar running alongside the deployment
+## How it works at a glance
 
-## Feature Flags
+RBAC is evaluated by the **authorization integration sidecar** that runs next to each deployment. It can
+enforce permissions at two levels:
 
-RBAC is controlled by two operator feature flags:
+1. **Platform & management layer** (always, once RBAC is on) — requests to the platform services and to
+   the RBAC management API (`/_management/permissions/*`) are authorized by the sidecar.
+2. **Database core** (optional, via [core-rbac](#core-database-enforcement-core-rbac)) — `arangod` itself
+   delegates authorization of normal database operations to the same sidecar.
 
-| Feature | Default | Description |
+## Before you start
+
+RBAC requires all of the following on the `ArangoDeployment`:
+
+- **Gateway integration enabled** — the sidecar is injected and the `/_management` route is published.
+- **Authentication enabled** — RBAC needs a JWT secret. If `spec.authentication.jwtSecretName` is
+  `"None"`, authorization is skipped entirely (see [Authentication & JWT](#authentication--jwt)).
+- **ArangoDB 3.12 or newer** — the authorization sidecar is not available on 3.11.x.
+
+## Step 1 — Turn on the feature flags
+
+RBAC is controlled by operator feature flags (all depend on gateway integration):
+
+| Flag | Default | What it does |
 |---|---|---|
-| `central-services` | Disabled | Enables the central authorization service in the sidecar |
-| `rbac-enforced` | Disabled | Switches from permissive to enforced mode |
+| [`--deployment.feature.central-services`](../../features/central_services.md) | off | Starts the central authorization service in the sidecar (RBAC in *permissive* mode). |
+| [`--deployment.feature.rbac-enforced`](../../features/enforced_rbac.md) | off | Switches from *permissive* to *enforced* — denied requests are blocked. |
+| [`--deployment.feature.rbac-coredb`](../../features/rbac_coredb.md) | off | Extends enforcement to the **database core** (see [below](#core-database-enforcement-core-rbac)). Requires the two flags above. |
 
-Both features depend on `gateway-integration` being enabled.
-
-### Enabling via Helm
-
-Set the feature flags in the operator Helm values:
+Set them on the **operator** (not the deployment), via Helm values:
 
 ```yaml
 operator:
@@ -39,112 +53,70 @@ operator:
     - "--deployment.feature.rbac-enforced=true"
 ```
 
-Or via `--set`:
+or with `--set`:
 
 ```bash
-helm install kube-arangodb arangodb/kube-arangodb \
+helm upgrade --install kube-arangodb arangodb/kube-arangodb \
   --set "operator.args={--deployment.feature.central-services=true,--deployment.feature.rbac-enforced=true}"
 ```
 
-## Authorization Modes
+## Step 2 — Roll out safely (permissive → enforced)
 
-The authorization mode is determined automatically based on enabled features:
+The mode is chosen automatically from the flags you enabled:
 
-| central-services | rbac-enforced | Mode | Behavior |
+| `central-services` | `rbac-enforced` | Mode | Behavior |
 |---|---|---|---|
-| Disabled | - | `always` | All requests allowed (no authorization) |
-| Enabled | Disabled | `central-permissive` | Policies evaluated but denials are logged, not enforced |
-| Enabled | Enabled | `central` | Full enforcement, denied requests are blocked |
+| off | – | `always` | No authorization — every request is allowed. |
+| on | off | `central-permissive` | Policies are **evaluated and denials logged**, but nothing is blocked. |
+| on | on | `central` | **Enforced** — denied requests are rejected. |
 
-### Recommended Rollout
+Recommended rollout:
 
-1. **Start with permissive mode** - Enable `central-services` without
-   `rbac-enforced`. This evaluates policies and logs denials without blocking
-   requests. Use this to verify policies are correct.
+1. **Start permissive.** Enable `central-services` only. Exercise your workloads and watch the logs for
+   denials (see [Verify](#verify-its-working)). Fix your [roles and policies](policies.md) and
+   [bindings](user_bindings.md) until the denials stop.
+2. **Enforce.** Add `rbac-enforced`. Denied requests are now blocked.
+3. **(Optional) Enforce in the core.** Add `rbac-coredb` once you are confident.
 
-2. **Switch to enforced mode** - Once policies are validated, enable
-   `rbac-enforced` to start blocking unauthorized requests.
+> **Heads-up:** in `central-permissive` mode the management API accepts requests **without** a token
+> (they are evaluated as `system:anonymous` and allowed). Only `central` (enforced) mode requires a
+> valid token. Don't treat permissive mode as secure.
 
-## Verifying RBAC is Active
+## Core database enforcement (core-rbac)
 
-Check the sidecar condition on the ArangoDeployment:
+By default, RBAC guards the platform and management layer, but the ArangoDB **core** (normal database
+reads/writes) is not gated by platform RBAC. Enabling **core-rbac** (`--deployment.feature.rbac-coredb`)
+points the serving member's `arangod` at the local sidecar with
+`--server.external-rbac-service=http://127.0.0.1:<port>`, so the database core authorizes every
+operation through the same policies.
 
-```bash
-kubectl get arangodeployment <name> -o jsonpath='{.status.conditions}' | jq '.[] | select(.type == "GatewaySidecarEnabled")'
-```
+- It is **off by default** and only takes effect when both `central-services` and `rbac-enforced` are
+  enabled.
+- Turn it on only after enforced mode is working, so a misconfigured policy can't lock you out of the
+  database itself.
 
-The sidecar exposes the authorization service on the integration port
-(default 9201). The authorization mode is passed via environment variable
-`INTEGRATION_AUTHORIZATION_V1_TYPE`.
+## Authentication & JWT
 
-You can also check via the inventory endpoint. `security.authorization` is
-`AuthorizationRBAC` when RBAC is active:
-
-```bash
-curl -H "Authorization: Bearer $TOKEN" \
-  https://<gateway>/_inventory
-```
-
-The `/_management` route is only added to the gateway while the
-`GatewaySidecarEnabled` condition is `True`.
-
-### Operator Logs
-
-The operator logs RBAC-related events at Info and Debug level under the
-`sidecar-authz` and `platform-storage-operator` loggers. To view them:
-
-```bash
-# Operator pod logs
-kubectl logs -n <namespace> deployment/arango-operator-operator -c operator | grep -i "authz\|permission\|rbac"
-
-# Sidecar logs (from ArangoDB pods)
-kubectl logs -n <namespace> <pod-name> -c sidecar | grep -i "authz\|permission"
-```
-
-In permissive mode, denied requests are logged at Info level with the user,
-action, resource, and reason. Use these logs to validate policies before
-switching to enforced mode.
-
-## Authentication Requirement
-
-RBAC requires authentication to be enabled on the ArangoDeployment. If
-`spec.authentication.jwtSecretName` is set to `"None"`, authorization is
-skipped regardless of feature flags.
-
-## Accessing the Management API
-
-The RBAC management API is served by the sidecar under
-`/_management/permissions/*` and is reached through the deployment's gateway,
-for example:
-
-```
-https://<deployment-name>-ea.<namespace>.svc:8529/_management/permissions/role
-```
-
-The gateway forwards the `Authorization` header unchanged. The sidecar
-authenticates the request with a bearer JWT signed with the deployment's JWT
-secret (`spec.authentication.jwtSecretName`). It reads these claims:
+RBAC always runs on top of ArangoDB authentication, so **every authorized request carries a JWT** signed
+with the deployment's JWT secret (`spec.authentication.jwtSecretName`). The sidecar reads these claims:
 
 | Claim | Use |
 |---|---|
-| `preferred_username` | The user whose role bindings are evaluated |
-| `groups` | Group names used for [group role bindings](group_bindings.md) |
-| `exp` | Token lifetime |
+| `preferred_username` | The user whose [role bindings](user_bindings.md) are evaluated. |
+| `groups` | Group names used for [group role bindings](group_bindings.md). |
+| `exp` | Token expiry. |
 
-Roles are not taken from the JWT. They are resolved from the user and group
-role bindings stored in the sidecar at evaluation time.
+Roles are **not** read from the token — they are resolved from the user's and groups' bindings at
+evaluation time. A request is allowed when:
 
-Each management endpoint checks a specific RBAC action, for example
-`rbac:ListRole` or `rbac:AssignUserRole`. Requests pass this check when:
+- it is a **superuser token** (no `preferred_username` and no `groups` — this is what the operator uses
+  internally), **or**
+- the user is `root` (bound to the reserved `managed:predefined:super-admin` role), **or**
+- the user's bindings grant the required `rbac:*` action (e.g. `rbac:ListRole`, `rbac:AssignUserRole`).
 
-- the token has **no `preferred_username` and no `groups`** claim (a superuser
-  token, such as the one the operator uses internally), or
-- the token's user is `root`, which the operator binds to the reserved
-  `managed:predefined:super-admin` role, or
-- the user's role bindings grant the required `rbac:*` action.
+### Creating a token
 
-Example of creating a superuser token from the deployment's JWT secret
-(HS256, which is the default):
+By default the JWT secret is symmetric (HS256), so you can mint a superuser token from it:
 
 ```bash
 SECRET=$(kubectl get secret <jwtSecretName> -o jsonpath='{.data.token}' | base64 -d)
@@ -153,9 +125,39 @@ TOKEN=$(python3 -c 'import jwt,sys,time; n=int(time.time()); print(jwt.encode({"
 curl -H "Authorization: Bearer $TOKEN" https://<gateway>/_management/permissions/role
 ```
 
-> **Warning:** In `central-permissive` mode, requests **without** credentials
-> are not rejected. They are evaluated as the user `system:anonymous`, and
-> because permissive mode allows denied requests, the management API can be
-> used without a token. Requests with an invalid token are still rejected.
-> Only `central` (enforced) mode requires a valid token and the matching
-> permission.
+> **Asymmetric keys:** if the [JWT Asymmetric Key](../../features/jwt_asymmetric_key.html) feature
+> (`--deployment.feature.jwt-asymmetric-key`, ArangoDB ≥ 3.12.8) is enabled, tokens are signed with an
+> asymmetric key instead of HS256 — mint them with the deployment's signing key and the matching
+> algorithm. For day-to-day access, prefer issuing scoped user tokens over the superuser token.
+
+## Verify it's working
+
+Check that the sidecar is active:
+
+```bash
+kubectl get arangodeployment <name> -o jsonpath='{.status.conditions}' \
+  | jq '.[] | select(.type == "GatewaySidecarEnabled")'
+```
+
+Confirm the mode from the inventory (`security.authorization` is `AuthorizationRBAC` when RBAC is on):
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" https://<gateway>/_inventory
+```
+
+Watch for denials in the logs (in permissive mode each denial is logged at Info with the user, action,
+resource, and reason):
+
+```bash
+# operator
+kubectl logs -n <namespace> deployment/arango-operator-operator -c operator | grep -iE "authz|permission|rbac"
+# sidecar (from an ArangoDB pod)
+kubectl logs -n <namespace> <pod-name> -c sidecar | grep -iE "authz|permission"
+```
+
+## Next steps
+
+- Define [Policies and Roles](policies.md) and use the [Predefined Roles](predefined_roles.md).
+- Grant access with [User](user_bindings.md) and [Group](group_bindings.md) role bindings.
+- Issue scoped [Permission Tokens](tokens.md).
+- Understand propagation and edge cases in [RBAC Runtime Behavior](behavior.md).

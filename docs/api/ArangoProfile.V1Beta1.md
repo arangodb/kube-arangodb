@@ -2,6 +2,7 @@
 layout: page
 parent: CRD reference
 title: ArangoProfile V1Beta1
+grand_parent: Resources
 ---
 
 # API Reference for ArangoProfile V1Beta1

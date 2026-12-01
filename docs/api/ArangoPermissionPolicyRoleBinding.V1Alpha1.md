@@ -2,6 +2,7 @@
 layout: page
 parent: CRD reference
 title: ArangoPermissionPolicyRoleBinding V1Alpha1
+grand_parent: Resources
 ---
 
 # API Reference for ArangoPermissionPolicyRoleBinding V1Alpha1

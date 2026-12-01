@@ -2,6 +2,7 @@
 layout: page
 parent: CRD reference
 title: ArangoMember V1
+grand_parent: Resources
 ---
 
 # API Reference for ArangoMember V1

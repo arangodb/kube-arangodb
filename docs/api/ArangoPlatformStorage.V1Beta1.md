@@ -2,6 +2,7 @@
 layout: page
 parent: CRD reference
 title: ArangoPlatformStorage V1Beta1
+grand_parent: Resources
 ---
 
 # API Reference for ArangoPlatformStorage V1Beta1

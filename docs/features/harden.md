@@ -2,9 +2,30 @@
 layout: page
 title: Harden ArangoDB Server Containers
 parent: List of all features
+nav_order: 9
+grand_parent: Resources
 ---
 
 # Harden ArangoDB Server Containers
+
+## Feature Description
+
+When enabled (`--deployment.feature.harden`, which requires `secured-containers`), the operator appends a fixed set of hardening arguments to the `arangod` containers of all server groups (`hardenArangodArgs` in `pkg/deployment/resources/pod_creator_harden.go`): `--server.harden`, `--javascript.harden`, a JavaScript startup-options denylist (`.*`), an environment-variable allowlist limited to `HOSTNAME` and `PATH`, and `--log.api-enabled=jwt` / `--backup.api-enabled=jwt`. In cluster mode with at least 2 DBServers it also constrains replication (default replication factor `min(DBServers,3)`, minimum replication factor 2, and write concern 2 when the default factor is 3).
+
+**Why:** A default `arangod` exposes JavaScript execution, broad environment-variable access, and unauthenticated log/backup APIs that increase attack surface in security-sensitive deployments.
+
+**Benefits:** Locks down the server's JavaScript and API surface and enforces safer cluster replication defaults with a single flag, reducing attack surface and the risk of data loss from under-replication.
+
+| Property | Value |
+|:--- |:--- |
+| Operator version | `1.4.4`+ |
+| ArangoDB version | `>= 3.8.0` |
+| Kubernetes | Any |
+| Edition | Community, Enterprise |
+| State | Alpha |
+| Enabled by default | No |
+| Feature flag | `--deployment.feature.harden` |
+| Dependencies | [Secured containers](secured_containers.md) |
 
 ## Overview
 
