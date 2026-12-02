@@ -18,6 +18,8 @@
 # Copyright holder is ArangoDB GmbH, Cologne, Germany
 #
 
+{{ "{{-" }} $service := (index .Values.services "{{ .Name }}") | default dict {{ "}}" }}
+{{ "{{-" }} if (dig "enabled" true $service) {{ "}}" }}
 apiVersion: platform.arangodb.com/v1beta1
 kind: ArangoPlatformService
 metadata:
@@ -34,8 +36,9 @@ spec:
     name: '{{ "{{" }} .Values.deployment {{ "}}" }}'
   chart:
     name: {{ .ChartRef }}
-  {{ "{{-" }} with (index .Values.services "{{ .Name }}") {{ "}}" }}
+  {{ "{{-" }} with $service {{ "}}" }}
   {{ "{{-" }} if .values {{ "}}" }}
   values: {{ "{{" }} .values | toYaml | nindent 4 {{ "}}" }}
   {{ "{{-" }} end {{ "}}" }}
   {{ "{{-" }} end {{ "}}" }}
+{{ "{{-" }} end {{ "}}" }}

@@ -850,6 +850,11 @@ func generateValuesSchema(input packageChartRenderInput) []byte {
 		serviceProps[s.Name] = map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
+				"enabled": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Whether service " + s.Name + " is installed. Defaults to true.",
+					"default":     true,
+				},
 				"values": map[string]interface{}{
 					"type":                 "object",
 					"description":          "Value overrides for service " + s.Name,
