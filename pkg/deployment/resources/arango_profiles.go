@@ -266,6 +266,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 					if p.Status.Conditions.IsTrue(platformApi.ReadyCondition) {
 						return integrationsSidecar.IntegrationStorageV2{
 							Storage: p,
+							EnvAuth: storageS3EnvAuth(cachedStatus, p),
 						}, true
 					}
 				}

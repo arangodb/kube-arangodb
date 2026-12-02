@@ -47,6 +47,11 @@ const (
 type IntegrationStorageV2 struct {
 	Core    *Core
 	Storage *platformApi.ArangoPlatformStorage
+
+	// EnvAuth, when true, wires the S3 backend to resolve credentials through the AWS SDK default chain
+	// (Pod Identity / IRSA / env / instance role) instead of the mounted accessKey/secretKey. It is
+	// derived by the operator from the AWS_ENV_AUTH marker in the credentials Secret, not from the API.
+	EnvAuth bool
 }
 
 func (i IntegrationStorageV2) Name() []string {
@@ -110,19 +115,33 @@ func (i IntegrationStorageV2) Envs() ([]core.EnvVar, error) {
 				Name:  "INTEGRATION_STORAGE_V2_S3_BUCKET_PREFIX",
 				Value: s3.GetBucketPrefix(),
 			},
-			core.EnvVar{
-				Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_TYPE",
-				Value: string(aws.ProviderTypeFile),
-			},
-			core.EnvVar{
-				Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_FILE_SECRET_KEY",
-				Value: filepath.Join(mountPathStorageCredentials, utilConstants.SecretCredentialsSecretKey),
-			},
-			core.EnvVar{
-				Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_FILE_ACCESS_KEY",
-				Value: filepath.Join(mountPathStorageCredentials, utilConstants.SecretCredentialsAccessKey),
-			},
 		)
+
+		if i.EnvAuth {
+			// Resolve credentials via the AWS SDK default chain (Pod Identity / IRSA / env / instance role);
+			// the credentials secret (which carries only the AWS_ENV_AUTH marker) is not mounted.
+			envs = append(envs,
+				core.EnvVar{
+					Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_TYPE",
+					Value: string(aws.ProviderTypeDefault),
+				},
+			)
+		} else {
+			envs = append(envs,
+				core.EnvVar{
+					Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_TYPE",
+					Value: string(aws.ProviderTypeFile),
+				},
+				core.EnvVar{
+					Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_FILE_SECRET_KEY",
+					Value: filepath.Join(mountPathStorageCredentials, utilConstants.SecretCredentialsSecretKey),
+				},
+				core.EnvVar{
+					Name:  "INTEGRATION_STORAGE_V2_S3_PROVIDER_FILE_ACCESS_KEY",
+					Value: filepath.Join(mountPathStorageCredentials, utilConstants.SecretCredentialsAccessKey),
+				},
+			)
+		}
 
 		if !s3.GetCASecret().IsEmpty() {
 
@@ -234,15 +253,17 @@ func (i IntegrationStorageV2) Volumes() ([]core.Volume, []core.VolumeMount, erro
 	var volumes []core.Volume
 
 	if s := i.Storage.Spec.GetBackend().GetS3(); s != nil {
-		secretObj := s.GetCredentialsSecret()
-		if secretObj.GetNamespace(i.Storage) != i.Storage.GetNamespace() {
-			return nil, nil, errors.New("secrets from different namespace are not supported yet")
+		if !i.EnvAuth {
+			secretObj := s.GetCredentialsSecret()
+			if secretObj.GetNamespace(i.Storage) != i.Storage.GetNamespace() {
+				return nil, nil, errors.New("secrets from different namespace are not supported yet")
+			}
+			volumes = append(volumes, k8sutil.CreateVolumeWithSecret(mountNameStorageCredentials, secretObj.GetName()))
+			volumeMounts = append(volumeMounts, core.VolumeMount{
+				Name:      mountNameStorageCredentials,
+				MountPath: mountPathStorageCredentials,
+			})
 		}
-		volumes = append(volumes, k8sutil.CreateVolumeWithSecret(mountNameStorageCredentials, secretObj.GetName()))
-		volumeMounts = append(volumeMounts, core.VolumeMount{
-			Name:      mountNameStorageCredentials,
-			MountPath: mountPathStorageCredentials,
-		})
 
 		if caSecret := s.GetCASecret(); !caSecret.IsEmpty() {
 			if caSecret.GetNamespace(i.Storage) != i.Storage.GetNamespace() {

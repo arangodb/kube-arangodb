@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	goStrings "strings"
 
 	core "k8s.io/api/core/v1"
 
@@ -33,7 +34,56 @@ import (
 	azureHelper "github.com/arangodb/kube-arangodb/pkg/util/azure"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
+	inspectorInterface "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector"
 )
+
+// storageS3EnvAuth reports whether the S3 backend of storage opts into AWS SDK default-chain credential
+// resolution. The opt-in is a data key (SecretCredentialsS3EnvAuth / "AWS_ENV_AUTH") with a truthy value
+// inside the referenced S3 credentials Secret, so it needs no ArangoPlatformStorage API field. A missing
+// backend, missing Secret reference, uncached Secret, or absent/non-truthy key all mean static-key auth.
+func storageS3EnvAuth(cachedStatus inspectorInterface.Inspector, storage *platformApi.ArangoPlatformStorage) bool {
+	if storage == nil {
+		return false
+	}
+
+	s3 := storage.Spec.GetBackend().GetS3()
+	if s3 == nil {
+		return false
+	}
+
+	secretObj := s3.GetCredentialsSecret()
+	if secretObj.IsEmpty() {
+		return false
+	}
+
+	secret, ok := cachedStatus.Secret().V1().GetSimple(secretObj.GetName())
+	if !ok {
+		return false
+	}
+
+	return storageS3EnvAuthEnabled(secret)
+}
+
+// storageS3EnvAuthEnabled reports whether secret carries a truthy SecretCredentialsS3EnvAuth
+// ("AWS_ENV_AUTH") data entry. A nil Secret, an absent key, or a value that does not parse as a true
+// boolean all yield false (static-key auth).
+func storageS3EnvAuthEnabled(secret *core.Secret) bool {
+	if secret == nil {
+		return false
+	}
+
+	raw, ok := secret.Data[utilConstants.SecretCredentialsS3EnvAuth]
+	if !ok {
+		return false
+	}
+
+	enabled, err := strconv.ParseBool(goStrings.TrimSpace(string(raw)))
+	if err != nil {
+		return false
+	}
+
+	return enabled
+}
 
 const (
 	internalSidecarStorageCredentialsMount = "sidecar-storage-credentials"
@@ -43,7 +93,7 @@ const (
 	internalSidecarStorageCAPath          = "/secrets/storage/ca"
 )
 
-func internalSidecarStorageV2Args(storage *platformApi.ArangoPlatformStorage) k8sutil.OptionPairs {
+func internalSidecarStorageV2Args(storage *platformApi.ArangoPlatformStorage, envAuth bool) k8sutil.OptionPairs {
 	options := k8sutil.CreateOptionPairs(16)
 
 	if s3 := storage.Spec.GetBackend().GetS3(); s3 != nil {
@@ -57,9 +107,15 @@ func internalSidecarStorageV2Args(storage *platformApi.ArangoPlatformStorage) k8
 		options.Add("--storage.v2.s3.region", s3.GetRegion())
 		options.Add("--storage.v2.s3.bucket.name", s3.GetBucketName())
 		options.Add("--storage.v2.s3.bucket.prefix", s3.GetBucketPrefix())
-		options.Add("--storage.v2.s3.provider.type", string(aws.ProviderTypeFile))
-		options.Add("--storage.v2.s3.provider.file.access-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsAccessKey))
-		options.Add("--storage.v2.s3.provider.file.secret-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsSecretKey))
+		if envAuth {
+			// Resolve credentials via the AWS SDK default chain (Pod Identity / IRSA / env / instance role);
+			// the credentials secret (which carries only the AWS_ENV_AUTH marker) is not mounted.
+			options.Add("--storage.v2.s3.provider.type", string(aws.ProviderTypeDefault))
+		} else {
+			options.Add("--storage.v2.s3.provider.type", string(aws.ProviderTypeFile))
+			options.Add("--storage.v2.s3.provider.file.access-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsAccessKey))
+			options.Add("--storage.v2.s3.provider.file.secret-key", filepath.Join(internalSidecarStorageCredentialsPath, utilConstants.SecretCredentialsSecretKey))
+		}
 
 		if !s3.GetCASecret().IsEmpty() {
 			options.Add("--storage.v2.s3.ca", filepath.Join(internalSidecarStorageCAPath, utilConstants.SecretCACertificate))
@@ -97,17 +153,19 @@ func internalSidecarStorageV2Args(storage *platformApi.ArangoPlatformStorage) k8
 	return options
 }
 
-func internalSidecarStorageV2Volumes(storage *platformApi.ArangoPlatformStorage) ([]core.Volume, []core.VolumeMount) {
+func internalSidecarStorageV2Volumes(storage *platformApi.ArangoPlatformStorage, envAuth bool) ([]core.Volume, []core.VolumeMount) {
 	var volumes []core.Volume
 	var volumeMounts []core.VolumeMount
 
 	if s3 := storage.Spec.GetBackend().GetS3(); s3 != nil {
-		secretObj := s3.GetCredentialsSecret()
-		volumes = append(volumes, k8sutil.CreateVolumeWithSecret(internalSidecarStorageCredentialsMount, secretObj.GetName()))
-		volumeMounts = append(volumeMounts, core.VolumeMount{
-			Name:      internalSidecarStorageCredentialsMount,
-			MountPath: internalSidecarStorageCredentialsPath,
-		})
+		if !envAuth {
+			secretObj := s3.GetCredentialsSecret()
+			volumes = append(volumes, k8sutil.CreateVolumeWithSecret(internalSidecarStorageCredentialsMount, secretObj.GetName()))
+			volumeMounts = append(volumeMounts, core.VolumeMount{
+				Name:      internalSidecarStorageCredentialsMount,
+				MountPath: internalSidecarStorageCredentialsPath,
+			})
+		}
 
 		if caSecret := s3.GetCASecret(); !caSecret.IsEmpty() {
 			volumes = append(volumes, k8sutil.CreateVolumeWithSecret(internalSidecarStorageCAMount, caSecret.GetName()))
