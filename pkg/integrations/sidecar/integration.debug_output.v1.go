@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,29 +27,33 @@ import (
 )
 
 const (
-	mountNameShutdownDebugPackage = "debug-package-mount"
+	mountNameDebugOutput = "debug-package-mount"
 )
 
-type ExtensionShutdownV1Debug struct {
+// IntegrationDebugOutputV1 injects the debug-output integration: it mounts a shared /debug volume and enables
+// the integration, which uploads /debug to the storage-v2 integration on pod shutdown (SIGTERM). It replaces
+// the shutdown integration's debug extension, decoupling debug-output collection from the ordered-shutdown
+// handler so it also works when native sidecars are enabled.
+type IntegrationDebugOutputV1 struct {
 	Core *Core
 }
 
-func (i ExtensionShutdownV1Debug) Name() []string {
-	return []string{"SHUTDOWN", "V1", "DEBUG"}
+func (i IntegrationDebugOutputV1) Name() []string {
+	return []string{"DEBUG", "OUTPUT", "V1"}
 }
 
-func (i ExtensionShutdownV1Debug) Validate() error {
+func (i IntegrationDebugOutputV1) Validate() error {
 	return nil
 }
 
-func (i ExtensionShutdownV1Debug) Envs() ([]core.EnvVar, error) {
+func (i IntegrationDebugOutputV1) Envs() ([]core.EnvVar, error) {
 	var envs = []core.EnvVar{
 		{
-			Name:  "INTEGRATION_SHUTDOWN_V1_DEBUG_ENABLED",
+			Name:  "INTEGRATION_DEBUG_OUTPUT_V1",
 			Value: "true",
 		},
 		{
-			Name:  "INTEGRATION_SHUTDOWN_V1_DEBUG_PATH",
+			Name:  "INTEGRATION_DEBUG_OUTPUT_V1_PATH",
 			Value: "/debug",
 		},
 	}
@@ -57,17 +61,17 @@ func (i ExtensionShutdownV1Debug) Envs() ([]core.EnvVar, error) {
 	return i.Core.Envs(i, envs...), nil
 }
 
-func (i ExtensionShutdownV1Debug) GlobalEnvs() ([]core.EnvVar, error) {
+func (i IntegrationDebugOutputV1) GlobalEnvs() ([]core.EnvVar, error) {
 	return nil, nil
 }
 
-func (i ExtensionShutdownV1Debug) Volumes() ([]core.Volume, []core.VolumeMount, error) {
+func (i IntegrationDebugOutputV1) Volumes() ([]core.Volume, []core.VolumeMount, error) {
 	var volumeMounts []core.VolumeMount
 	var volumes []core.Volume
 
-	volumes = append(volumes, k8sutil.CreateVolumeEmptyDir(mountNameShutdownDebugPackage))
+	volumes = append(volumes, k8sutil.CreateVolumeEmptyDir(mountNameDebugOutput))
 	volumeMounts = append(volumeMounts, core.VolumeMount{
-		Name:      mountNameShutdownDebugPackage,
+		Name:      mountNameDebugOutput,
 		MountPath: "/debug",
 		ReadOnly:  true,
 	})
