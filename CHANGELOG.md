@@ -1,6 +1,8 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Add the native-sidecars feature (Kubernetes 1.29+, disabled by default): run the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), gating the ArangoDB container start on the integration sidecar's startup probe; when active the now-redundant shutdown integration profile (custom ordered-shutdown handler) is not rendered
+- (Feature) Split debug-output-on-shutdown into a standalone debug-output integration that uploads the /debug volume to platform storage on process termination (SIGTERM), decoupling it from the shutdown integration so it works with native sidecars
 - (Feature) Support environment credentials for the platform storage S3 backend via an AWS_ENV_AUTH marker in the credentialsSecret (AWS SDK default credential chain: EKS Pod Identity, IRSA, environment variables, instance role); no ArangoPlatformStorage API change
 - (Feature) Stamp the authenticated caller identity on platform storage S3 requests: a User-Agent marker on every request and x-amz-meta object metadata on writes, so operations can be attributed beyond the shared IAM / Pod Identity principal
 - (Feature) Add services.<service>.enabled (default true) to the generated Platform release chart, so a bundled service can be skipped by setting it to false without creating its ArangoPlatformService

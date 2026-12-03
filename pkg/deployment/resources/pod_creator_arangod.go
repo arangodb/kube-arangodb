@@ -40,6 +40,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/collection"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
+	serverInspector "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/server"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/interfaces"
 	kresources "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/resources"
 )
@@ -417,19 +418,55 @@ func (m *MemberArangoDPod) GetServiceAccountName() string {
 	return m.GroupSpec.GetServiceAccountName()
 }
 
+// nativeSidecarStartupProbeFailureThreshold is the failure budget for the integration native sidecar's startup
+// probe. With the reused readiness check (period 5s), 60 failures allow roughly five minutes for the sidecar to
+// become ready before the kubelet fails pod startup, matching other sidecar startup allowances.
+const nativeSidecarStartupProbeFailureThreshold int32 = 60
+
+// nativeSidecarsActive reports whether native sidecars are active for the given cluster inspector: the
+// native-sidecars feature is enabled and the discovered cluster Kubernetes version satisfies its constraint.
+// It fails closed when the cluster version is unavailable or not yet known. It is shared by the pod builder
+// (which moves the exporter and integration sidecars to native sidecars) and the ArangoProfiles generator
+// (which then skips the now-redundant shutdown integration profile), so the two always agree.
+func nativeSidecarsActive(cachedStatus interfaces.Inspector) bool {
+	if !features.NativeSidecars().Enabled() {
+		return false
+	}
+	// The pod-builder/profile inspector is the narrow interfaces.Inspector; the concrete cache also carries
+	// the discovered cluster Kubernetes version.
+	v, ok := cachedStatus.(serverInspector.Inspector)
+	if !ok {
+		return false
+	}
+	return features.NativeSidecars().SupportedKubernetesVersion(util.Version(string(v.GetVersionInfo())))
+}
+
+// nativeSidecarsEnabled reports whether the exporter and integration sidecars should be injected as Kubernetes
+// native sidecars (init containers with the Always restart policy) for this member.
+func (m *MemberArangoDPod) nativeSidecarsEnabled() bool {
+	return nativeSidecarsActive(m.cachedStatus)
+}
+
 func (m *MemberArangoDPod) GetSidecars(pod *core.PodTemplateSpec) error {
+	// When native sidecars are enabled (and the cluster Kubernetes version supports them), the exporter and
+	// integration sidecars are injected as init containers with the Always restart policy instead of regular
+	// containers, so the kubelet starts and (for the integration sidecar) gates the ArangoDB container on them.
+	native := m.nativeSidecarsEnabled()
+
 	//nolint:staticcheck
 	if m.Deployment.Metrics.IsEnabled() && m.Deployment.Metrics.Mode.Get() != api.MetricsModeInternal {
-		var c *core.Container
-
 		pod.Labels[k8sutil.LabelKeyArangoExporter] = "yes"
-		if container, err := m.createMetricsExporterSidecarInternalExporter(); err != nil {
+		if c, err := m.createMetricsExporterSidecarInternalExporter(); err != nil {
 			return err
-		} else {
-			c = container
-		}
-		if c != nil {
-			pod.Spec.Containers = append(pod.Spec.Containers, *c)
+		} else if c != nil {
+			if native {
+				// The exporter only scrapes ArangoDB, so ArangoDB must not wait on it: it becomes a native
+				// sidecar (keeps running, keeps its liveness probe) but gets no startup probe.
+				c.RestartPolicy = util.NewType(core.ContainerRestartPolicyAlways)
+				pod.Spec.InitContainers = append(pod.Spec.InitContainers, *c)
+			} else {
+				pod.Spec.Containers = append(pod.Spec.Containers, *c)
+			}
 		}
 	}
 
@@ -438,7 +475,20 @@ func (m *MemberArangoDPod) GetSidecars(pod *core.PodTemplateSpec) error {
 		if container, volumes, err := m.createServingSidecarExporter(); err != nil {
 			return err
 		} else if container != nil {
-			pod.Spec.Containers = append(pod.Spec.Containers, *container)
+			if native {
+				// The integration (central-services) sidecar becomes a native sidecar, and the ArangoDB
+				// container's start is gated on it being ready by reusing its readiness (gRPC health) check as a
+				// startup probe, with a generous failure budget for the startup window.
+				container.RestartPolicy = util.NewType(core.ContainerRestartPolicyAlways)
+				if container.StartupProbe == nil && container.ReadinessProbe != nil {
+					sp := container.ReadinessProbe.DeepCopy()
+					sp.FailureThreshold = nativeSidecarStartupProbeFailureThreshold
+					container.StartupProbe = sp
+				}
+				pod.Spec.InitContainers = append(pod.Spec.InitContainers, *container)
+			} else {
+				pod.Spec.Containers = append(pod.Spec.Containers, *container)
+			}
 			pod.Spec.Volumes = append(pod.Spec.Volumes, volumes...)
 		}
 	}
