@@ -89,7 +89,7 @@ func Test_NewIntegration_NoArangoJWTFolderOnSharedContainer(t *testing.T) {
 	assertNoFolderEnv := func(t *testing.T, spec api.DeploymentSpec) {
 		pt, err := NewIntegration("test", spec, api.DeploymentStatus{},
 			&schedulerContainerResourcesApi.Image{Image: util.NewType("img")},
-			spec.Integration.GetSidecar())
+			spec.Integration.GetSidecar(), false)
 		require.NoError(t, err)
 		require.NotNil(t, pt)
 		require.NotNil(t, pt.Container)

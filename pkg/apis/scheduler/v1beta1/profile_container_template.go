@@ -65,6 +65,15 @@ func (p *ProfileContainerTemplate) ApplyGenericInit(template *core.PodTemplateSp
 	return p.All.ApplyInit(template)
 }
 
+// ApplyGenericInitNamed applies the generic (All) template to the named init containers only (native sidecars).
+func (p *ProfileContainerTemplate) ApplyGenericInitNamed(template *core.PodTemplateSpec, names ...string) error {
+	if p == nil {
+		return nil
+	}
+
+	return p.All.ApplyInitNamed(template, names...)
+}
+
 func (p *ProfileContainerTemplate) ApplyDefault(template *core.PodTemplateSpec) error {
 	if p == nil {
 		return nil

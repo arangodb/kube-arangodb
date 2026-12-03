@@ -10267,6 +10267,8 @@ v1:
                           x-kubernetes-int-or-string: true
                         type: object
                     type: object
+                  restartPolicy:
+                    type: string
                   securityContext:
                     properties:
                       allowPrivilegeEscalation:
@@ -28074,6 +28076,8 @@ v2alpha1:
                           x-kubernetes-int-or-string: true
                         type: object
                     type: object
+                  restartPolicy:
+                    type: string
                   securityContext:
                     properties:
                       allowPrivilegeEscalation:
