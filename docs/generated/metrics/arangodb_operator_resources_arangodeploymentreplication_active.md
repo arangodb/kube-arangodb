@@ -2,6 +2,7 @@
 layout: page
 title: arangodb_operator_resources_arangodeploymentreplication_active
 parent: List of available metrics
+grand_parent: Resources
 ---
 
 # arangodb_operator_resources_arangodeploymentreplication_active (Gauge)

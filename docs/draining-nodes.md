@@ -1,3 +1,9 @@
+---
+layout: page
+title: Draining Kubernetes nodes
+parent: How to ...
+---
+
 # Draining Kubernetes nodes
 
 **If Kubernetes nodes with ArangoDB pods on them are drained without care

@@ -2,6 +2,7 @@
 layout: page
 title: arangodb_operator_deployment_conditions
 parent: List of available metrics
+grand_parent: Resources
 ---
 
 # arangodb_operator_deployment_conditions (Gauge)

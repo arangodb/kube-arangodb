@@ -1,4 +1,5 @@
 ---
+grand_parent: Resources
 layout: page
 parent: CRD reference
 title: ArangoRoute V1Beta1

@@ -2,6 +2,7 @@
 layout: page
 parent: CRD reference
 title: ArangoDeploymentReplication V1
+grand_parent: Resources
 ---
 
 # API Reference for ArangoDeploymentReplication V1

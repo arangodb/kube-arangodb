@@ -1,3 +1,9 @@
+---
+layout: page
+title: Authentication
+parent: Design overview
+---
+
 # Authentication
 
 The ArangoDB Kubernetes Operator will by default create ArangoDB deployments

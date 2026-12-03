@@ -2,6 +2,7 @@
 layout: page
 parent: Custom resources overview
 title: ArangoDeployment
+grand_parent: Resources
 ---
 
 # ArangoDeployment Custom Resource Overview

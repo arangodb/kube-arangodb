@@ -1,7 +1,8 @@
 ---
 layout: page
 title: List of Plan Actions
-nav_order: 11
+nav_order: 5
+parent: Resources
 ---
 
 # ArangoDB Operator Actions
