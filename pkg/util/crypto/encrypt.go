@@ -23,6 +23,7 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/sha256"
 	"io"
@@ -43,6 +44,20 @@ func (ek EncryptionKey) Encrypt(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
+	if fips140.Enabled() {
+		// NewGCMWithRandomNonce generates the nonce inside the crypto module and prepends it to the
+		// ciphertext, which is required under GODEBUG=fips140=only. The on-the-wire layout
+		// (12-byte nonce || ciphertext || 16-byte tag) is identical to the non-FIPS NewGCM path below
+		// with a manually prepended random nonce, so ciphertext is interchangeable between the two
+		// modes and existing encrypted data stays decryptable across an upgrade either way.
+		gcm, err := cipher.NewGCMWithRandomNonce(block)
+		if err != nil {
+			return nil, err
+		}
+
+		return gcm.Seal(nil, nil, data, nil), nil
+	}
+
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
 		return nil, err
@@ -60,6 +75,15 @@ func (ek EncryptionKey) Decrypt(data []byte) ([]byte, error) {
 	block, err := aes.NewCipher(ek.Key())
 	if err != nil {
 		return nil, err
+	}
+
+	if fips140.Enabled() {
+		gcm, err := cipher.NewGCMWithRandomNonce(block)
+		if err != nil {
+			return nil, err
+		}
+
+		return gcm.Open(nil, nil, data, nil)
 	}
 
 	gcm, err := cipher.NewGCM(block)

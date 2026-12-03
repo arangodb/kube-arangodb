@@ -352,6 +352,9 @@ func Test_GenerateAPIDocs(t *testing.T) {
 					"ArangoPlatform.V1Beta1.Authentication.OpenID": {
 						"": platformAuthenticationApi.OpenID{},
 					},
+					"ArangoPlatform.V1Beta1.Authentication.ALB": {
+						"": platformAuthenticationApi.ALB{},
+					},
 				},
 			},
 		},
@@ -546,9 +549,10 @@ func generateDocs(t *testing.T, objects map[string]map[string]interface{}, field
 			objName := goStrings.ReplaceAll(objectName, ".", " ")
 
 			writeFrontMatter(t, out, map[string]string{
-				"layout": "page",
-				"title":  objName,
-				"parent": apiIndexPageTitle,
+				"layout":       "page",
+				"title":        objName,
+				"parent":       apiIndexPageTitle,
+				"grand_parent": "Resources",
 			})
 			writef(t, out, "# API Reference for %s\n\n", objName)
 

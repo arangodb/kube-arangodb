@@ -18,21 +18,16 @@
 // Copyright holder is ArangoDB GmbH, Cologne, Germany
 //
 
-package features
+package v2
 
-func init() {
-	registerFeature(sidecarDebug)
-}
+import (
+	pbSchedulerV2 "github.com/arangodb/kube-arangodb/integrations/scheduler/v2/definition"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+)
 
-var sidecarDebug = &feature{
-	name:             "sidecar-debug",
-	description:      "Run the serving member's authorization/integration sidecar at debug log level (diagnostics only)",
-	enabledByDefault: false,
-	hidden:           true,
-}
+// Interface is the SchedulerV2 integration service: its gRPC server and the svc.Handler lifecycle.
+type Interface interface {
+	pbSchedulerV2.SchedulerV2Server
 
-// SidecarDebug reports whether the internal (authorization/integration) sidecar should run at debug log
-// level. Off by default; intended for diagnostics.
-func SidecarDebug() Feature {
-	return sidecarDebug
+	svc.Handler
 }

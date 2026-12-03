@@ -1,3 +1,9 @@
+---
+layout: page
+title: "Services & Load balancer"
+parent: Design overview
+---
+
 # Services & Load balancer
 
 The ArangoDB Kubernetes Operator will create services that can be used to

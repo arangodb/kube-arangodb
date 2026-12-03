@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -45,6 +45,10 @@ func (c Configuration) New() (pbImplStorageV2Shared.IO, error) {
 	}
 
 	storageClient := s3.New(prov, aws.NewConfig().WithRegion(c.Client.GetRegion()))
+
+	// Stamp the authenticated caller identity onto every S3 request (User-Agent), so operations can be
+	// attributed beyond the single shared IAM / Pod Identity principal.
+	storageClient.Handlers.Build.PushBackNamed(callerIdentityUserAgentHandler())
 
 	return &ios{
 		config:   c,

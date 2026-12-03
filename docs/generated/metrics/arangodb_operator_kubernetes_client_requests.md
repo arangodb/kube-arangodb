@@ -2,6 +2,7 @@
 layout: page
 title: arangodb_operator_kubernetes_client_requests
 parent: List of available metrics
+grand_parent: Resources
 ---
 
 # arangodb_operator_kubernetes_client_requests (Counter)

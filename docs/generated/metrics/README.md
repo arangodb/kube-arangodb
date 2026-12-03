@@ -1,9 +1,10 @@
 ---
 layout: page
 title: List of available metrics
-nav_order: 9
+nav_order: 3
 has_children: true
 has_toc: false
+parent: Resources
 ---
 
 # ArangoDB Operator Metrics

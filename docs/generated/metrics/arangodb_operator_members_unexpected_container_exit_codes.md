@@ -2,6 +2,7 @@
 layout: page
 title: arangodb_operator_members_unexpected_container_exit_codes
 parent: List of available metrics
+grand_parent: Resources
 ---
 
 # arangodb_operator_members_unexpected_container_exit_codes (Counter)

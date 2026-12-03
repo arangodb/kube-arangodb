@@ -22,9 +22,7 @@ package resources
 
 import (
 	"context"
-	"crypto/sha1"
 	"encoding/json"
-	"fmt"
 	"net"
 	"path"
 	"strconv"
@@ -40,6 +38,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/deployment/member"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/reconciler"
+	"github.com/arangodb/kube-arangodb/pkg/scheduler"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/assertion"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
@@ -646,7 +645,7 @@ func RenderArangoPod(ctx context.Context, cachedStatus inspectorInterface.Inspec
 	if profiles, err := podCreator.Profiles(); err != nil {
 		return nil, err
 	} else if len(profiles) > 0 {
-		if err := profiles.RenderOnTemplate(&p); err != nil {
+		if err := scheduler.RenderProfilesOnTemplate(profiles, &p); err != nil {
 			return nil, err
 		}
 	}
@@ -753,8 +752,7 @@ func CreatePodSuffix(spec api.DeploymentSpec) string {
 	}
 
 	raw, _ := json.Marshal(spec)
-	hash := sha1.Sum(raw)
-	return fmt.Sprintf("%0x", hash)[:6]
+	return util.ShortHash(raw)
 }
 
 func updateMemberPhase(phase api.MemberPhase) reconciler.DeploymentMemberStatusUpdateErrFunc {

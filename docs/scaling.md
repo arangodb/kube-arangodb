@@ -1,3 +1,9 @@
+---
+layout: page
+title: Scaling your ArangoDB deployment
+parent: Design overview
+---
+
 # Scaling your ArangoDB deployment
 
 The ArangoDB Kubernetes Operator allows easily scale the number of DB-Servers and Coordinators up or down as needed.

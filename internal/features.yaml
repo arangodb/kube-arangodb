@@ -1,5 +1,6 @@
 features:
   - name: Pod Disruption Budgets
+    doc: docs/features/pod_disruption_budgets.md
     enabled: true
     releases:
       - operatorVersion: 0.3.10
@@ -7,6 +8,7 @@ features:
       - operatorVersion: 0.3.11
         state: Production
   - name: Volume Resizing
+    doc: docs/features/volume_resizing.md
     enabled: true
     releases:
       - operatorVersion: 0.3.10
@@ -14,6 +16,7 @@ features:
       - operatorVersion: 0.3.11
         state: Production
   - name: Disabling of liveness probes
+    doc: docs/features/disabling_of_liveness_probes.md
     enabled: true
     releases:
       - operatorVersion: 0.3.10
@@ -21,6 +24,7 @@ features:
       - operatorVersion: 0.3.11
         state: Production
   - name: Volume Claim Templates
+    doc: docs/features/volume_claim_templates.md
     enabled: true
     releases:
       - operatorVersion: 0.3.10
@@ -28,6 +32,7 @@ features:
       - operatorVersion: 0.3.11
         state: Production
   - name: Prometheus Metrics Exporter
+    doc: docs/features/prometheus_metrics_exporter.md
     enabled: true
     remarks: Prometheus required
     releases:
@@ -36,6 +41,7 @@ features:
       - operatorVersion: 0.3.11
         state: Production
   - name: Sidecar Containers
+    doc: docs/features/sidecar_containers.md
     enabled: true
     releases:
       - operatorVersion: 0.3.10
@@ -43,6 +49,7 @@ features:
       - operatorVersion: 0.3.11
         state: Production
   - name: Operator Single Mode
+    doc: docs/features/operator_single_mode.md
     enabled: False
     flag: --mode.single
     remarks: Only 1 instance of Operator allowed in namespace when feature is enabled
@@ -50,6 +57,7 @@ features:
       - operatorVersion: 1.0.4
         state: Production
   - name: TLS SNI Support
+    doc: docs/features/tls_sni_support.md
     arangoDBEditions: Enterprise
     enabled: true
     flag: --deployment.feature.tls-sni
@@ -57,6 +65,7 @@ features:
       - operatorVersion: 1.0.3
         state: Production
   - name: TLS Runtime Rotation Support
+    doc: docs/features/tls_runtime_rotation_support.md
     arangoDBEditions: Enterprise
     enabled: true
     flag: --deployment.feature.tls-rotation
@@ -66,6 +75,7 @@ features:
       - operatorVersion: 1.1.0
         state: Production
   - name: JWT Rotation Support
+    doc: docs/features/jwt_rotation_support.md
     arangoDBEditions: Enterprise
     enabled: true
     flag: --deployment.feature.jwt-rotation
@@ -75,6 +85,7 @@ features:
       - operatorVersion: 1.1.0
         state: Production
   - name: Encryption Key Rotation Support
+    doc: docs/features/encryption_key_rotation_support.md
     arangoDBEditions: Enterprise
     flag: --deployment.feature.encryption-rotation
     enabled: false
@@ -84,6 +95,7 @@ features:
       - operatorVersion: 1.2.0
         state: NotSupported
   - name: Version Check
+    doc: docs/features/version_check.md
     flag: --deployment.feature.upgrade-version-check
     enabled: true
     releases:
@@ -92,6 +104,7 @@ features:
       - operatorVersion: 1.2.23
         state: Production
   - name: Version Check V2
+    doc: docs/features/version_check_v2.md
     flag: --deployment.feature.upgrade-version-check-v2
     enabled: false
     remarks: Enable initContainer with pre version check based by Operator
@@ -99,6 +112,7 @@ features:
       - operatorVersion: 1.2.31
         state: Alpha
   - name: Operator Maintenance Management Support
+    doc: docs/features/operator_maintenance_management_support.md
     flag: --deployment.feature.maintenance
     enabled: true
     releases:
@@ -107,6 +121,7 @@ features:
       - operatorVersion: 1.2.0
         state: Production
   - name: Graceful Restart
+    doc: docs/features/graceful_restart.md
     flag: '---deployment.feature.graceful-shutdown'
     enabled: true
     releases:
@@ -115,6 +130,7 @@ features:
       - operatorVersion: 1.2.5
         state: Production
   - name: Optional Graceful Restart
+    doc: docs/features/optional_graceful_restart.md
     flag: --deployment.feature.optional-graceful-shutdown
     enabled: false
     releases:
@@ -123,6 +139,7 @@ features:
       - operatorVersion: 1.2.0
         state: Production
   - name: Operator Internal Metrics Exporter
+    doc: docs/features/operator_internal_metrics_exporter.md
     flag: --deployment.feature.metrics-exporter
     enabled: true
     releases:
@@ -146,6 +163,7 @@ features:
       - operatorVersion: 1.2.13
         state: Production
   - name: ActiveFailover Support
+    doc: docs/features/activefailover_support.md
     flag: --deployment.feature.active-failover
     enabled: true
     arangoDBVersion: "< 3.12.0"
@@ -197,7 +215,7 @@ features:
       - operatorVersion: 1.2.31
         state: Alpha
   - name: TopologyAwareness
-    doc: docs/design/topology_awareness.md
+    doc: docs/features/topologyawareness.md
     enabled: true
     operatorEditions: Enterprise
     arangoDBEditions: Enterprise
@@ -205,6 +223,7 @@ features:
       - operatorVersion: 1.2.4
         state: Production
   - name: AgencyCache
+    doc: docs/features/agencycache.md
     enabled: true
     operatorEditions: Enterprise
     arangoDBEditions: Enterprise
@@ -213,6 +232,7 @@ features:
       - operatorVersion: 1.2.30
         state: Production
   - name: Member Maintenance Support
+    doc: docs/features/member_maintenance_support.md
     enabled: true
     operatorEditions: Enterprise
     arangoDBEditions: Enterprise
@@ -223,6 +243,7 @@ features:
       - operatorVersion: 1.2.25
         state: Production
   - name: Copy resources spec to init containers
+    doc: docs/features/copy_resources_spec_to_init_containers.md
     enabled: true
     remarks: Copy resources spec to built-in init containers if they are not specified
     flag: --deployment.feature.init-containers-copy-resources
@@ -230,6 +251,7 @@ features:
       - operatorVersion: 1.2.33
         state: Production
   - name: Upscale resources spec in init containers
+    doc: docs/features/upscale_resources_spec_in_init_containers.md
     enabled: true
     remarks: Upscale resources spec to built-in init containers if they are not specified or lower
     flag: --deployment.feature.init-containers-upscale-resources
@@ -237,6 +259,7 @@ features:
       - operatorVersion: 1.2.36
         state: Production
   - name: Enforced ResignLeadership
+    doc: docs/features/enforced_resignleadership.md
     enabled: true
     remarks: Enforce ResignLeadership and ensure that Leaders are moved from restarted DBServer
     flag: --deployment.feature.enforced-resign-leadership
@@ -244,6 +267,7 @@ features:
       - operatorVersion: 1.2.34
         state: Production
   - name: Create backups asynchronously
+    doc: docs/features/create_backups_asynchronously.md
     enabled: true
     remarks: Create backups asynchronously to avoid blocking the operator and reaching the timeout
     flag: --deployment.feature.async-backup-creation
@@ -253,6 +277,7 @@ features:
       - operatorVersion: 1.2.35
         state: Production
   - name: Cleanup Imported Backups
+    doc: docs/features/cleanup_imported_backups.md
     enabled: false
     remarks: Cleanup backups created outside of the Operator and imported into Kubernetes ArangoBackup
     flag: --deployment.feature.backup-cleanup
@@ -260,6 +285,7 @@ features:
       - operatorVersion: 1.2.41
         state: Production
   - name: ArangoPlatform
+    doc: docs/features/arangoplatform.md
     remarks: ArangoPlatform Solution with support for ArangoDeployment Gateway Group
     releases:
       - operatorVersion: 1.2.43
@@ -267,11 +293,13 @@ features:
       - operatorVersion: 1.2.49
         state: Beta
   - name: ArangoPlatform OpenID SSO
+    doc: docs/features/arangoplatform_openid_sso.md
     remarks: Support for ArangoPlatform SSO with OpenID
     releases:
       - operatorVersion: 1.2.49
         state: Beta
   - name: ArangoPlatform OpenID SSO Refresh
+    doc: docs/features/arangoplatform_openid_sso_refresh.md
     remarks: Support for ArangoPlatform SSO with OpenID Refresh
     releases:
       - operatorVersion: 1.2.49
@@ -285,6 +313,7 @@ features:
       - operatorVersion: 1.4.4
         state: Alpha
   - name: Agency Poll
+    doc: docs/features/agency_poll.md
     flag: --deployment.feature.agency-poll
     enabled: true
     remarks: Enable Agency Poll for Enterprise deployments
@@ -292,6 +321,7 @@ features:
       - operatorVersion: 1.2.30
         state: Production
   - name: Backup Policy Until Propagation
+    doc: docs/features/backup_policy_until_propagation.md
     flag: --deployment.feature.backup-policy-until-propagation
     enabled: true
     remarks: Sets Until field in the Backup based on next schedule time
@@ -302,11 +332,22 @@ features:
     arangoDBEditions: Enterprise
     flag: --deployment.feature.central-services
     enabled: false
-    remarks: Enables Central Services
+    remarks: Enables Central Services (the central ArangoPlatform authorization service in the integration sidecar)
+    doc: docs/features/central_services.md
+    releases:
+      - operatorVersion: 1.4.4
+        state: Alpha
+  - name: Enforced RBAC
+    arangoDBEditions: Enterprise
+    flag: --deployment.feature.rbac-enforced
+    enabled: false
+    remarks: Enforces ArangoPlatform RBAC authorization (requires central-services); when disabled RBAC runs in permissive mode (policies evaluated, denials logged but not blocked)
+    doc: docs/features/enforced_rbac.md
     releases:
       - operatorVersion: 1.4.4
         state: Alpha
   - name: Gateway
+    doc: docs/features/gateway.md
     flag: --deployment.feature.gateway
     enabled: true
     remarks: Defines if gateway extension is enabled
@@ -314,6 +355,7 @@ features:
       - operatorVersion: 1.2.43
         state: Production
   - name: Gateway Sidecar
+    doc: docs/features/gateway_sidecar.md
     arangoDBEditions: Enterprise
     flag: --deployment.feature.gateway-sidecar
     enabled: false
@@ -322,6 +364,7 @@ features:
       - operatorVersion: 1.4.2
         state: Production
   - name: JWT Asymmetric Key
+    doc: docs/features/jwt_asymmetric_key.md
     flag: --deployment.feature.jwt-asymmetric-key
     enabled: false
     remarks: Uses Asymmetric Key as a default in ArangoDB
@@ -329,6 +372,7 @@ features:
       - operatorVersion: 1.4.4
         state: Alpha
   - name: Local Volume Replacement Check
+    doc: docs/features/local_volume_replacement_check.md
     flag: --deployment.feature.local-volume-replacement-check
     enabled: false
     remarks: Replace volume for local-storage if volume is unschedulable (ex. node is gone)
@@ -336,6 +380,7 @@ features:
       - operatorVersion: 1.2.28
         state: Production
   - name: Random Pod Names
+    doc: docs/features/random_pod_names.md
     flag: --deployment.feature.random-pod-names
     enabled: false
     remarks: Enables generating random pod names
@@ -343,6 +388,7 @@ features:
       - operatorVersion: 1.4.4
         state: Alpha
   - name: Replace Migration
+    doc: docs/features/replace_migration.md
     flag: --deployment.feature.replace-migration
     enabled: true
     remarks: During member replacement shards are migrated directly to the new server
@@ -350,6 +396,7 @@ features:
       - operatorVersion: 1.4.4
         state: Alpha
   - name: Restart Policy Always
+    doc: docs/features/restart_policy_always.md
     flag: --deployment.feature.restart-policy-always
     enabled: false
     remarks: Allow to restart containers with always restart policy
@@ -357,6 +404,7 @@ features:
       - operatorVersion: 1.2.14
         state: Production
   - name: Sensitive Information Protection
+    doc: docs/features/sensitive_information_protection.md
     flag: --deployment.feature.sensitive-information-protection
     enabled: false
     remarks: Hide sensitive information from metrics and logs
@@ -364,6 +412,7 @@ features:
       - operatorVersion: 1.4.4
         state: Alpha
   - name: Short Pod Names
+    doc: docs/features/short_pod_names.md
     flag: --deployment.feature.short-pod-names
     enabled: false
     remarks: Enable Short Pod Names
@@ -371,6 +420,7 @@ features:
       - operatorVersion: 1.2.4
         state: Production
   - name: Timezone Management
+    doc: docs/features/timezone_management.md
     flag: --deployment.feature.timezone-management
     enabled: false
     remarks: Enable timezone management for pods
@@ -378,6 +428,7 @@ features:
       - operatorVersion: 1.2.16
         state: Production
   - name: ArangoDeployment Status Subresource
+    doc: docs/features/arangodeployment_status_subresource.md
     enabled: false
     flag: --deployment.feature.enable-arango-deployment-status
     remarks: Ensures the status subresource on the ArangoDeployment v1 CRD when enabled; when disabled the operator leaves it as the chart ships it (neither adds nor removes it)
@@ -385,6 +436,7 @@ features:
       - operatorVersion: 1.5.0
         state: Production
   - name: SchedulerV2 Workflow Integration
+    doc: docs/features/schedulerv2_workflow_integration.md
     enabled: false
     flag: --deployment.feature.scheduler-v2-workflow
     remarks: SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly
@@ -392,9 +444,26 @@ features:
       - operatorVersion: 1.5.0
         state: Alpha
   - name: Platform Workflow Discovery
+    doc: docs/features/platform_workflow_discovery.md
     enabled: true
     flag: --deployment.feature.platform-workflow-discovery
     remarks: Discovers existing platform service Helm releases by label and creates a chart-less ArangoPlatformWorkflow for each (requires scheduler-v2-workflow)
+    releases:
+      - operatorVersion: 1.5.0
+        state: Alpha
+  - name: Rotate On Profile Change
+    doc: docs/features/rotate_on_profile_change.md
+    enabled: false
+    flag: --deployment.feature.rotate-on-profile-change
+    remarks: Evicts pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum, so profile changes propagate to running pods
+    releases:
+      - operatorVersion: 1.5.0
+        state: Alpha
+  - name: Apply Profile All To Init Containers
+    doc: docs/features/apply_profile_all_to_init_containers.md
+    enabled: false
+    flag: --deployment.feature.apply-profile-all-to-init-containers
+    remarks: Also apply the ArangoProfile container.all template to init containers, not only to regular containers
     releases:
       - operatorVersion: 1.5.0
         state: Alpha

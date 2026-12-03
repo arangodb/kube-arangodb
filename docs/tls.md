@@ -1,3 +1,9 @@
+---
+layout: page
+title: Secure connections (TLS)
+parent: Design overview
+---
+
 # Secure connections (TLS)
 
 The ArangoDB Kubernetes Operator will by default create ArangoDB deployments
