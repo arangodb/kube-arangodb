@@ -2,6 +2,7 @@
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
 - (Feature) Support environment credentials for the platform storage S3 backend via an AWS_ENV_AUTH marker in the credentialsSecret (AWS SDK default credential chain: EKS Pod Identity, IRSA, environment variables, instance role); no ArangoPlatformStorage API change
+- (Feature) Stamp the authenticated caller identity on platform storage S3 requests: a User-Agent marker on every request and x-amz-meta object metadata on writes, so operations can be attributed beyond the shared IAM / Pod Identity principal
 - (Feature) Allow a feature to declare a Kubernetes version constraint, gated by a dedicated SupportedKubernetesVersion check against the discovered cluster version (empty constraint defaults to any, shown as "Any" in the feature table)
 - (Feature) Trace each sidecar->central proxied call (method, code, duration) at debug level, and surface all upstream error codes
 - (Feature) Add the pass-sidecar-debug-options feature (disabled by default, replaces sidecar-debug): propagate the operator's --log.level to the integration and internal authorization sidecars, so a single operator-level setting turns on sidecar (incl. the sidecar->central proxy) debug logging
