@@ -57,6 +57,12 @@ type Core struct {
 	// If not specified, the container runtime's default will be used, which
 	// might be configured in the container image.
 	WorkingDir string `json:"workingDir,omitempty"`
+
+	// RestartPolicy, when set to Always, marks the container as a Kubernetes native sidecar: it is rendered as
+	// an init container with the Always container restart policy, so the kubelet starts it before and tears it
+	// down after the regular containers. Used by the native-sidecars feature; leave unset for a regular container.
+	// +doc/enum: Always|Marks the container as a native sidecar (init container kept running for the Pod lifetime)
+	RestartPolicy *core.ContainerRestartPolicy `json:"restartPolicy,omitempty"`
 }
 
 func (c *Core) Apply(_ *core.PodTemplateSpec, container *core.Container) error {
@@ -69,6 +75,7 @@ func (c *Core) Apply(_ *core.PodTemplateSpec, container *core.Container) error {
 	container.Args = d.Args
 	container.Command = d.Command
 	container.WorkingDir = d.WorkingDir
+	container.RestartPolicy = d.RestartPolicy
 
 	return nil
 }
@@ -90,6 +97,12 @@ func (c *Core) With(other *Core) *Core {
 
 	if o.GetMethod(schedulerPolicyApi.Override) == schedulerPolicyApi.Append {
 		o.Args = append(c.Args, o.Args...)
+	}
+
+	// Preserve the base native-sidecar marker when the override does not set one, so merging the per-deployment
+	// integration-enablement profiles (whose Core is empty) onto the integration container keeps its RestartPolicy.
+	if o.RestartPolicy == nil {
+		o.RestartPolicy = c.RestartPolicy
 	}
 
 	return o

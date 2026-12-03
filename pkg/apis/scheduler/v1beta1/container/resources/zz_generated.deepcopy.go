@@ -48,6 +48,11 @@ func (in *Core) DeepCopyInto(out *Core) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.RestartPolicy != nil {
+		in, out := &in.RestartPolicy, &out.RestartPolicy
+		*out = new(v1.ContainerRestartPolicy)
+		**out = **in
+	}
 	return
 }
 

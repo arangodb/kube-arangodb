@@ -217,7 +217,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 				status,
 				&schedulerContainerResourcesApi.Image{
 					Image: util.NewType(r.context.GetOperatorImage()),
-				}, spec.Integration.GetSidecar(),
+				}, spec.Integration.GetSidecar(), nativeSidecarsActive(cachedStatus),
 				r.arangoDeploymentProfileTemplate(cachedStatus),
 				r.arangoDeploymentCATemplate(),
 				r.templateKubernetesEnvs(),
