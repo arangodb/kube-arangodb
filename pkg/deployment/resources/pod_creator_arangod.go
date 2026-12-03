@@ -418,11 +418,6 @@ func (m *MemberArangoDPod) GetServiceAccountName() string {
 	return m.GroupSpec.GetServiceAccountName()
 }
 
-// nativeSidecarStartupProbeFailureThreshold is the failure budget for the integration native sidecar's startup
-// probe. With the reused readiness check (period 5s), 60 failures allow roughly five minutes for the sidecar to
-// become ready before the kubelet fails pod startup, matching other sidecar startup allowances.
-const nativeSidecarStartupProbeFailureThreshold int32 = 60
-
 // nativeSidecarsActive reports whether native sidecars are active for the given cluster inspector: the
 // native-sidecars feature is enabled and the discovered cluster Kubernetes version satisfies its constraint.
 // It fails closed when the cluster version is unavailable or not yet known. It is shared by the pod builder
@@ -476,15 +471,14 @@ func (m *MemberArangoDPod) GetSidecars(pod *core.PodTemplateSpec) error {
 			return err
 		} else if container != nil {
 			if native {
-				// The integration (central-services) sidecar becomes a native sidecar, and the ArangoDB
-				// container's start is gated on it being ready by reusing its readiness (gRPC health) check as a
-				// startup probe, with a generous failure budget for the startup window.
+				// The integration (central-services) sidecar becomes a native sidecar (init container with the
+				// Always restart policy): the kubelet starts it before and tears it down after the ArangoDB
+				// container. It gets NO startup probe, so ArangoDB's start is not gated on it: the sidecar's
+				// readiness depends on streaming authorization data from ArangoDB, so gating ArangoDB on it would
+				// deadlock (ArangoDB cannot start until the sidecar is ready, the sidecar cannot become ready
+				// until ArangoDB serves _system). The sidecar keeps its readiness/liveness probes for pod
+				// readiness and self-healing.
 				container.RestartPolicy = util.NewType(core.ContainerRestartPolicyAlways)
-				if container.StartupProbe == nil && container.ReadinessProbe != nil {
-					sp := container.ReadinessProbe.DeepCopy()
-					sp.FailureThreshold = nativeSidecarStartupProbeFailureThreshold
-					container.StartupProbe = sp
-				}
 				pod.Spec.InitContainers = append(pod.Spec.InitContainers, *container)
 			} else {
 				pod.Spec.Containers = append(pod.Spec.Containers, *container)
