@@ -329,7 +329,24 @@ func (c *configuration) startBackgroundersWithContext(ctx context.Context, healt
 		}(z)
 	}
 
-	return c.startServerWithContext(ctx, health, internalConfig, externalConfig, internalHandlers, externalHandlers)
+	// Ordered shutdown: run the gRPC services on serveCtx rather than directly on the shutdown
+	// context, so that when the process begins shutting down we first drain handlers that must finish
+	// while the services are still serving (e.g. the debug-output integration uploads the debug
+	// directory through the sibling storage-v2 service), and only then stop the services. When no
+	// handler implements svc.Drainer, svc.Drain returns immediately and the services stop as before.
+	serveCtx, serveCancel := context.WithCancel(context.Background())
+	defer serveCancel()
+
+	go func() {
+		select {
+		case <-serveCtx.Done():
+		case <-ctx.Done():
+			svc.Drain(context.Background(), allHandlers...)
+			serveCancel()
+		}
+	}()
+
+	return c.startServerWithContext(serveCtx, health, internalConfig, externalConfig, internalHandlers, externalHandlers)
 }
 
 func (c *configuration) startServerWithContext(ctx context.Context, health svc.HealthService, internalConfig, externalConfig svc.Configuration, internalHandlers, externalHandlers []svc.Handler) error {

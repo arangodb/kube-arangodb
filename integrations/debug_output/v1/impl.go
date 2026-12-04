@@ -34,22 +34,19 @@ import (
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	ugrpc "github.com/arangodb/kube-arangodb/pkg/util/grpc"
-	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 )
 
-// New builds the DebugOutputV1 handler. When enabled it spawns a watcher that, on process shutdown, uploads
-// the configured debug directory to the storage-v2 integration. It has no RPCs of its own.
+// New builds the DebugOutputV1 handler. On process shutdown it uploads the configured debug directory to the
+// storage-v2 integration. It has no RPCs of its own.
 func New(cfg Configuration) svc.Handler {
-	i := &impl{cfg: cfg}
-
-	// The integration is only ever instantiated when its profile enables it, so collection is unconditional.
-	go i.collectOnShutdown()
-
-	return i
+	return &impl{cfg: cfg}
 }
 
-var _ svc.Handler = &impl{}
+var (
+	_ svc.Handler = &impl{}
+	_ svc.Drainer = &impl{}
+)
 
 type impl struct {
 	cfg Configuration
@@ -65,21 +62,20 @@ func (i *impl) Health(ctx context.Context) svc.HealthState {
 
 func (i *impl) Register(registrar *grpc.Server) {}
 
-// collectOnShutdown blocks until the process begins shutting down, then uploads the debug directory. Both the
-// native and non-native paths cancel shutdown.Context(): on the native path the kubelet delivers SIGTERM to
-// the integration sidecar after the main container (native sidecar ordering), and on the non-native path the
-// ordered-shutdown integration's Shutdown RPC calls shutdown.Stop. In both cases the debug directory is
-// already complete. The upload is best-effort within the pod termination grace period.
-func (i *impl) collectOnShutdown() {
-	<-shutdown.Context().Done()
-
-	if err := i.collect(); err != nil {
+// Drain uploads the debug directory when the process begins shutting down. The service runner invokes it as
+// part of ordered shutdown - BEFORE the gRPC services are stopped - so the sibling storage-v2 service this
+// upload streams through is still serving. On the native path the kubelet delivers SIGTERM to the integration
+// sidecar after the main container (native sidecar ordering), and on the non-native path the ordered-shutdown
+// integration's Shutdown RPC drives the shutdown; in both cases the debug directory is already complete. The
+// upload is bounded by the configured collection timeout.
+func (i *impl) Drain(ctx context.Context) {
+	if err := i.collect(ctx); err != nil {
 		logger.Err(err).Warn("Debug output collection failed")
 	}
 }
 
-func (i *impl) collect() error {
-	ctx, c := context.WithTimeout(context.Background(), i.cfg.Timeout)
+func (i *impl) collect(ctx context.Context) error {
+	ctx, c := context.WithTimeout(ctx, i.cfg.Timeout)
 	defer c()
 
 	logger.Info("Collecting debug output")
