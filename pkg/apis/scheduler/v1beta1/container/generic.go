@@ -79,6 +79,36 @@ func (g *Generic) ApplyInit(template *core.PodTemplateSpec) error {
 	return nil
 }
 
+// ApplyInitNamed applies the generic values to the named init containers only. It is used for native sidecars,
+// which live in the init containers but still need the shared container.all template (envs, volume mounts,
+// security context), without leaking it into unrelated user init containers.
+func (g *Generic) ApplyInitNamed(template *core.PodTemplateSpec, names ...string) error {
+	if g == nil || len(names) == 0 {
+		return nil
+	}
+
+	want := make(map[string]bool, len(names))
+	for _, n := range names {
+		want[n] = true
+	}
+
+	for id := range template.Spec.InitContainers {
+		if !want[template.Spec.InitContainers[id].Name] {
+			continue
+		}
+
+		if err := shared.WithErrors(
+			g.Environments.Apply(template, &template.Spec.InitContainers[id]),
+			g.VolumeMounts.Apply(template, &template.Spec.InitContainers[id]),
+			g.Security.Apply(template, &template.Spec.InitContainers[id]),
+		); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (g *Generic) GetEnvironments() *schedulerContainerResourcesApi.Environments {
 	if g == nil || g.Environments == nil {
 		return nil

@@ -138,7 +138,24 @@ func NewIntegrationEnablement(integrations ...Integration) (*schedulerApi.Profil
 	}, nil
 }
 
-func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentStatus, image *schedulerContainerResourcesApi.Image, integration *schedulerIntegrationApi.Sidecar, profiles ...*schedulerApi.ProfileTemplate) (*schedulerApi.ProfileTemplate, error) {
+// integrationContainer builds the integration sidecar container spec, merging the default template, the
+// computed spec and any user override. When native is true it marks the container as a native sidecar
+// (RestartPolicy=Always) as the final step, so the profile render routes it to the pod's init containers (and
+// the marker survives a user-supplied Core).
+func integrationContainer(image *schedulerContainerResourcesApi.Image, c, user *schedulerContainerApi.Container, native bool) schedulerContainerApi.Container {
+	m := util.TypeOrDefault(k8sutil.CreateDefaultContainerTemplate(image).With(c).With(user))
+
+	if native {
+		if m.Core == nil {
+			m.Core = &schedulerContainerResourcesApi.Core{}
+		}
+		m.Core.RestartPolicy = util.NewType(core.ContainerRestartPolicyAlways)
+	}
+
+	return m
+}
+
+func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentStatus, image *schedulerContainerResourcesApi.Image, integration *schedulerIntegrationApi.Sidecar, native bool, profiles ...*schedulerApi.ProfileTemplate) (*schedulerApi.ProfileTemplate, error) {
 	// Arguments
 
 	exePath := k8sutil.BinaryPath()
@@ -287,7 +304,7 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 				},
 			},
 			Containers: map[string]schedulerContainerApi.Container{
-				ContainerName: util.TypeOrDefault(k8sutil.CreateDefaultContainerTemplate(image).With(&c).With(integration.GetContainer())),
+				ContainerName: integrationContainer(image, &c, integration.GetContainer(), native),
 			},
 		},
 		Pod: &schedulerPodApi.Pod{
