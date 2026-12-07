@@ -204,6 +204,14 @@ func initContainersCompare(deploymentSpec api.DeploymentSpec, group api.ServerGr
 			} else if equal {
 				status.Spec.InitContainers = spec.Spec.InitContainers
 				return compare.SilentRotation, nil, nil
+			} else if equal, err := util.CompareJSON(stripFeaturesConfigMapEnvFrom(specInitContainers), stripFeaturesConfigMapEnvFrom(statusInitContainers)); err != nil {
+				return compare.SkippedRotation, nil, err
+			} else if equal {
+				// Native sidecars now also mount the feature ConfigMap (see mountFeaturesConfigMap). When that
+				// is the only difference, treat it as a silent rotation so adding it on upgrade - or a later
+				// feature-value change - does not restart the pod.
+				status.Spec.InitContainers = spec.Spec.InitContainers
+				return compare.SilentRotation, nil, nil
 			}
 		}
 
@@ -221,6 +229,36 @@ func filterReservedInitContainers(c []core.Container) []core.Container {
 		}
 
 		r = append(r, c[id])
+	}
+
+	return r
+}
+
+// stripFeaturesConfigMapEnvFrom returns deep copies of the containers with the feature ConfigMap envFrom
+// source removed, so two init-container lists can be compared ignoring whether the feature ConfigMap (now
+// mounted into native sidecars) is present.
+func stripFeaturesConfigMapEnvFrom(c []core.Container) []core.Container {
+	r := make([]core.Container, len(c))
+
+	for id := range c {
+		q := c[id].DeepCopy()
+		q.EnvFrom = filterOutFeaturesConfigMapEnvFrom(q.EnvFrom)
+		r[id] = *q
+	}
+
+	return r
+}
+
+// filterOutFeaturesConfigMapEnvFrom returns the envFrom sources without the feature ConfigMap reference.
+func filterOutFeaturesConfigMapEnvFrom(envFrom []core.EnvFromSource) []core.EnvFromSource {
+	r := make([]core.EnvFromSource, 0, len(envFrom))
+
+	for _, e := range envFrom {
+		if e.ConfigMapRef != nil && e.ConfigMapRef.Name == features.ConfigMapName() {
+			continue
+		}
+
+		r = append(r, e)
 	}
 
 	return r

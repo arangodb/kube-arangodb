@@ -89,6 +89,42 @@ func Test_mountFeaturesConfigMap(t *testing.T) {
 	}
 }
 
+// Test_mountFeaturesConfigMap_NativeSidecars verifies the feature ConfigMap is added only to native sidecars
+// (init containers with the Always restart policy), not to plain init containers, and is not duplicated.
+func Test_mountFeaturesConfigMap_NativeSidecars(t *testing.T) {
+	cm := features.ConfigMapName()
+	always := core.ContainerRestartPolicyAlways
+	never := core.ContainerRestartPolicyNever
+
+	p := &core.PodTemplateSpec{
+		Spec: core.PodSpec{
+			InitContainers: []core.Container{
+				{Name: "plain-init"},
+				{Name: "never-init", RestartPolicy: &never},
+				{Name: "native-sidecar", RestartPolicy: &always},
+				{Name: "native-has-cm", RestartPolicy: &always, EnvFrom: []core.EnvFromSource{{ConfigMapRef: &core.ConfigMapEnvSource{LocalObjectReference: core.LocalObjectReference{Name: cm}}}}},
+			},
+		},
+	}
+
+	mountFeaturesConfigMap(p)
+
+	require.Equal(t, 0, countEnvFromConfigMap(p.Spec.InitContainers[0], cm), "plain init container must not gain the feature ConfigMap")
+	require.Equal(t, 0, countEnvFromConfigMap(p.Spec.InitContainers[1], cm), "non-Always init container must not gain the feature ConfigMap")
+	require.Equal(t, 1, countEnvFromConfigMap(p.Spec.InitContainers[2], cm), "native sidecar must gain the feature ConfigMap")
+	require.Equal(t, 1, countEnvFromConfigMap(p.Spec.InitContainers[3], cm), "native sidecar feature ConfigMap must not be duplicated")
+}
+
+// Test_isNativeSidecar verifies native sidecar detection (init container with the Always restart policy).
+func Test_isNativeSidecar(t *testing.T) {
+	always := core.ContainerRestartPolicyAlways
+	never := core.ContainerRestartPolicyNever
+
+	require.False(t, isNativeSidecar(&core.Container{Name: "x"}))
+	require.False(t, isNativeSidecar(&core.Container{Name: "x", RestartPolicy: &never}))
+	require.True(t, isNativeSidecar(&core.Container{Name: "x", RestartPolicy: &always}))
+}
+
 // Test_containerHasFeaturesConfigMap verifies detection of an existing feature ConfigMap envFrom reference.
 func Test_containerHasFeaturesConfigMap(t *testing.T) {
 	cm := features.ConfigMapName()

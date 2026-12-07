@@ -25,6 +25,7 @@ import (
 
 	core "k8s.io/api/core/v1"
 
+	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/util"
@@ -60,6 +61,36 @@ func Test_ArangoDContainers_FeaturesConfigMapEnvFrom(t *testing.T) {
 
 			TestCaseOverride: TestCaseOverride{
 				expectedMode: compare.SkippedRotation,
+			},
+		},
+	}
+
+	runTestCases(t)(testCases...)
+}
+
+func asNativeSidecar(c *core.Container) {
+	c.RestartPolicy = util.NewType(core.ContainerRestartPolicyAlways)
+}
+
+// Test_InitContainers_FeaturesConfigMapEnvFrom verifies that, in init-container update mode, adding the
+// feature ConfigMap envFrom to a native sidecar is a silent rotation (so upgrades do not restart the pod).
+// In the default ignore mode init-container changes are already silent.
+func Test_InitContainers_FeaturesConfigMapEnvFrom(t *testing.T) {
+	updateMode := api.ServerGroupSpec{
+		InitContainers: &api.ServerGroupInitContainers{
+			Mode: api.ServerGroupInitContainerUpdateMode.New(),
+		},
+	}
+
+	testCases := []TestCase{
+		{
+			name:      "feature ConfigMap added to native sidecar is a silent rotation",
+			groupSpec: updateMode,
+			spec:      buildPodSpec(addContainer(shared.ServerContainerName), addInitContainer("native-sidecar", asNativeSidecar, withFeaturesConfigMapEnvFrom)),
+			status:    buildPodSpec(addContainer(shared.ServerContainerName), addInitContainer("native-sidecar", asNativeSidecar)),
+
+			TestCaseOverride: TestCaseOverride{
+				expectedMode: compare.SilentRotation,
 			},
 		},
 	}
