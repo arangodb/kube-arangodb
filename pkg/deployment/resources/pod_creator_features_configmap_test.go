@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 	core "k8s.io/api/core/v1"
 
+	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 )
 
@@ -40,8 +41,8 @@ func countEnvFromConfigMap(c core.Container, name string) int {
 }
 
 // Test_mountFeaturesConfigMap verifies that the feature ConfigMap is added as an envFrom source to every
-// container that does not already reference it, that the existing reference (arangod) is not duplicated, and
-// that a sidecar's own envFrom sources are preserved.
+// sidecar that does not already reference it, that the arangod server container is skipped (it self-manages
+// it, and the image-discovery pod's server must stay without it), and that a sidecar's own envFrom is kept.
 func Test_mountFeaturesConfigMap(t *testing.T) {
 	cm := features.ConfigMapName()
 
@@ -59,17 +60,19 @@ func Test_mountFeaturesConfigMap(t *testing.T) {
 	p := &core.PodTemplateSpec{
 		Spec: core.PodSpec{
 			Containers: []core.Container{
-				{Name: "arangod", EnvFrom: []core.EnvFromSource{featureSrc}},
+				{Name: shared.ServerContainerName},
 				{Name: "sidecar-plain"},
 				{Name: "sidecar-user", EnvFrom: []core.EnvFromSource{userSrc}},
+				{Name: "sidecar-has-cm", EnvFrom: []core.EnvFromSource{featureSrc}},
 			},
 		},
 	}
 
 	mountFeaturesConfigMap(p)
 
-	// arangod already referenced it: must not be duplicated.
-	require.Equal(t, 1, countEnvFromConfigMap(p.Spec.Containers[0], cm), "arangod feature ConfigMap must not be duplicated")
+	// server container is skipped: it self-manages the feature ConfigMap (and the image-discovery server
+	// must stay without it).
+	require.Equal(t, 0, countEnvFromConfigMap(p.Spec.Containers[0], cm), "server container must be skipped")
 
 	// plain sidecar gains it.
 	require.Equal(t, 1, countEnvFromConfigMap(p.Spec.Containers[1], cm), "plain sidecar must gain the feature ConfigMap")
@@ -78,8 +81,11 @@ func Test_mountFeaturesConfigMap(t *testing.T) {
 	require.Equal(t, 1, countEnvFromConfigMap(p.Spec.Containers[2], "user-cm"), "user ConfigMap must be kept")
 	require.Equal(t, 1, countEnvFromConfigMap(p.Spec.Containers[2], cm), "user sidecar must gain the feature ConfigMap")
 
-	// The added source must be optional (the ConfigMap may not exist yet).
-	for _, c := range p.Spec.Containers[1:] {
+	// sidecar that already referenced it: must not be duplicated.
+	require.Equal(t, 1, countEnvFromConfigMap(p.Spec.Containers[3], cm), "existing feature ConfigMap must not be duplicated")
+
+	// The source added by mountFeaturesConfigMap must be optional (the ConfigMap may not exist yet).
+	for _, c := range p.Spec.Containers[1:3] {
 		for _, e := range c.EnvFrom {
 			if e.ConfigMapRef != nil && e.ConfigMapRef.Name == cm {
 				require.NotNil(t, e.ConfigMapRef.Optional, "feature ConfigMap envFrom must be optional")

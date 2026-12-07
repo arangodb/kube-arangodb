@@ -678,6 +678,12 @@ func mountFeaturesConfigMap(p *core.PodTemplateSpec) {
 	}
 
 	for i := range p.Spec.Containers {
+		// Skip the reserved "server" main container: it manages its own envFrom (the arangod server adds the
+		// feature ConfigMap in ArangoDContainer.GetEnvs; the image-discovery and gateway server containers
+		// keep their own). This function only augments sidecars.
+		if p.Spec.Containers[i].Name == shared.ServerContainerName {
+			continue
+		}
 		if containerHasFeaturesConfigMap(&p.Spec.Containers[i]) {
 			continue
 		}
