@@ -23,12 +23,12 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/fips140"
 	"crypto/rand"
 	"crypto/sha256"
 	"io"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	"github.com/arangodb/kube-arangodb/pkg/util/fips"
 )
 
 type EncryptionKey string
@@ -44,7 +44,7 @@ func (ek EncryptionKey) Encrypt(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	if fips140.Enabled() {
+	if fips.Enabled() {
 		// NewGCMWithRandomNonce generates the nonce inside the crypto module and prepends it to the
 		// ciphertext, which is required under GODEBUG=fips140=only. The on-the-wire layout
 		// (12-byte nonce || ciphertext || 16-byte tag) is identical to the non-FIPS NewGCM path below
@@ -77,7 +77,7 @@ func (ek EncryptionKey) Decrypt(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	if fips140.Enabled() {
+	if fips.Enabled() {
 		gcm, err := cipher.NewGCMWithRandomNonce(block)
 		if err != nil {
 			return nil, err

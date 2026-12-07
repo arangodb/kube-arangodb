@@ -467,3 +467,11 @@ features:
     releases:
       - operatorVersion: 1.5.0
         state: Alpha
+  - name: FIPS 140 Mode
+    doc: docs/features/fips140.md
+    enabled: false
+    flag: --deployment.feature.fips140
+    remarks: "Defaults to the Go runtime FIPS mode (GODEBUG=fips140=on or only): enabled by default when the binary runs in FIPS mode, disabled otherwise; overridable with the flag"
+    releases:
+      - operatorVersion: 1.5.0
+        state: Alpha
