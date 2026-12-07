@@ -37,6 +37,10 @@ func Test_NativeSidecars_Feature(t *testing.T) {
 	require.False(t, f.EnterpriseRequired(), "native-sidecars applies to both editions")
 	require.EqualValues(t, ">= 1.29.0", f.KubernetesVersion())
 
+	// Native sidecars render the sidecars as init containers, so the profile container.all template must also
+	// be applied to init containers: the feature requires apply-profile-all-to-init-containers.
+	require.Equal(t, []string{ProfileAllInitContainers().Name()}, f.GetDependencies())
+
 	require.True(t, f.SupportedKubernetesVersion("1.29.0"))
 	require.True(t, f.SupportedKubernetesVersion("1.33.2"))
 	require.False(t, f.SupportedKubernetesVersion("1.28.9"))

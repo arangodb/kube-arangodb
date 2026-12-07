@@ -35,6 +35,11 @@ var nativeSidecars = &feature{
 	// 1.29; startup probes on them are supported from 1.28. Gate on 1.29 so the feature is only ever used where
 	// the API is available. The gate fails closed on an unknown cluster version.
 	kubernetesVersion: ">= 1.29.0",
+	// Native sidecars render the exporter and integration sidecars as init containers. The ArangoProfile
+	// container.all template (which configures the integration sidecars) is only applied to init containers
+	// when apply-profile-all-to-init-containers is enabled, so native-sidecars requires it: Enabled() returns
+	// false (the feature stays off) unless apply-profile-all-to-init-containers is also enabled.
+	dependencies: []Feature{ProfileAllInitContainers()},
 }
 
 // NativeSidecars reports the feature that injects the exporter and integration sidecars as Kubernetes native
