@@ -650,10 +650,48 @@ func RenderArangoPod(ctx context.Context, cachedStatus inspectorInterface.Inspec
 		}
 	}
 
+	// Make the operator feature flags visible to every container, not just arangod: mount the feature
+	// ConfigMap as an (optional) envFrom source into all sidecars - operator-managed and profile-injected
+	// alike (e.g. the central-services integration sidecar). Runs after profile rendering so injected sidecars
+	// are already present. arangod already references it (see ArangoDContainer.GetEnvs), so it is deduplicated.
+	mountFeaturesConfigMap(&p)
+
 	return &core.Pod{
 		ObjectMeta: p.ObjectMeta,
 		Spec:       p.Spec,
 	}, nil
+}
+
+// mountFeaturesConfigMap appends the operator feature ConfigMap as an optional envFrom source to every
+// container that does not already reference it, so all sidecars can read the operator's feature flags.
+func mountFeaturesConfigMap(p *core.PodTemplateSpec) {
+	src := core.EnvFromSource{
+		ConfigMapRef: &core.ConfigMapEnvSource{
+			LocalObjectReference: core.LocalObjectReference{
+				Name: features.ConfigMapName(),
+			},
+			// Optional: the ConfigMap may not exist yet when the operator first starts.
+			Optional: util.NewType[bool](true),
+		},
+	}
+
+	for i := range p.Spec.Containers {
+		if containerHasFeaturesConfigMap(&p.Spec.Containers[i]) {
+			continue
+		}
+		p.Spec.Containers[i].EnvFrom = append(p.Spec.Containers[i].EnvFrom, src)
+	}
+}
+
+// containerHasFeaturesConfigMap reports whether the container already references the feature ConfigMap via
+// an envFrom ConfigMap source (e.g. the arangod container, which adds it directly).
+func containerHasFeaturesConfigMap(c *core.Container) bool {
+	for _, e := range c.EnvFrom {
+		if e.ConfigMapRef != nil && e.ConfigMapRef.Name == features.ConfigMapName() {
+			return true
+		}
+	}
+	return false
 }
 
 // CreateArangoPod creates a new Pod with container provided by parameter 'containerCreator'

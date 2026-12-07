@@ -117,6 +117,22 @@ func containersCompare(ds api.DeploymentSpec, g api.ServerGroup, spec, status *c
 						mode = mode.And(m)
 						plan = append(plan, p...)
 					}
+
+					if !equality.Semantic.DeepEqual(specContainer.EnvFrom, statusContainer.EnvFrom) {
+						// Sidecars now also mount the feature ConfigMap (see mountFeaturesConfigMap). Treat a
+						// difference that is only the feature ConfigMap as a silent rotation, so adding it on
+						// upgrade - or a later feature-value change - does not restart the sidecar.
+						filter := func(a, b map[string]core.EnvFromSource) (map[string]core.EnvFromSource, map[string]core.EnvFromSource) {
+							delete(a, features.ConfigMapName())
+							delete(b, features.ConfigMapName())
+
+							return a, b
+						}
+						if areEnvsFromEqual(specContainer.EnvFrom, statusContainer.EnvFrom, filter) {
+							statusContainer.EnvFrom = specContainer.EnvFrom
+							mode = mode.And(compare.SilentRotation)
+						}
+					}
 				}
 
 				if api.IsReservedServerGroupContainerName(specContainer.Name) {
