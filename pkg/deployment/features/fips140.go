@@ -39,7 +39,7 @@ var fips140Feature = &feature{
 
 // FIPS140 reports the feature that puts the operator into FIPS 140 mode. Its default follows the Go runtime
 // FIPS mode (fips.Enabled(), i.e. GODEBUG=fips140=on or only); the feature flag overrides it. Other
-// compliance features (e.g. nist-compatible-logging) base their own default on this feature. It is the
+// compliance features can base their own default on this feature. It is the
 // overridable policy switch; algorithm-selection call sites use fips.Enabled() directly (see pkg/util/fips).
 func FIPS140() Feature {
 	return fips140Feature

@@ -17,7 +17,7 @@ The `fips140` feature (`--deployment.feature.fips140`) is the operator's single 
 
 The default can be forced either way with the feature flag (`--deployment.feature.fips140=true|false`).
 
-Other compliance features base their own default on this one (for example `nist-compatible-logging`), so enabling FIPS mode turns on the related NIST-compatible behaviour without having to set each flag individually.
+Other compliance-sensitive behaviour can base its default on this feature, so enabling FIPS mode aligns the related NIST-compatible behaviour without having to set each flag individually.
 
 **Note on the two Go FIPS modes:** under `fips140=on` the FIPS 140-3 validated crypto module is used but non-approved algorithms (e.g. MD5, SHA-1) still function; under `fips140=only` those non-approved algorithms are refused (they error or panic). `crypto/fips140.Enabled()` — and therefore this feature's default — is true for both.
 
