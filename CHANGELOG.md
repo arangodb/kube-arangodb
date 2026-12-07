@@ -2,6 +2,7 @@
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
 - (Feature) Add the fips140 feature: a single gate for FIPS 140 / NIST-compatible behaviour whose default follows the Go runtime FIPS mode (GODEBUG=fips140=on or only), overridable with the flag, that other compliance features can key off; FIPS-mode checks are routed through a single pkg/util/fips source of truth
+- (Documentation) Add a design document describing the operator's current logging architecture
 - (Feature) Support environment credentials for the platform storage S3 backend via an AWS_ENV_AUTH marker in the credentialsSecret (AWS SDK default credential chain: EKS Pod Identity, IRSA, environment variables, instance role); no ArangoPlatformStorage API change
 - (Feature) Stamp the authenticated caller identity on platform storage S3 requests: a User-Agent marker on every request and x-amz-meta object metadata on writes, so operations can be attributed beyond the shared IAM / Pod Identity principal
 - (Feature) Add services.<service>.enabled (default true) to the generated Platform release chart, so a bundled service can be skipped by setting it to false without creating its ArangoPlatformService
