@@ -20,7 +20,7 @@
 
 package features
 
-import "crypto/fips140"
+import "github.com/arangodb/kube-arangodb/pkg/util/fips"
 
 func init() {
 	registerFeature(fips140Feature)
@@ -29,17 +29,18 @@ func init() {
 var fips140Feature = &feature{
 	name: "fips140",
 	description: "Operate in FIPS 140 mode: prefer FIPS-approved algorithms and NIST-compatible behaviour. " +
-		"Enabled by default when the Go runtime FIPS mode (GODEBUG=fips140=only) is active, and can be forced on or off with the feature flag",
+		"Enabled by default when the Go runtime FIPS mode (GODEBUG=fips140=on or only) is active, and can be forced on or off with the feature flag",
 	enterpriseRequired: false,
-	// Default tracks the Go runtime FIPS mode: when the binary runs under GODEBUG=fips140=only the feature is
-	// on unless explicitly disabled, and off otherwise unless explicitly enabled. Evaluated at init; the
-	// runtime FIPS mode is fixed for the process lifetime.
-	enabledByDefault: fips140.Enabled(),
+	// Default tracks the Go runtime FIPS mode (fips.Enabled() wraps crypto/fips140.Enabled()): when the binary
+	// runs under GODEBUG=fips140=on or only the feature is on unless explicitly disabled, and off otherwise
+	// unless explicitly enabled. Evaluated at init; the runtime FIPS mode is fixed for the process lifetime.
+	enabledByDefault: fips.Enabled(),
 }
 
 // FIPS140 reports the feature that puts the operator into FIPS 140 mode. Its default follows the Go runtime
-// FIPS mode (crypto/fips140.Enabled(), i.e. GODEBUG=fips140=only); the feature flag overrides it. Other
-// compliance features (e.g. nist-compatible-logging) base their own default on this feature.
+// FIPS mode (fips.Enabled(), i.e. GODEBUG=fips140=on or only); the feature flag overrides it. Other
+// compliance features (e.g. nist-compatible-logging) base their own default on this feature. It is the
+// overridable policy switch; algorithm-selection call sites use fips.Enabled() directly (see pkg/util/fips).
 func FIPS140() Feature {
 	return fips140Feature
 }

@@ -192,7 +192,7 @@ Flags:
       --deployment.feature.enforced-resign-leadership             Enforce ResignLeadership and ensure that Leaders are moved from restarted DBServer - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.ephemeral-volumes                      Enables ephemeral volumes for apps and tmp directory - Required ArangoDB >= 3.8.0
       --deployment.feature.failover-leadership                    Support for leadership in fail-over mode - Required ArangoDB >= 3.8.0 < 3.12
-      --deployment.feature.fips140                                Operate in FIPS 140 mode: prefer FIPS-approved algorithms and NIST-compatible behaviour. Enabled by default when the Go runtime FIPS mode (GODEBUG=fips140=only) is active, and can be forced on or off with the feature flag - Required ArangoDB >= 3.8.0
+      --deployment.feature.fips140                                Operate in FIPS 140 mode: prefer FIPS-approved algorithms and NIST-compatible behaviour. Enabled by default when the Go runtime FIPS mode (GODEBUG=fips140=on or only) is active, and can be forced on or off with the feature flag - Required ArangoDB >= 3.8.0
       --deployment.feature.gateway                                Defines if gateway extension is enabled - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.gateway-sidecar                        Enables Gateway Integration - Required ArangoDB EE >= 3.8.0
       --deployment.feature.harden                                 Adds hardening arguments to the ArangoDB server containers - Required ArangoDB >= 3.8.0
