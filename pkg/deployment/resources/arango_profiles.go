@@ -162,7 +162,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 						utilConstants.ProfilesDeployment: deploymentName,
 						key:                              v,
 					}, util.KV[string, string]{
-						K: utilConstants.NewProfileIntegrationFeature(utilConstants.ProfilesIntegrationShutdown, feature),
+						K: utilConstants.NewProfileIntegrationFeature(name, feature),
 						V: utilConstants.ProfilesExtensionEnabled,
 					}),
 					Template: integration,
@@ -194,6 +194,18 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 		return in
 	}
 
+	// nonNativeSidecars drops the integration when native sidecars are active: with native sidecars the kubelet
+	// manages the sidecar lifecycle (ordered shutdown around the main container), so the custom shutdown handler
+	// is redundant and its profile/annotations must not be rendered. It keys on the SAME decision as the pod
+	// builder's native-sidecar move (feature enabled AND the discovered cluster Kubernetes version supported),
+	// so the two never disagree.
+	nonNativeSidecars := func(in func() (integrationsSidecar.Integration, bool)) func() (integrationsSidecar.Integration, bool) {
+		if nativeSidecarsActive(cachedStatus) {
+			return never
+		}
+		return in
+	}
+
 	if changed, ready, err := r.ensureArangoProfilesFactory(ctx, cachedStatus,
 		func() (string, *schedulerApi.ArangoProfile, error) {
 			counterMetric.Inc()
@@ -205,7 +217,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 				status,
 				&schedulerContainerResourcesApi.Image{
 					Image: util.NewType(r.context.GetOperatorImage()),
-				}, spec.Integration.GetSidecar(),
+				}, spec.Integration.GetSidecar(), nativeSidecarsActive(cachedStatus),
 				r.arangoDeploymentProfileTemplate(cachedStatus),
 				r.arangoDeploymentCATemplate(),
 				r.templateKubernetesEnvs(),
@@ -241,8 +253,11 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 			Spec:           spec,
 			DeploymentName: apiObject.GetName(),
 		})),
-		gen(utilConstants.ProfilesIntegrationShutdown, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.IntegrationShutdownV1{})),
-		genf(utilConstants.ProfilesIntegrationShutdown, utilConstants.ProfilesIntegrationV1, "debug", always(integrationsSidecar.ExtensionShutdownV1Debug{})),
+		gen(utilConstants.ProfilesIntegrationShutdown, utilConstants.ProfilesIntegrationV1, nonNativeSidecars(always(integrationsSidecar.IntegrationShutdownV1{}))),
+		// The debug-output integration keeps the existing shutdown:debug profile label (backward compatible):
+		// an existing pod carrying it keeps uploading its /debug volume on shutdown, now via the standalone
+		// debug-output integration (SIGTERM), so it works regardless of native sidecars.
+		genf(utilConstants.ProfilesIntegrationShutdown, utilConstants.ProfilesIntegrationV1, "debug", always(integrationsSidecar.IntegrationDebugOutputV1{})),
 		gen(utilConstants.ProfilesIntegrationEnvoy, utilConstants.ProfilesIntegrationV3, always(integrationsSidecar.IntegrationEnvoyV3{Spec: spec})),
 		gen(utilConstants.ProfilesIntegrationStorage, utilConstants.ProfilesIntegrationV1, func() (integrationsSidecar.Integration, bool) {
 			if v, err := cachedStatus.ArangoPlatformStorage().V1Beta1(); err == nil {

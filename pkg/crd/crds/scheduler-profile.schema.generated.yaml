@@ -2539,6 +2539,14 @@ v1beta1:
                                 x-kubernetes-int-or-string: true
                               type: object
                           type: object
+                        restartPolicy:
+                          description: |-
+                            RestartPolicy, when set to Always, marks the container as a Kubernetes native sidecar: it is rendered as
+                            an init container with the Always container restart policy, so the kubelet starts it before and tears it
+                            down after the regular containers. Used by the native-sidecars feature; leave unset for a regular container.
+                          enum:
+                            - Always
+                          type: string
                         securityContext:
                           description: SecurityContext holds container-level security attributes and common container settings.
                           properties:
@@ -3103,6 +3111,14 @@ v1beta1:
                               x-kubernetes-int-or-string: true
                             type: object
                         type: object
+                      restartPolicy:
+                        description: |-
+                          RestartPolicy, when set to Always, marks the container as a Kubernetes native sidecar: it is rendered as
+                          an init container with the Always container restart policy, so the kubelet starts it before and tears it
+                          down after the regular containers. Used by the native-sidecars feature; leave unset for a regular container.
+                        enum:
+                          - Always
+                        type: string
                       securityContext:
                         description: SecurityContext holds container-level security attributes and common container settings.
                         properties:

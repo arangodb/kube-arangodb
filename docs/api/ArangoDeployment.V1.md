@@ -4734,6 +4734,19 @@ Links:
 
 ***
 
+### .spec.integration.sidecar.restartPolicy
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/scheduler/v1beta1/container/resources/core.go#L65)</sup>
+
+RestartPolicy, when set to Always, marks the container as a Kubernetes native sidecar: it is rendered as
+an init container with the Always container restart policy, so the kubelet starts it before and tears it
+down after the regular containers. Used by the native-sidecars feature; leave unset for a regular container.
+
+Possible Values: 
+* `"Always"` (default) - Marks the container as a native sidecar (init container kept running for the Pod lifetime)
+
+***
+
 ### .spec.integration.sidecar.securityContext
 
 Type: `core.SecurityContext` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/scheduler/v1beta1/container/resources/security.go#L35)</sup>

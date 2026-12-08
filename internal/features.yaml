@@ -435,6 +435,15 @@ features:
     releases:
       - operatorVersion: 1.5.0
         state: Production
+  - name: Native Sidecars
+    doc: docs/features/native_sidecars.md
+    enabled: false
+    flag: --deployment.feature.native-sidecars
+    remarks: Runs the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready
+    releases:
+      - operatorVersion: 1.5.0
+        kubernetesVersion: ">= 1.29.0"
+        state: Alpha
   - name: SchedulerV2 Workflow Integration
     doc: docs/features/schedulerv2_workflow_integration.md
     enabled: false
