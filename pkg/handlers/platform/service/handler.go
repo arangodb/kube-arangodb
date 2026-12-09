@@ -36,6 +36,7 @@ import (
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/types"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
+	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	arangoClientSet "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned"
 	platform "github.com/arangodb/kube-arangodb/pkg/handlers/platform"
 	"github.com/arangodb/kube-arangodb/pkg/logging"
@@ -189,6 +190,10 @@ func (h *handler) handle(ctx context.Context, item operation.Item, extension *pl
 // deployment-level spec.hibernate forces the service to hibernate regardless of its own spec.hibernate.
 // Any lookup failure (missing reference, not found) is treated as "not hibernating".
 func (h *handler) deploymentHibernate(ctx context.Context, extension *platformApi.ArangoPlatformService) bool {
+	if !features.Hibernate().Enabled() {
+		return false
+	}
+
 	if extension.Spec.Deployment == nil {
 		return false
 	}

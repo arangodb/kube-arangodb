@@ -29,8 +29,19 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
+	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
+
+// enableHibernateFeature turns the hibernate feature gate on for the duration of a test and restores
+// its previous value afterwards. The gate is off by default, so the hibernate plan builder is a no-op
+// unless it is enabled.
+func enableHibernateFeature(t *testing.T) {
+	ep := features.Hibernate().EnabledPointer()
+	restore := *ep
+	t.Cleanup(func() { *ep = restore })
+	*ep = true
+}
 
 // singleModeHibernateDeployment builds a minimal single-mode deployment with one Single member in the
 // given phase. Single mode is used so the hibernate plan builder does not touch (cluster-only)
@@ -70,6 +81,8 @@ func TestCreateHibernatePlan_Enable(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	enableHibernateFeature(t)
+
 	r := newTestReconciler()
 	c := newTC(t)
 
@@ -89,6 +102,8 @@ func TestCreateHibernatePlan_FullyHibernated(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	enableHibernateFeature(t)
+
 	r := newTestReconciler()
 	c := newTC(t)
 
@@ -105,6 +120,8 @@ func TestCreateHibernatePlan_FullyHibernated(t *testing.T) {
 func TestCreateHibernatePlan_Dehibernate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	enableHibernateFeature(t)
 
 	r := newTestReconciler()
 	c := newTC(t)
@@ -124,6 +141,8 @@ func TestCreateHibernatePlan_Dehibernate(t *testing.T) {
 func TestCreateHibernatePlan_DehibernateNoOp(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	enableHibernateFeature(t)
 
 	r := newTestReconciler()
 	c := newTC(t)

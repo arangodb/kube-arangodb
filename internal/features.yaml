@@ -444,6 +444,14 @@ features:
       - operatorVersion: 1.5.0
         kubernetesVersion: ">= 1.29.0"
         state: Alpha
+  - name: Hibernate
+    doc: docs/features/hibernate.md
+    enabled: false
+    flag: --deployment.feature.hibernate
+    remarks: Honors spec.hibernate on an ArangoDeployment - enables maintenance mode, shuts members down group by group into the Hibernated phase, and forces the deployment's platform Services and Workflows into their hibernated form
+    releases:
+      - operatorVersion: 1.5.0
+        state: Alpha
   - name: SchedulerV2 Workflow Integration
     doc: docs/features/schedulerv2_workflow_integration.md
     enabled: false
