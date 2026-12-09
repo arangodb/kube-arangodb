@@ -499,6 +499,11 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 					return nil
 				}
 
+				// Emit the cluster's upstream stats under the owning ArangoRoute's namespace/name
+				// (alt_stat_name) instead of the opaque hashed cluster name, so per-route gateway
+				// traffic is attributable to the route.
+				dest.AltStatName = util.NewType(fmt.Sprintf("%s/%s", at.GetNamespace(), at.GetName()))
+
 				switch target.Type {
 				case networkingApi.ArangoRouteStatusTargetRedirectType:
 					dest.Redirect = &gateway.ConfigDestinationRedirect{
