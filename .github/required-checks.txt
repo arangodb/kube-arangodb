@@ -29,6 +29,8 @@ ci/circleci: dependency-cve-scan
 # ci/circleci: image-cve-scan        warn-only per #2132: fixable findings from the
 #     mutable base tag, so blocking only once the dev build clears them itself.
 # ci/circleci: image-cve-scan-ubi    same, on the UBI9 base.
+# ci/circleci: image-cve-scan-arm64, image-cve-scan-ubi-arm64  same, on the
+#     arm64 half of each image.
 # ci/circleci: secret-scan           report-only until the nine private-key
 #     findings under pkg/deployment/agency/state/testdata/ are dispositioned.
 # ci/circleci: sast-scan             report-only until the eleven ERROR findings in

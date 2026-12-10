@@ -456,14 +456,18 @@ jobs:
   # binaries, none of which the fs scan can see. This scans the multi-arch dev image
   # this pipeline just built and pushed to ECR (image-src remote, read straight
   # from the registry), so it runs after the manifest merge and assumes the project
-  # OIDC role to authenticate to the private repository. The amd64 runner resolves
-  # the linux/amd64 half of the index. `variant` selects the default or UBI9 image.
+  # OIDC role to authenticate to the private repository. Without --platform trivy
+  # resolves the index to linux/amd64 on any runner, so `arch` picks the half and
+  # each image runs once per arch. `variant` selects the default or UBI9 image.
   image-cve-scan:
     executor: manifest-runner
     parameters:
       variant:
         type: string
         default: ""
+      arch:
+        type: enum
+        enum: [amd64, arm64]
     steps:
       - checkout
       - aws-cli/setup:
@@ -476,6 +480,7 @@ jobs:
           scan-type: image
           image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}<< parameters.variant >>"
           image-src: remote
+          platform: "linux/<< parameters.arch >>"
           # Explicit: an empty scanners value keeps trivy's defaults, which include secret
           # detection, and the secret baseline is still being enumerated by its own job.
           scanners: "vuln"
@@ -876,7 +881,8 @@ jobs:
   # Nightly rescan of the released image customers pull from Docker Hub. The image
   # does not change between releases, the advisory data does. Releases are built
   # by the Jenkins release job (Jenkinsfile.groovy), not by this pipeline.
-  # `variant` selects the default or UBI9 image. `large` because an image scan is
+  # `variant` selects the default or UBI9 image and `arch` the half of the index,
+  # which trivy otherwise resolves to linux/amd64. `large` because an image scan is
   # disk and network bound.
   published-image-cve-scan:
     executor:
@@ -886,6 +892,9 @@ jobs:
       variant:
         type: string
         default: ""
+      arch:
+        type: enum
+        enum: [amd64, arm64]
     steps:
       - checkout
       - resolve-image-tag
@@ -893,6 +902,7 @@ jobs:
           scan-type: image
           image-ref: "arangodb/kube-arangodb-enterprise:${OPERATOR_IMAGE_TAG}<< parameters.variant >>"
           image-src: remote
+          platform: "linux/<< parameters.arch >>"
           scanners: "vuln"
           fail-on-findings: false
           severity: "CRITICAL,HIGH"
@@ -951,12 +961,28 @@ workflows:
       - image-cve-scan:
           name: image-cve-scan
           variant: ""
+          arch: amd64
+          context: aws
+          requires:
+            - push-image-manifest
+      - image-cve-scan:
+          name: image-cve-scan-arm64
+          variant: ""
+          arch: arm64
           context: aws
           requires:
             - push-image-manifest
       - image-cve-scan:
           name: image-cve-scan-ubi
           variant: "-ubi"
+          arch: amd64
+          context: aws
+          requires:
+            - push-image-ubi-manifest
+      - image-cve-scan:
+          name: image-cve-scan-ubi-arm64
+          variant: "-ubi"
+          arch: arm64
           context: aws
           requires:
             - push-image-ubi-manifest
@@ -1008,7 +1034,9 @@ workflows:
             - check-code
             - dependency-cve-scan
             - image-cve-scan
+            - image-cve-scan-arm64
             - image-cve-scan-ubi
+            - image-cve-scan-ubi-arm64
             - secret-scan
             - misconfig-scan
             - sast-scan
@@ -1038,9 +1066,19 @@ workflows:
       - published-image-cve-scan:
           name: image-cve-scan-nightly
           variant: ""
+          arch: amd64
+      - published-image-cve-scan:
+          name: image-cve-scan-arm64-nightly
+          variant: ""
+          arch: arm64
       - published-image-cve-scan:
           name: image-cve-scan-ubi-nightly
           variant: "-ubi"
+          arch: amd64
+      - published-image-cve-scan:
+          name: image-cve-scan-ubi-arm64-nightly
+          variant: "-ubi"
+          arch: arm64
       # Dispositions expire on a calendar, not on a push.
       - disposition-check:
           name: disposition-check-nightly

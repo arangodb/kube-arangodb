@@ -25,9 +25,9 @@ Patches are released for the versions listed in the
 | Surface | Exists here | Covered by |
 | --- | --- | --- |
 | Dependency graph (`go.mod`, `go.sum`) | yes | `dependency-cve-scan`, `vulncheck`, `nightly-dependency-report` |
-| Operator image, Ubuntu 24.04 base | yes | `image-cve-scan` (the dev image this pipeline builds), `image-cve-scan-nightly` (the published enterprise image) |
-| Operator image, UBI9 base | yes | `image-cve-scan-ubi` (the dev image this pipeline builds), `image-cve-scan-ubi-nightly` (the published enterprise image) |
-| The arm64 halves of the dev images, the community image and the published `-arm64` variants | yes | nothing here, see Known gaps |
+| Operator image, Ubuntu 24.04 base | yes | `image-cve-scan` and `image-cve-scan-arm64` (the dev image this pipeline builds), `image-cve-scan-nightly` and `image-cve-scan-arm64-nightly` (the published enterprise image) |
+| Operator image, UBI9 base | yes | `image-cve-scan-ubi` and `image-cve-scan-ubi-arm64` (the dev image this pipeline builds), `image-cve-scan-ubi-nightly` and `image-cve-scan-ubi-arm64-nightly` (the published enterprise image) |
+| The community image and the published `-arm64` variants | yes | nothing here, see Known gaps |
 | First-party Go code (`pkg/`, `cmd/`, `integrations/`, `internal/`) | yes | `sast-scan`, `sast-scan-diff` |
 | Helm charts and Kubernetes manifests | yes | `misconfig-scan` |
 | Dockerfiles | yes | `misconfig-scan`, including the deterministic credential guard |
@@ -46,8 +46,8 @@ promotion, so it applies here without a bump PR.
 | Job | Tier | Band | Verdict |
 | --- | --- | --- | --- |
 | `dependency-cve-scan` | `trivy fs`, dependency CVEs | gate band fixable CRITICAL,HIGH; report band all severities | blocking, see below |
-| `image-cve-scan` | `trivy image` over the dev image this pipeline builds (Ubuntu 24.04 base), comprehensive | same bands | warn-only by team decision, see below |
-| `image-cve-scan-ubi` | `trivy image` over the dev image this pipeline builds (UBI9 base), comprehensive | same bands | warn-only by team decision, see below |
+| `image-cve-scan`, `image-cve-scan-arm64` | `trivy image` over the dev image this pipeline builds (Ubuntu 24.04 base), one job per arch, comprehensive | same bands | warn-only by team decision, see below |
+| `image-cve-scan-ubi`, `image-cve-scan-ubi-arm64` | `trivy image` over the dev image this pipeline builds (UBI9 base), one job per arch, comprehensive | same bands | warn-only by team decision, see below |
 | `vulncheck` | reachability, the repository's own `make vulncheck-optional` | any reachable symbol | warn-only, pre-existing posture, see below |
 | `secret-scan` | `trivy fs`, secret scanner, `testdata/` back in scope | CRITICAL,HIGH,MEDIUM,LOW | report-only, see below |
 | `misconfig-scan` | `trivy fs`, misconfiguration scanner over charts, manifests, Dockerfiles | CRITICAL,HIGH gate band | report-only; the Dockerfile credential guard in the same job is blocking |
@@ -57,7 +57,7 @@ promotion, so it applies here without a bump PR.
 | `required-checks-drift` | committed required-check list versus live protection | drift in either direction | warn-only, and currently UNVERIFIED, see Known gaps 2 |
 | `nightly-self-test` | positive control against a digest-pinned known-vulnerable image | fails if the scanner comes back clean | blocking in the nightly |
 | `nightly-dependency-report` | all severities, unfixed included, licences, full SBOM, KEV correlation | none | report-only |
-| `image-cve-scan-nightly`, `image-cve-scan-ubi-nightly` | `trivy image` over the published enterprise images on Docker Hub, unfixed findings included, KEV correlation | none | report-only |
+| `image-cve-scan-nightly`, `image-cve-scan-ubi-nightly` and their `-arm64-nightly` twins | `trivy image` over the published enterprise images on Docker Hub, one job per arch, unfixed findings included, KEV correlation | none | report-only |
 | `misconfig-report-nightly` | the same misconfiguration scan widened to MEDIUM and LOW | none | report-only |
 | `sast-report-nightly` | Semgrep at INFO | none | report-only |
 | `vulncheck-nightly` | the same reachability analysis between pull requests | none | report-only |
@@ -91,7 +91,7 @@ someone gets round to it".
   CRITICAL,HIGH band is measurably empty at this commit (re-measured after the
   master merge on trivy v0.76.1), so the gate is not red on arrival. Making it a
   required context on `master` is the remaining admin step.
-- **`image-cve-scan` and `image-cve-scan-ubi`** stay warn-only by team
+- **`image-cve-scan`, `image-cve-scan-ubi` and their `-arm64` twins** stay warn-only by team
   decision (#2132). They scan the dev images this pipeline builds from the same
   tree, so a fix to the operator binary shows up in the same pull request. What
   they still see that a pull request did not cause is the OS layer from the
@@ -302,13 +302,14 @@ Each of these is a deliberate, named gap rather than an oversight.
    empty document would look like coverage while asserting nothing. FedRAMP Rev-5
    makes risk-based VDR/VER mandatory on 2026-12-07, so this lands with the first
    accepted risk at the latest.
-11. **The arm64 halves and the community image are not scanned.** The image
-   tiers run on an amd64 runner, so they read the linux/amd64 half of each
-   multi-arch dev image, and the nightly covers only the published
-   `arangodb/kube-arangodb-enterprise` images (Ubuntu 24.04 and UBI9). The arm64
-   halves, the community `arangodb/kube-arangodb` image and the published
-   `-arm64` variants ship the same operator source, so the dependency and SAST
-   tiers cover their contents indirectly, but their own layers are unobserved.
+11. **The community image and the published `-arm64` variants are not scanned.**
+   The image tiers scan both halves of each multi-arch dev image and of the
+   published `arangodb/kube-arangodb-enterprise` images (Ubuntu 24.04 and UBI9),
+   one job per arch, because trivy resolves an index to linux/amd64 unless
+   `--platform` names another. The community `arangodb/kube-arangodb` image and
+   the published `-arm64` variants ship the same operator source, so the
+   dependency and SAST tiers cover their contents indirectly, but their own
+   layers are unobserved.
    Adding instances is one workflow entry per image once an owner sizes the
    scan cost.
 
