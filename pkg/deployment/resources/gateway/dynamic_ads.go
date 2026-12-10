@@ -50,6 +50,9 @@ func NodeADSConfig(cluster, id, adsClusterName string, target ConfigDestinationT
 			Id:      id,
 			Cluster: cluster,
 		},
+		// Expose the loopback admin interface so the integration sidecar's activity collector can scrape
+		// per-route upstream stats; the filesystem bootstrap sets the same admin endpoint.
+		Admin: adminInterface(),
 		StaticResources: &pbEnvoyBootstrapV3.Bootstrap_StaticResources{
 			Clusters: []*pbEnvoyClusterV3.Cluster{
 				adsCluster,

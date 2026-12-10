@@ -39,6 +39,13 @@ func Test_NodeADSConfig(t *testing.T) {
 	require.Equal(t, "gtw-1", b.GetNode().GetId())
 	require.Equal(t, "arangodb", b.GetNode().GetCluster())
 
+	// The admin interface is exposed on the loopback endpoint the activity collector scrapes; without it
+	// the push-mode gateway emits no per-route upstream stats.
+	admin := b.GetAdmin().GetAddress().GetSocketAddress()
+	require.NotNil(t, admin)
+	require.Equal(t, adminHost, admin.GetAddress())
+	require.Equal(t, uint32(adminPort), admin.GetPortValue())
+
 	// A single static cluster targets the ADS endpoint over HTTP/2.
 	clusters := b.GetStaticResources().GetClusters()
 	require.Len(t, clusters, 1)

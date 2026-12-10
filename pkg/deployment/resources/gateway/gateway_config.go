@@ -53,7 +53,29 @@ const (
 	// whenever the config uses SDS; the values only need to be non-empty.
 	NodeCluster = "arangodb"
 	NodeID      = "arangodb"
+
+	// adminHost and adminPort are the loopback endpoint Envoy binds its admin interface to in every
+	// gateway bootstrap (both filesystem and ADS/push). The integration sidecar's activity collector
+	// scrapes this endpoint for per-route upstream stats, so both bootstraps must expose it.
+	adminHost = "127.0.0.1"
+	adminPort = 9901
 )
+
+// adminInterface returns the Envoy admin configuration bound to the loopback admin endpoint. Both the
+// static (filesystem) and ADS (push) bootstraps include it so the co-located activity collector can scrape
+// per-route upstream stats; without it the collector has nothing to read.
+func adminInterface() *pbEnvoyBootstrapV3.Admin {
+	return &pbEnvoyBootstrapV3.Admin{
+		Address: &pbEnvoyCoreV3.Address{
+			Address: &pbEnvoyCoreV3.Address_SocketAddress{
+				SocketAddress: &pbEnvoyCoreV3.SocketAddress{
+					Address:       adminHost,
+					PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: adminPort},
+				},
+			},
+		},
+	}
+}
 
 type Config struct {
 	DefaultDestination ConfigDestination `json:"defaultDestination,omitempty"`
@@ -167,16 +189,7 @@ func (c Config) Render() (*pbEnvoyBootstrapV3.Bootstrap, error) {
 			Id:      NodeID,
 			Cluster: NodeCluster,
 		},
-		Admin: &pbEnvoyBootstrapV3.Admin{
-			Address: &pbEnvoyCoreV3.Address{
-				Address: &pbEnvoyCoreV3.Address_SocketAddress{
-					SocketAddress: &pbEnvoyCoreV3.SocketAddress{
-						Address:       "127.0.0.1",
-						PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: 9901},
-					},
-				},
-			},
-		},
+		Admin: adminInterface(),
 		StaticResources: &pbEnvoyBootstrapV3.Bootstrap_StaticResources{
 			Listeners: []*pbEnvoyListenerV3.Listener{
 				listener,
