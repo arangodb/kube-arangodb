@@ -379,9 +379,14 @@ jobs:
   # visible to the fs scan above. Scans the multi-arch dev image this pipeline
   # just built and pushed to ECR (image-src: remote, pulled straight from the
   # registry), so it runs after push-image-manifest and assumes the project OIDC
-  # role so trivy can authenticate to the private ECR repo.
+  # role so trivy can authenticate to the private ECR repo. One instance per arch:
+  # without --platform trivy resolves the multi-arch tag to linux/amd64.
   image-cve-scan:
     executor: manifest-runner
+    parameters:
+      arch:
+        type: enum
+        enum: [amd64, arm64]
     steps:
       - checkout
       - aws-cli/setup:
@@ -394,6 +399,7 @@ jobs:
           scan-type: image
           image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}"
           image-src: remote
+          extra-args: "--platform linux/<< parameters.arch >>"
           severity: "CRITICAL,HIGH"
           fail-on-findings: false
           store-junit-results: true
@@ -405,6 +411,10 @@ jobs:
   # Same gate against the UBI9 variant built by this pipeline.
   image-cve-scan-ubi:
     executor: manifest-runner
+    parameters:
+      arch:
+        type: enum
+        enum: [amd64, arm64]
     steps:
       - checkout
       - aws-cli/setup:
@@ -417,6 +427,7 @@ jobs:
           scan-type: image
           image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-ubi"
           image-src: remote
+          extra-args: "--platform linux/<< parameters.arch >>"
           severity: "CRITICAL,HIGH"
           fail-on-findings: false
           store-junit-results: true
@@ -441,10 +452,26 @@ workflows:
       - check-code
       - dependency-cve-scan
       - image-cve-scan:
+          name: image-cve-scan
+          arch: amd64
+          context: aws
+          requires:
+            - push-image-manifest
+      - image-cve-scan:
+          name: image-cve-scan-arm64
+          arch: arm64
           context: aws
           requires:
             - push-image-manifest
       - image-cve-scan-ubi:
+          name: image-cve-scan-ubi
+          arch: amd64
+          context: aws
+          requires:
+            - push-image-ubi-manifest
+      - image-cve-scan-ubi:
+          name: image-cve-scan-ubi-arm64
+          arch: arm64
           context: aws
           requires:
             - push-image-ubi-manifest
@@ -481,7 +508,9 @@ workflows:
             - check-code
             - dependency-cve-scan
             - image-cve-scan
+            - image-cve-scan-arm64
             - image-cve-scan-ubi
+            - image-cve-scan-ubi-arm64
             - build-binary-amd64
             - build-binary-arm64
             - build-image-amd64
