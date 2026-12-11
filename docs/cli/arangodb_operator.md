@@ -59,6 +59,7 @@ Flags:
       --deployment.feature.gateway                                Defines if gateway extension is enabled - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.gateway-sidecar                        Enables Gateway Integration - Required ArangoDB EE >= 3.8.0
       --deployment.feature.harden                                 Adds hardening arguments to the ArangoDB server containers - Required ArangoDB >= 3.8.0
+      --deployment.feature.hibernate                              Honor spec.hibernate on an ArangoDeployment: enable maintenance mode, shut members down group by group into the Hibernated phase, and force the deployment's platform Services and Workflows into their hibernated form (set spec.hibernate back to false to wake up) - Required ArangoDB >= 3.8.0
       --deployment.feature.init-containers-copy-resources         Copy resources spec to built-in init containers if they are not specified - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.init-containers-upscale-resources      Copy resources spec to built-in init containers if they are not specified or lower - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.jwt-asymmetric-key                     Uses Asymmetric Key as a default in ArangoDB - Required ArangoDB >= 3.12.8
