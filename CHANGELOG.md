@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Scan the arm64 dev images (standard and UBI) in the image CVE scan, which ran without --platform and so only ever scanned the linux/amd64 image of the multi-arch tag
 - (Improvement) Mount the operator feature ConfigMap into all sidecars (operator-managed, profile-injected, and native sidecars) so feature flags are visible to them, not only to the arangod container; a feature-ConfigMap-only change is applied as a silent rotation
 - (Feature) Add the native-sidecars feature (Kubernetes 1.29+, disabled by default): run the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the kubelet starts them before and tears them down after the ArangoDB container; when active the now-redundant shutdown integration profile (custom ordered-shutdown handler) is not rendered. Integration sidecars injected into other pods via an ArangoProfile (e.g. a Kubernetes Job's pod) are likewise rendered as native sidecars (new scheduler container restartPolicy), so those pods complete once their main container exits
 - (Feature) Split debug-output-on-shutdown into a standalone debug-output integration that uploads the /debug volume to platform storage on process termination (SIGTERM), decoupling it from the shutdown integration so it works with native sidecars
