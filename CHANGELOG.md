@@ -12,6 +12,7 @@
 - (Feature) Trace each sidecar->central proxied call (method, code, duration) at debug level, and surface all upstream error codes
 - (Feature) Add the pass-sidecar-debug-options feature (disabled by default, replaces sidecar-debug): propagate the operator's --log.level to the integration and internal authorization sidecars, so a single operator-level setting turns on sidecar (incl. the sidecar->central proxy) debug logging
 - (Documentation) Reorganize the operator documentation (add a Resources section, attach orphaned pages, link every feature to its reference page) and document the X-Arango-Platform-Request-Id gateway request-correlation header
+- (Maintenance) Bump golang.org/x/net to v0.64.0 (clears CVE-2026-78661, CVE-2026-97045, CVE-2026-97044 and CVE-2026-97047), which moves x/crypto to v0.60.0, x/sys to v0.50.0, x/text to v0.44.0, x/term to v0.48.0 and x/sync to v0.25.0
 
 ## [1.4.8](https://github.com/arangodb/kube-arangodb/tree/1.4.8) (2026-11-26)
 - (Bugfix) Exempt the authentication token-check (AuthenticationV1.Validate) from the integration sidecar's auth gate, so it is reachable without credentials (like health checks) while CreateToken and other privileged operations stay gated
