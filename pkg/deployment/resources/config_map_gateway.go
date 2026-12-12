@@ -474,6 +474,12 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 		}
 	}
 
+	// When RBAC is actively enforced (the authorization sidecar runs in Central mode) every request
+	// must carry an identity to authorize, so routes reject unauthenticated callers regardless of the
+	// route's own authentication.type.
+	rbacEnforced := features.CentralServices().Enabled() && features.RBACEnforced().Enabled() &&
+		r.context.GetStatus().Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled)
+
 	// Check ArangoRoutes
 	cfg.Destinations = gateway.ConfigDestinations{}
 	if c, err := cachedStatus.ArangoRoute().V1Beta1(); err == nil {
@@ -557,7 +563,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 					dest.Timeout = target.Timeout.DeepCopy()
 					dest.AuthExtension = &gateway.ConfigAuthZExtension{
 						AuthZExtension: map[string]string{
-							pbImplEnvoyAuthV3Shared.AuthConfigAuthRequiredKey: util.BoolSwitch[string](target.Authentication.Type.Get() == networkingApi.ArangoRouteSpecAuthenticationTypeRequired, pbImplEnvoyAuthV3Shared.AuthConfigKeywordTrue, pbImplEnvoyAuthV3Shared.AuthConfigKeywordFalse),
+							pbImplEnvoyAuthV3Shared.AuthConfigAuthRequiredKey: util.BoolSwitch[string](gatewayRouteAuthRequired(target.Authentication.Type.Get(), rbacEnforced), pbImplEnvoyAuthV3Shared.AuthConfigKeywordTrue, pbImplEnvoyAuthV3Shared.AuthConfigKeywordFalse),
 							pbImplEnvoyAuthV3Shared.AuthConfigAuthPassModeKey: string(target.Authentication.PassMode),
 						},
 					}
@@ -628,4 +634,11 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 	}
 
 	return &inventory, cfg, nil
+}
+
+// gatewayRouteAuthRequired reports whether the gateway must reject unauthenticated requests to a user
+// route. Authentication is required when the route opted in with authentication.type=required, or when
+// RBAC is enforced - in that case every request needs an identity to authorize against.
+func gatewayRouteAuthRequired(authType networkingApi.ArangoRouteSpecAuthenticationType, rbacEnforced bool) bool {
+	return authType == networkingApi.ArangoRouteSpecAuthenticationTypeRequired || rbacEnforced
 }

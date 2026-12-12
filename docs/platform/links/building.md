@@ -69,6 +69,15 @@ The platform handles this:
   inside the pod, no auth needed
 - The connector uses service credentials to access external systems
 
+By default an `ArangoRoute` uses `authentication.type: optional`, which validates
+a token when one is present but still forwards unauthenticated requests. **When
+RBAC is enforced** (the authorization sidecar runs in Central mode), the gateway
+automatically treats every route as `required` and rejects unauthenticated
+requests with `401`, regardless of the route's own `authentication.type` — so the
+external link API is never reachable anonymously while RBAC is on. To require
+authentication even when RBAC is off, set `authentication.type: required` on the
+route explicitly.
+
 ## Step 1: Create the CRD and Route
 
 Create two Kubernetes resources in your Helm chart's `templates/` directory:
