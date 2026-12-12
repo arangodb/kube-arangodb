@@ -22,6 +22,9 @@ package sidecar
 
 import (
 	core "k8s.io/api/core/v1"
+
+	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
+	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 )
 
 // IntegrationLinkV1 enables the Link V1 integration on the sidecar.
@@ -29,15 +32,18 @@ import (
 // The internal address uses the standard INTEGRATION_SERVICE_ADDRESS.
 type IntegrationLinkV1 struct {
 	Core *Core
+
+	Spec api.DeploymentSpec
 }
 
-func NewIntegrationLinkV1() IntegrationLinkV1 {
+func NewIntegrationLinkV1(spec api.DeploymentSpec) IntegrationLinkV1 {
 	t := true
 	return IntegrationLinkV1{
 		Core: &Core{
 			Internal: &t,
 			External: &t,
 		},
+		Spec: spec,
 	}
 }
 
@@ -62,11 +68,29 @@ func (i IntegrationLinkV1) Envs() ([]core.EnvVar, error) {
 		},
 		{
 			// Enable the external HTTP gateway so the ArangoRoute (HTTP) can reach the link API.
-			// Authentication is handled by the gateway (ArangoRoute) before requests
-			// reach the external listener. Direct access should be restricted via NetworkPolicy.
 			Name:  "SERVICES_EXTERNAL_GATEWAY_ENABLED",
 			Value: "true",
 		},
+	}
+
+	// Authenticate the external listener with the cluster JWT. The link authorization layer deliberately
+	// allows anonymous callers (it defers authentication to the caller-facing boundary), and the external
+	// listener binds 0.0.0.0, so without this any in-namespace caller could reach the link API directly,
+	// bypassing the gateway. Requiring a cluster JWT rejects unauthenticated direct callers, while the gateway
+	// keeps forwarding the caller's token. The secret is mounted by the always-present authentication
+	// integration; when the deployment is not authenticated there is no secret (and no identity boundary),
+	// so the listener is left open.
+	if i.Spec.IsAuthenticated() {
+		envs = append(envs,
+			core.EnvVar{
+				Name:  "SERVICES_EXTERNAL_AUTH_TYPE",
+				Value: "jwt",
+			},
+			core.EnvVar{
+				Name:  "SERVICES_EXTERNAL_AUTH_SECRET",
+				Value: shared.ClusterJWTSecretVolumeMountDir,
+			},
+		)
 	}
 
 	return i.Core.Envs(i, envs...), nil
