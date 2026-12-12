@@ -43,9 +43,9 @@ func Test_ExtractGroups_GroupBindingUnion(t *testing.T) {
 
 	policies := map[string]*sidecarSvcAuthzTypes.Policy{"reader": allowRead}
 	roles := map[string]*sidecarSvcAuthzTypes.Role{"editor": {Policies: []string{"reader"}}}
-	// Group binding pool keyed group:role - "developers" grants the "editor" role with an open scope.
+	// Group binding pool keyed by RoleBindingKey - "developers" grants the "editor" role with an open scope.
 	groupBindings := map[string]*sidecarSvcAuthzTypes.UserRoleBinding{
-		"developers:editor": {Role: "editor", Scope: scopeAll},
+		sidecarSvcAuthzTypes.RoleBindingKey("developers", "editor"): {Role: "editor", Scope: scopeAll},
 	}
 
 	c := newCache(policies, roles, map[string]*sidecarSvcAuthzTypes.UserRoleBinding{}, groupBindings)

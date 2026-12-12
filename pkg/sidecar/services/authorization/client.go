@@ -89,10 +89,12 @@ func (a *implementation) getUserGroups(user string) (sidecarSvcAuthzClient.Scope
 	allPolicies := a.policies.Copy()
 	allGroups := a.roles.Copy()
 	allBindings := a.userRoleBindings.Copy()
-	prefix := user + ":"
 
 	for key, binding := range allBindings {
-		if len(key) <= len(prefix) || key[:len(prefix)] != prefix {
+		// Match on the exact (user, role) key rather than a "user:" prefix: role names may contain ':', so
+		// a prefix scan would also apply bindings of a different user whose name is a prefix of this key
+		// (e.g. user "root:managed" inheriting "root"'s allow-all binding).
+		if binding == nil || key != sidecarSvcAuthzTypes.RoleBindingKey(user, binding.GetRole()) {
 			continue
 		}
 
@@ -130,10 +132,10 @@ func (a *implementation) addGroupRoleBindings(groups []string, result sidecarSvc
 			continue
 		}
 
-		prefix := group + ":"
-
 		for key, binding := range allBindings {
-			if len(key) <= len(prefix) || key[:len(prefix)] != prefix {
+			// Match on the exact (group, role) key rather than a "group:" prefix (role names may contain
+			// ':'), so a binding never applies to a different group whose name is a prefix of this key.
+			if binding == nil || key != sidecarSvcAuthzTypes.RoleBindingKey(group, binding.GetRole()) {
 				continue
 			}
 
