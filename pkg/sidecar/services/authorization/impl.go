@@ -33,6 +33,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/pool"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
 	"github.com/arangodb/kube-arangodb/pkg/util/arangod/db"
+	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
@@ -111,6 +112,58 @@ func (a *implementation) Health(ctx context.Context) svc.HealthState {
 func (a *implementation) Register(registrar *grpc.Server) {
 	sidecarSvcAuthzDefinition.RegisterAuthorizationPoolServiceServer(registrar, a)
 	sidecarSvcAuthzDefinition.RegisterAuthorizationAPIServer(registrar, a)
+}
+
+// InitService schedules a one-time migration of role-binding storage keys from the legacy
+// "<subject>:<role>" format to the current length-prefixed format. Bindings written through the API before
+// the upgrade keep the old key, which the length-prefixed lookup no longer matches, so without this they
+// would silently stop granting their role. It runs in the background once the binding pools have loaded and
+// is idempotent (keys already in the current format are untouched).
+func (a *implementation) InitService(_ svc.Service) error {
+	go a.migrateLegacyBindingKeys(shutdown.Context())
+	return nil
+}
+
+func (a *implementation) migrateLegacyBindingKeys(ctx context.Context) {
+	for !(a.userRoleBindings.Ready() && a.groupRoleBindings.Ready()) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+
+	a.rekeyLegacyBindings(ctx, a.userRoleBindings)
+	a.rekeyLegacyBindings(ctx, a.groupRoleBindings)
+}
+
+func (a *implementation) rekeyLegacyBindings(ctx context.Context, p pool.Pooler[*sidecarSvcAuthzTypes.UserRoleBinding]) {
+	for key, binding := range p.Copy() {
+		if ctx.Err() != nil {
+			return
+		}
+
+		if binding == nil {
+			continue
+		}
+
+		newKey, ok := sidecarSvcAuthzTypes.LegacyRoleBindingKey(key, binding.GetRole())
+		if !ok {
+			continue
+		}
+
+		if _, _, err := p.Create(ctx, newKey, binding); err != nil && !pool.IsPoolAlreadyExistsError(err) {
+			logger.Err(err).Str("from", key).Str("to", newKey).Warn("Unable to migrate legacy role binding key")
+			continue
+		}
+
+		if _, err := p.Delete(ctx, key); err != nil && !pool.IsPoolNotFound(err) {
+			logger.Err(err).Str("key", key).Warn("Unable to remove legacy role binding key after migration")
+			continue
+		}
+
+		logger.Str("from", key).Str("to", newKey).Info("Migrated legacy role binding key to the length-prefixed format")
+	}
 }
 
 func (a *implementation) Gateway(ctx context.Context, mux *runtime.ServeMux, conn *grpc.ClientConn) error {

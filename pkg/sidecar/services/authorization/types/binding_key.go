@@ -20,7 +20,11 @@
 
 package types
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	goStrings "strings"
+)
 
 // RoleBindingKey returns the storage key for a role binding of the given subject (a user or a group) to
 // the given role.
@@ -33,4 +37,36 @@ import "fmt"
 // binding is attributable to a single subject.
 func RoleBindingKey(subject, role string) string {
 	return fmt.Sprintf("%d:%s:%s", len(subject), subject, role)
+}
+
+// LegacyRoleBindingKey maps a role-binding storage key written in the pre-length-prefixed
+// "<subject>:<role>" format to the current length-prefixed key, given the binding's role (recovered from
+// the stored value). It returns ok=false when the key is already in the current format or cannot be
+// interpreted, so an upgrade migration re-keys only the stale entries.
+//
+// Because the legacy format is ambiguous (the whole point of the new format), a legacy subject that itself
+// looks exactly like a length prefix (e.g. "2:ab", where the number equals the remaining length) cannot be
+// told apart from a current key and is left untouched; such subjects are the collision case the new format
+// exists to prevent and are not expected in practice.
+func LegacyRoleBindingKey(key, role string) (string, bool) {
+	suffix := ":" + role
+	if !goStrings.HasSuffix(key, suffix) {
+		return "", false
+	}
+
+	subject := goStrings.TrimSuffix(key, suffix)
+
+	// Already current format: "<len>:<subject>:<role>" where <len> equals len(subject).
+	if i := goStrings.IndexByte(subject, ':'); i > 0 {
+		if n, err := strconv.Atoi(subject[:i]); err == nil && n == len(subject)-i-1 {
+			return "", false
+		}
+	}
+
+	newKey := RoleBindingKey(subject, role)
+	if newKey == key {
+		return "", false
+	}
+
+	return newKey, true
 }
