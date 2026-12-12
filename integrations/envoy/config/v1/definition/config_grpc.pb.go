@@ -40,8 +40,9 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	EnvoyConfigV1_Push_FullMethodName   = "/envoy_config.EnvoyConfigV1/Push"
-	EnvoyConfigV1_Status_FullMethodName = "/envoy_config.EnvoyConfigV1/Status"
+	EnvoyConfigV1_Push_FullMethodName     = "/envoy_config.EnvoyConfigV1/Push"
+	EnvoyConfigV1_Status_FullMethodName   = "/envoy_config.EnvoyConfigV1/Status"
+	EnvoyConfigV1_Activity_FullMethodName = "/envoy_config.EnvoyConfigV1/Activity"
 )
 
 // EnvoyConfigV1Client is the client API for EnvoyConfigV1 service.
@@ -56,6 +57,10 @@ type EnvoyConfigV1Client interface {
 	Push(ctx context.Context, in *EnvoyConfigV1PushRequest, opts ...grpc.CallOption) (*EnvoyConfigV1PushResponse, error)
 	// Status returns the version (revision) of the snapshot the sidecar is currently serving.
 	Status(ctx context.Context, in *definition.Empty, opts ...grpc.CallOption) (*EnvoyConfigV1StatusResponse, error)
+	// Activity returns the per-route upstream activity the sidecar has observed on the local Envoy, keyed by
+	// the route's namespace/name (the Envoy cluster alt_stat_name). The operator aggregates it across gateway
+	// members to decide whether an ArangoRoute is active. Requires a superuser (server) identity.
+	Activity(ctx context.Context, in *definition.Empty, opts ...grpc.CallOption) (*EnvoyConfigV1ActivityResponse, error)
 }
 
 type envoyConfigV1Client struct {
@@ -86,6 +91,16 @@ func (c *envoyConfigV1Client) Status(ctx context.Context, in *definition.Empty, 
 	return out, nil
 }
 
+func (c *envoyConfigV1Client) Activity(ctx context.Context, in *definition.Empty, opts ...grpc.CallOption) (*EnvoyConfigV1ActivityResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EnvoyConfigV1ActivityResponse)
+	err := c.cc.Invoke(ctx, EnvoyConfigV1_Activity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EnvoyConfigV1Server is the server API for EnvoyConfigV1 service.
 // All implementations must embed UnimplementedEnvoyConfigV1Server
 // for forward compatibility.
@@ -98,6 +113,10 @@ type EnvoyConfigV1Server interface {
 	Push(context.Context, *EnvoyConfigV1PushRequest) (*EnvoyConfigV1PushResponse, error)
 	// Status returns the version (revision) of the snapshot the sidecar is currently serving.
 	Status(context.Context, *definition.Empty) (*EnvoyConfigV1StatusResponse, error)
+	// Activity returns the per-route upstream activity the sidecar has observed on the local Envoy, keyed by
+	// the route's namespace/name (the Envoy cluster alt_stat_name). The operator aggregates it across gateway
+	// members to decide whether an ArangoRoute is active. Requires a superuser (server) identity.
+	Activity(context.Context, *definition.Empty) (*EnvoyConfigV1ActivityResponse, error)
 	mustEmbedUnimplementedEnvoyConfigV1Server()
 }
 
@@ -113,6 +132,9 @@ func (UnimplementedEnvoyConfigV1Server) Push(context.Context, *EnvoyConfigV1Push
 }
 func (UnimplementedEnvoyConfigV1Server) Status(context.Context, *definition.Empty) (*EnvoyConfigV1StatusResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Status not implemented")
+}
+func (UnimplementedEnvoyConfigV1Server) Activity(context.Context, *definition.Empty) (*EnvoyConfigV1ActivityResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Activity not implemented")
 }
 func (UnimplementedEnvoyConfigV1Server) mustEmbedUnimplementedEnvoyConfigV1Server() {}
 func (UnimplementedEnvoyConfigV1Server) testEmbeddedByValue()                       {}
@@ -171,6 +193,24 @@ func _EnvoyConfigV1_Status_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EnvoyConfigV1_Activity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(definition.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EnvoyConfigV1Server).Activity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EnvoyConfigV1_Activity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EnvoyConfigV1Server).Activity(ctx, req.(*definition.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EnvoyConfigV1_ServiceDesc is the grpc.ServiceDesc for EnvoyConfigV1 service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -185,6 +225,10 @@ var EnvoyConfigV1_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Status",
 			Handler:    _EnvoyConfigV1_Status_Handler,
+		},
+		{
+			MethodName: "Activity",
+			Handler:    _EnvoyConfigV1_Activity_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

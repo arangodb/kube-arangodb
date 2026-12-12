@@ -707,3 +707,45 @@ func Test_GatewayConfig_UpstreamWebSocketAllowConnect(t *testing.T) {
 		}), "an HTTP/1.1 upstream must not carry HTTP/2 protocol options")
 	})
 }
+
+func Test_GatewayConfig_AltStatName(t *testing.T) {
+	// A route-backed destination carries an AltStatName (the owning ArangoRoute's namespace/name); the
+	// rendered Envoy cluster keeps its hashed Name for routing but emits upstream stats under the readable
+	// alt_stat_name, so per-route gateway traffic is attributable to the route.
+	renderAndPrintGatewayConfig(t, Config{
+		DefaultDestination: ConfigDestination{
+			Targets: []ConfigDestinationTarget{
+				ConfigDestinationTargetEndpoint{Host: "127.0.0.1", Port: 12345},
+			},
+		},
+		Destinations: ConfigDestinations{
+			"/my-app": ConfigDestination{
+				AltStatName: util.NewType("my-ns/my-route"),
+				Type:        util.NewType(ConfigDestinationTypeHTTP),
+				Targets: []ConfigDestinationTarget{
+					ConfigDestinationTargetEndpoint{Host: "10.0.0.1", Port: 8529},
+				},
+			},
+		},
+	}, func(t *testing.T, b *pbEnvoyBootstrapV3.Bootstrap) {
+		require.NotNil(t, b)
+		require.NotNil(t, b.StaticResources)
+
+		wantName := fmt.Sprintf("cluster_%s", util.SHA256FromString("/my-app"))
+
+		var route, def bool
+		for _, c := range b.StaticResources.Clusters {
+			switch c.GetName() {
+			case wantName:
+				route = true
+				require.Equal(t, "my-ns/my-route", c.AltStatName,
+					"route-backed cluster must emit stats under the ArangoRoute namespace/name")
+			case "default":
+				def = true
+				require.Empty(t, c.AltStatName, "default cluster must not carry an alt_stat_name")
+			}
+		}
+		require.True(t, route, "route-backed cluster %q must be rendered", wantName)
+		require.True(t, def, "default cluster must be rendered")
+	})
+}

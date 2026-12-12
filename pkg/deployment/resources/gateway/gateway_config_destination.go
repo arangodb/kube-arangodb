@@ -64,6 +64,12 @@ func (c ConfigDestinations) Validate() error {
 type ConfigDestination struct {
 	Targets ConfigDestinationTargets `json:"targets,omitempty"`
 
+	// AltStatName, when set, is used as the Envoy cluster's alt_stat_name, so the cluster's upstream
+	// stats are emitted under this readable name instead of the opaque hashed cluster name. For an
+	// ArangoRoute-backed destination it is the route's namespace/name, making per-route gateway traffic
+	// stats attributable to the owning ArangoRoute.
+	AltStatName *string `json:"altStatName,omitempty"`
+
 	Type *ConfigDestinationType `json:"type,omitempty"`
 
 	Protocol *ConfigDestinationProtocol `json:"protocol,omitempty"`
@@ -345,6 +351,7 @@ func (c *ConfigDestination) RenderCluster(name string) (*pbEnvoyClusterV3.Cluste
 
 	cluster := &pbEnvoyClusterV3.Cluster{
 		Name:                 name,
+		AltStatName:          util.WithDefault(c.AltStatName),
 		ConnectTimeout:       durationpb.New(time.Second),
 		LbPolicy:             pbEnvoyClusterV3.Cluster_ROUND_ROBIN,
 		ClusterDiscoveryType: evaluateClusterDiscoveryType(c.Targets...),

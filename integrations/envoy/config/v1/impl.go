@@ -37,6 +37,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pbEnvoyConfigV1 "github.com/arangodb/kube-arangodb/integrations/envoy/config/v1/definition"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
@@ -68,11 +69,16 @@ func New(cdsFile, ldsFile, versionFile string) (Interface, error) {
 	cache := cachev3.NewSnapshotCache(true, constHash{}, gcpLogger{})
 
 	i := &impl{
-		ctx:   context.Background(),
-		cache: cache,
+		ctx:      context.Background(),
+		cache:    cache,
+		activity: newActivityCollector(defaultEnvoyAdminAddress),
 	}
 
 	i.server = serverv3.NewServer(i.ctx, cache, nil)
+
+	// Continuously sample the co-located Envoy admin stats so the operator can pull a digested, per-route
+	// activity signal via the Activity RPC without reaching into the gateway pod itself.
+	go i.activity.run(i.ctx)
 
 	version, resources, err := loadLocalSnapshot(cdsFile, ldsFile, versionFile)
 	if err != nil {
@@ -95,9 +101,10 @@ var _ Interface = &impl{}
 type impl struct {
 	pbEnvoyConfigV1.UnsafeEnvoyConfigV1Server
 
-	ctx    context.Context
-	cache  cachev3.SnapshotCache
-	server serverv3.Server
+	ctx      context.Context
+	cache    cachev3.SnapshotCache
+	server   serverv3.Server
+	activity *activityCollector
 
 	lock    sync.Mutex
 	version string
@@ -162,6 +169,33 @@ func (i *impl) Status(ctx context.Context, _ *pbSharedV1.Empty) (*pbEnvoyConfigV
 
 	return &pbEnvoyConfigV1.EnvoyConfigV1StatusResponse{
 		Version: i.version,
+	}, nil
+}
+
+// Activity returns the per-route upstream activity the sidecar has observed on the local Envoy, keyed by the
+// route namespace/name (the cluster alt_stat_name). It requires a superuser (server) identity: the control
+// channel is exposed on the external network listener and only the operator consumes this signal.
+func (i *impl) Activity(ctx context.Context, _ *pbSharedV1.Empty) (*pbEnvoyConfigV1.EnvoyConfigV1ActivityResponse, error) {
+	if err := requireSuperuser(ctx); err != nil {
+		return nil, err
+	}
+
+	snapshot := i.activity.snapshot()
+
+	routes := make(map[string]*pbEnvoyConfigV1.EnvoyConfigV1RouteActivity, len(snapshot))
+	for key, r := range snapshot {
+		a := &pbEnvoyConfigV1.EnvoyConfigV1RouteActivity{
+			Requests: r.requests,
+			Active:   r.active,
+		}
+		if !r.lastRequestAt.IsZero() {
+			a.LastRequest = timestamppb.New(r.lastRequestAt)
+		}
+		routes[key] = a
+	}
+
+	return &pbEnvoyConfigV1.EnvoyConfigV1ActivityResponse{
+		Routes: routes,
 	}, nil
 }
 

@@ -23,6 +23,7 @@ syntax = "proto3";
 package envoy_config;
 
 import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
 
 import "integrations/shared/v1/definition/empty.proto";
 
@@ -37,6 +38,11 @@ service EnvoyConfigV1 {
 
   // Status returns the version (revision) of the snapshot the sidecar is currently serving.
   rpc Status(shared.Empty) returns (EnvoyConfigV1StatusResponse);
+
+  // Activity returns the per-route upstream activity the sidecar has observed on the local Envoy, keyed by
+  // the route's namespace/name (the Envoy cluster alt_stat_name). The operator aggregates it across gateway
+  // members to decide whether an ArangoRoute is active. Requires a superuser (server) identity.
+  rpc Activity(shared.Empty) returns (EnvoyConfigV1ActivityResponse);
 }
 
 // EnvoyConfigV1 Push Call Request
@@ -61,4 +67,25 @@ message EnvoyConfigV1PushResponse {
 message EnvoyConfigV1StatusResponse {
   // Version (revision) currently being served, empty if only the initial snapshot is installed
   string version = 1;
+}
+
+// EnvoyConfigV1 Activity Call Response
+message EnvoyConfigV1ActivityResponse {
+  // Routes keyed by the route namespace/name (the Envoy cluster alt_stat_name)
+  map<string, EnvoyConfigV1RouteActivity> routes = 1;
+}
+
+// Per-route upstream activity observed on the local Envoy
+message EnvoyConfigV1RouteActivity {
+  // Requests is the cumulative number of upstream requests (Envoy upstream_rq_total) observed for the route
+  // since this sidecar started scraping. It is monotonic across an Envoy restart: a counter reset is
+  // absorbed by the sidecar rather than reducing the reported total.
+  uint64 requests = 1;
+
+  // Active is the number of in-flight upstream requests (Envoy upstream_rq_active) at the last scrape.
+  uint64 active = 2;
+
+  // LastRequest is the time at which Requests last increased (the most recent observed upstream request).
+  // Unset if no request has been observed for the route.
+  google.protobuf.Timestamp last_request = 3;
 }
