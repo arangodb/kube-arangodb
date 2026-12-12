@@ -77,7 +77,13 @@ func (b *linkV1) Handler(ctx context.Context, cmd *cobra.Command) (svc.Handler, 
 	metaClient := pbMetaV1.NewMetaV1Client(conn)
 	storageClient := pbStorageV2.NewStorageV2Client(conn)
 
-	return pbImplLinkV1.New(metaClient, storageClient, b.linkID), nil
+	// Enforce RBAC on the external API against the link resource. The authorization sidecar decides the
+	// effect: it denies unauthorized callers when RBAC is enforced and allows everyone when it is not, so
+	// the wrapper is applied unconditionally (anonymous requests, which only occur without RBAC, are
+	// passed through).
+	handler := pbImplLinkV1.WithRBAC(pbImplLinkV1.NewEvaluator(conn), b.linkID, pbImplLinkV1.New(metaClient, storageClient, b.linkID))
+
+	return handler, nil
 }
 
 func (*linkV1) Init(ctx context.Context, cmd *cobra.Command) error {

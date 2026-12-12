@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Enforce RBAC on the platform link external API: each call (CreateJob/GetJob/ListJobs/CancelJob/GetInfo) is authorized as link:<Action> against the link id resource when RBAC is enforced, and allowed otherwise
 - (Feature) Require authentication on all gateway routes when RBAC is enforced (authorization sidecar in Central mode), so route endpoints (including the platform link external API) reject unauthenticated requests regardless of the route's own authentication.type
 - (Maintenance) Scan the arm64 dev images (standard and UBI) in the image CVE scan, which ran without --platform and so only ever scanned the linux/amd64 image of the multi-arch tag
 - (Feature) Collect per-route upstream activity in the gateway integration sidecar by periodically scraping the co-located Envoy admin stats (exposed on the loopback admin endpoint in both the filesystem and ADS/push bootstraps), keyed by the route namespace/name (the cluster alt_stat_name), and expose it to the operator over the EnvoyConfigV1 Activity RPC

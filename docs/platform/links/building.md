@@ -78,6 +78,23 @@ external link API is never reachable anonymously while RBAC is on. To require
 authentication even when RBAC is off, set `authentication.type: required` on the
 route explicitly.
 
+When RBAC is enforced, each external link call is also **authorized**: the
+authenticated caller must hold the matching permission on the link resource. The
+resource is the link id (the `connector-id` the link runs with), and the actions
+are:
+
+| External call | Action |
+| --- | --- |
+| `POST /link/<name>/job` (create job) | `link:CreateJob` |
+| `GET /link/<name>/job/{id}` (get job) | `link:GetJob` |
+| `GET /link/<name>/job` (list jobs) | `link:ListJobs` |
+| `POST /link/<name>/job/{id}/cancel` (cancel job) | `link:CancelJob` |
+| `GET /link/<name>/info` (link info) | `link:GetInfo` |
+
+Grant these in a role bound to the user (or group) that should use the link, for
+example action `link:CreateJob` on resource `<link-id>`. When RBAC is not enforced
+the authorization sidecar allows every caller, so no permissions are needed.
+
 ## Step 1: Create the CRD and Route
 
 Create two Kubernetes resources in your Helm chart's `templates/` directory:
