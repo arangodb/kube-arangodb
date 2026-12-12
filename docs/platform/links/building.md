@@ -69,6 +69,48 @@ The platform handles this:
   inside the pod, no auth needed
 - The connector uses service credentials to access external systems
 
+By default an `ArangoRoute` uses `authentication.type: optional`, which validates
+a token when one is present but still forwards unauthenticated requests. **When
+RBAC is enforced** (the authorization sidecar runs in Central mode), the gateway
+automatically treats every route as `required` and rejects unauthenticated
+requests with `401`, regardless of the route's own `authentication.type` — so the
+external link API is never reachable anonymously while RBAC is on. To require
+authentication even when RBAC is off, set `authentication.type: required` on the
+route explicitly.
+
+When RBAC is enforced, each external link call is also **authorized** against the
+[Authorization V1](../../integration/authorization.v1.md) service: the authenticated
+caller's token must be granted the matching action on the link resource, via an
+[`ArangoPermissionPolicy`](../rbac/policies.md) bound to their role. A denied check
+fails the request. The resource is the link id (the `connector-id` the link runs
+with), and the actions are:
+
+| External call | Action | Resource |
+| --- | --- | --- |
+| `POST /link/<name>/job` (create job) | `link:CreateJob` | the link id |
+| `GET /link/<name>/job/{id}` (get job) | `link:GetJob` | the link id |
+| `GET /link/<name>/job` (list jobs) | `link:ListJobs` | the link id |
+| `POST /link/<name>/job/{id}/cancel` (cancel job) | `link:CancelJob` | the link id |
+| `GET /link/<name>/info` (link info) | `link:GetInfo` | the link id |
+
+Example policy statement granting full use of the link `<link-id>`:
+
+```yaml
+statements:
+  - effect: Allow
+    actions:
+      - "link:CreateJob"
+      - "link:GetJob"
+      - "link:ListJobs"
+      - "link:CancelJob"
+      - "link:GetInfo"
+    resources:
+      - "<link-id>"
+```
+
+When RBAC is not enforced the authorization sidecar allows every caller, so no
+permissions are needed.
+
 ## Step 1: Create the CRD and Route
 
 Create two Kubernetes resources in your Helm chart's `templates/` directory:
