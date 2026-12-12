@@ -30,6 +30,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func incomingHeaderMatcher(key string) (string, bool) {
+	switch goStrings.ToLower(key) {
+	// Pass the forwarded scheme through so handlers can tell whether the original request used TLS
+	case "x-forwarded-proto":
+		return goStrings.ToLower(key), true
+	default:
+		return runtime.DefaultHeaderMatcher(key)
+	}
+}
+
 func outgoingHeaderMatcher(key string) (string, bool) {
 	switch goStrings.ToLower(key) {
 	// Pass set-cookie as it is

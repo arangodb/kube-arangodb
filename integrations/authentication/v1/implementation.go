@@ -43,6 +43,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	operatorHTTP "github.com/arangodb/kube-arangodb/pkg/util/http"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 	utilToken "github.com/arangodb/kube-arangodb/pkg/util/token"
@@ -272,12 +273,22 @@ func (i *implementation) Login(ctx context.Context, login *pbAuthenticationV1.Lo
 	case goHttp.StatusOK:
 		if login.Options != nil {
 			if login.Options.GetCookies() {
-				// Set the cookie for response
+				// Set the cookie for response. The platform may be served without TLS, so only mark
+				// the cookie Secure when the originating request used https (forwarded by the gateway).
+				var scheme string
+				if md, ok := metadata.FromIncomingContext(ctx); ok {
+					if v := md.Get("x-forwarded-proto"); len(v) > 0 {
+						scheme = v[0]
+					}
+				}
 				cookie := goHttp.Cookie{
-					Name:   auth_cookie.JWTAuthorizationCookieName,
-					Value:  resp.Token,
-					Path:   "/",
-					MaxAge: 3600,
+					Name:     auth_cookie.JWTAuthorizationCookieName,
+					Value:    resp.Token,
+					Path:     "/",
+					MaxAge:   3600,
+					Secure:   operatorHTTP.CookieSecure(scheme),
+					HttpOnly: true,
+					SameSite: goHttp.SameSiteStrictMode,
 				}
 				if err := grpc.SetHeader(ctx, metadata.Pairs("Set-Cookie", cookie.String())); err != nil {
 					logger.Err(err).Warn("Unable to set the cookie")
