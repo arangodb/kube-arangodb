@@ -26,6 +26,15 @@ import (
 	goStrings "strings"
 )
 
+// CookieSecure reports whether a Set-Cookie issued for a request that arrived with
+// the given scheme should carry the Secure attribute. The scheme is taken from the
+// Envoy request scheme or the X-Forwarded-Proto header. Browsers drop Secure cookies
+// over plaintext HTTP, so an insecure (http) platform must not set it; https or an
+// unknown/empty scheme defaults to Secure.
+func CookieSecure(scheme string) bool {
+	return !goStrings.EqualFold(scheme, "http")
+}
+
 type Headers map[string]float64
 
 func (h Headers) Accept(headers ...string) string {

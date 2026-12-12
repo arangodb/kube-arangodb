@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Harden the authentication cookies: mark the login JWT cookie HttpOnly and SameSite=Strict, add HttpOnly to the OpenID session and redirect cookies, tighten the OpenID cookies from SameSite=None to SameSite=Lax (kept so the identity-provider callback still works), and set the Secure attribute only when the originating request used https so an insecure (plain-http) platform and same-domain WebSockets keep working
 - (Maintenance) Scan the arm64 dev images (standard and UBI) in the image CVE scan, which ran without --platform and so only ever scanned the linux/amd64 image of the multi-arch tag
 - (Feature) Collect per-route upstream activity in the gateway integration sidecar by periodically scraping the co-located Envoy admin stats (exposed on the loopback admin endpoint in both the filesystem and ADS/push bootstraps), keyed by the route namespace/name (the cluster alt_stat_name), and expose it to the operator over the EnvoyConfigV1 Activity RPC
 - (Feature) Set the Envoy cluster alt_stat_name of each ArangoRoute-backed gateway destination to the owning route's namespace/name, so per-route gateway upstream stats are attributable to the ArangoRoute instead of an opaque hashed cluster name

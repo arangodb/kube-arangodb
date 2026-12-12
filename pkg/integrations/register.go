@@ -114,6 +114,7 @@ func (s *serviceConfiguration) Config() (svc.Configuration, error) {
 			Address: s.gateway.address,
 			Unix:    s.gateway.unix,
 			MuxExtensions: []runtime.ServeMuxOption{
+				runtime.WithIncomingHeaderMatcher(incomingHeaderMatcher),
 				runtime.WithOutgoingHeaderMatcher(outgoingHeaderMatcher),
 				runtime.WithForwardResponseOption(forwardResponseOption),
 			},

@@ -70,3 +70,14 @@ func Test_HeadersParse(t *testing.T) {
 		})
 	})
 }
+
+func Test_CookieSecure(t *testing.T) {
+	// Secure must be set over https and for an unknown/empty scheme, but never over plain http
+	// (browsers drop Secure cookies on http, which would break an insecure platform).
+	require.True(t, CookieSecure("https"))
+	require.True(t, CookieSecure("HTTPS"))
+	require.True(t, CookieSecure(""))
+	require.True(t, CookieSecure("wss"))
+	require.False(t, CookieSecure("http"))
+	require.False(t, CookieSecure("HTTP"))
+}
