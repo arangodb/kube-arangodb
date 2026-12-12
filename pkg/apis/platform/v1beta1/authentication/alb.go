@@ -39,6 +39,11 @@ const (
 	// carries a JWT signed by the ALB with the authenticated user claims.
 	ALBDataHeader = "x-amzn-oidc-data"
 
+	// ALBTraceHeader is the per-request trace identifier AWS Application Load Balancer adds to every
+	// request it forwards. When the ALB integration is active it is reused as the platform request id
+	// so the platform and load-balancer logs share a single identifier.
+	ALBTraceHeader = "x-amzn-trace-id"
+
 	// ALBSigningMethod is the only JWT signing method AWS ALB uses for the x-amzn-oidc-data token.
 	ALBSigningMethod = "ES256"
 )
