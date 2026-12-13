@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,6 +29,16 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/protobuf/proto"
 )
+
+func incomingHeaderMatcher(key string) (string, bool) {
+	switch goStrings.ToLower(key) {
+	// Pass the forwarded scheme through so handlers can tell whether the original request used TLS
+	case "x-forwarded-proto":
+		return goStrings.ToLower(key), true
+	default:
+		return runtime.DefaultHeaderMatcher(key)
+	}
+}
 
 func outgoingHeaderMatcher(key string) (string, bool) {
 	switch goStrings.ToLower(key) {

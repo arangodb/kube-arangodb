@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2023-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2023-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,6 +25,15 @@ import (
 	"strconv"
 	goStrings "strings"
 )
+
+// CookieSecure reports whether a Set-Cookie issued for a request that arrived with
+// the given scheme should carry the Secure attribute. The scheme is taken from the
+// Envoy request scheme or the X-Forwarded-Proto header. Browsers drop Secure cookies
+// over plaintext HTTP, so an insecure (http) platform must not set it; https or an
+// unknown/empty scheme defaults to Secure.
+func CookieSecure(scheme string) bool {
+	return !goStrings.EqualFold(scheme, "http")
+}
 
 type Headers map[string]float64
 
