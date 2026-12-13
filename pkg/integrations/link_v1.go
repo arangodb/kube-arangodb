@@ -27,12 +27,14 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
 	pbImplLinkV1 "github.com/arangodb/kube-arangodb/integrations/link/v1"
 	pbMetaV1 "github.com/arangodb/kube-arangodb/integrations/meta/v1/definition"
 	pbStorageV2 "github.com/arangodb/kube-arangodb/integrations/storage/v2/definition"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authentication"
 )
 
 func init() {
@@ -43,6 +45,29 @@ func init() {
 
 type linkV1 struct {
 	linkID string
+
+	rbac bool
+}
+
+// linkV1Handler is the LinkV1 integration as served by the sidecar: the full integration (internal and
+// external API) on the internal, loopback listener, and a narrower handler - the external API only, with
+// the authorization check - on the external, network listener.
+type linkV1Handler struct {
+	pbImplLinkV1.Interface
+
+	external svc.Handler
+}
+
+// The svc framework discovers the HTTP gateway and the background loop by type assertion, so make sure
+// the handler keeps both (and the external view) - losing one silently drops the link HTTP API or the
+// heartbeat.
+var _ svc.HandlerGateway = linkV1Handler{}
+var _ svc.Background = linkV1Handler{}
+var _ externalHandler = linkV1Handler{}
+
+// External returns the handler served on the external (network) listener.
+func (h linkV1Handler) External() svc.Handler {
+	return h.external
 }
 
 func (b *linkV1) Name() string {
@@ -56,6 +81,7 @@ func (b *linkV1) Description() string {
 func (b *linkV1) Register(cmd *cobra.Command, fs FlagEnvHandler) error {
 	return errors.Errors(
 		fs.StringVar(&b.linkID, "connector-id", "", "Link UUID"),
+		fs.BoolVar(&b.rbac, "rbac", false, "Authorize every external API call (link:<Action> on the link id) through the AuthorizationV1 service"),
 	)
 }
 
@@ -77,13 +103,27 @@ func (b *linkV1) Handler(ctx context.Context, cmd *cobra.Command) (svc.Handler, 
 	metaClient := pbMetaV1.NewMetaV1Client(conn)
 	storageClient := pbStorageV2.NewStorageV2Client(conn)
 
-	// Enforce RBAC on the external API against the link resource. The authorization sidecar decides the
-	// effect: it denies unauthorized callers when RBAC is enforced and allows everyone when it is not, so
-	// the wrapper is applied unconditionally (anonymous requests, which only occur without RBAC, are
-	// passed through).
-	handler := pbImplLinkV1.WithRBAC(pbImplLinkV1.NewEvaluator(conn), b.linkID, pbImplLinkV1.New(metaClient, storageClient, b.linkID))
+	link := pbImplLinkV1.New(metaClient, storageClient, b.linkID)
 
-	return handler, nil
+	// With RBAC on, every external call is authorized through the AuthorizationV1 service before it reaches
+	// the link. The check is made on behalf of the caller, so its token is forwarded on a dedicated
+	// connection: the central service authenticates the original caller rather than receiving an
+	// unauthenticated evaluation request.
+	var authz pbImplAuthorizationV1Shared.Evaluator
+	if b.rbac {
+		authzConn, err := grpc.NewClient(addr, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())},
+			authentication.NewInterceptorClientOptions(authentication.NewForwardedAuthentication())...)...)
+		if err != nil {
+			return nil, errors.Wrapf(err, "Unable to connect to internal gRPC")
+		}
+
+		authz = pbImplLinkV1.NewEvaluator(authzConn)
+	}
+
+	return linkV1Handler{
+		Interface: link,
+		external:  pbImplLinkV1.External(link, authz, b.linkID),
+	}, nil
 }
 
 func (*linkV1) Init(ctx context.Context, cmd *cobra.Command) error {
@@ -91,8 +131,8 @@ func (*linkV1) Init(ctx context.Context, cmd *cobra.Command) error {
 }
 
 // EnabledTypes returns that link is available on both internal and external listeners.
-// External listener exposes LinkV1External (AI tool facing REST API).
-// Internal listener exposes LinkV1Internal (link process facing gRPC + HTTP API).
+// External listener exposes only LinkV1External (AI tool facing REST API), see linkV1Handler.External.
+// Internal listener exposes LinkV1Internal (link process facing gRPC + HTTP API) and LinkV1External.
 func (*linkV1) EnabledTypes() (internal, external bool) {
 	return true, true
 }

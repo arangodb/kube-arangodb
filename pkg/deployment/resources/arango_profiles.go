@@ -274,7 +274,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 		}),
 		gen(utilConstants.ProfilesIntegrationMeta, utilConstants.ProfilesIntegrationV1, central(always(integrationsSidecar.IntegrationMetaV1{}))),
 		gen(utilConstants.ProfilesIntegrationEvents, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.IntegrationEventsV1{})),
-		gen(utilConstants.ProfilesIntegrationLink, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.NewIntegrationLinkV1(spec))),
+		gen(utilConstants.ProfilesIntegrationLink, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.NewIntegrationLinkV1(spec, status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled)))),
 		gen(utilConstants.ProfilesIntegrationStorage, utilConstants.ProfilesIntegrationV2, central(func() (integrationsSidecar.Integration, bool) {
 			if v, err := cachedStatus.ArangoPlatformStorage().V1Beta1(); err == nil {
 				if p, ok := v.GetSimple(deploymentName); ok {

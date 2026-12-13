@@ -26,10 +26,14 @@ import (
 )
 
 // Interface is the LinkV1 integration service: its internal and external gRPC servers and the
-// svc.Handler lifecycle.
+// svc.Handler lifecycle. The HTTP gateway registration and the background heartbeat are part of the
+// interface on purpose: a wrapper that embeds Interface then keeps serving the HTTP API and running the
+// heartbeat, instead of silently dropping them because the svc framework discovers both by type assertion.
 type Interface interface {
 	pbLinkV1.LinkV1InternalServer
 	pbLinkV1.LinkV1ExternalServer
 
 	svc.Handler
+	svc.HandlerGateway
+	svc.Background
 }

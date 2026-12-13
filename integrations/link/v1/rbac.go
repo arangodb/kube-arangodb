@@ -23,12 +23,14 @@ package v1
 import (
 	"context"
 
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 
 	pbAuthorizationV1 "github.com/arangodb/kube-arangodb/integrations/authorization/v1/definition"
 	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
 	pbLinkV1 "github.com/arangodb/kube-arangodb/integrations/link/v1/definition"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
@@ -60,84 +62,101 @@ func NewEvaluator(conn grpc.ClientConnInterface) pbImplAuthorizationV1Shared.Eva
 	return clientEvaluator{client: pbAuthorizationV1.NewAuthorizationV1Client(conn)}
 }
 
-// rbac wraps a parent LinkV1 integration and enforces RBAC on the external (AI-tool facing) API using the
-// authorization evaluator. The parent Interface is embedded, so internal methods and the svc lifecycle are
-// promoted unchanged; rbac overrides only the external methods that need an authorization check.
-type rbac struct {
-	Interface
+// external is the handler served on the external (network) listener. It exposes ONLY the LinkV1External
+// (AI-tool facing) API of the wrapped integration: the LinkV1Internal API - job pickup, status updates,
+// file upload, link info - is the connector's own channel and stays on the loopback listener, so a caller
+// on the network cannot reach it no matter which token it holds.
+//
+// When an authorization evaluator is set, every external call is additionally authorized as link:<Action>
+// against the link resource before it reaches the integration.
+type external struct {
+	pbLinkV1.UnimplementedLinkV1ExternalServer
+
+	parent Interface
 
 	authz    pbImplAuthorizationV1Shared.Evaluator
 	resource string
 }
 
-var _ Interface = &rbac{}
+var _ svc.HandlerGateway = &external{}
+var _ pbLinkV1.LinkV1ExternalServer = &external{}
 
-// WithRBAC wraps the given LinkV1 integration so its external API authorizes every call against the link
-// resource. resource identifies the link (its connector id) that permissions are granted on.
-func WithRBAC(authz pbImplAuthorizationV1Shared.Evaluator, resource string, in Interface) Interface {
-	return &rbac{
-		Interface: in,
-		authz:     authz,
-		resource:  resource,
+// External returns the handler to serve on the external (network) listener for the given LinkV1
+// integration: the external API only. resource identifies the link (its connector id) that permissions are
+// granted on. A nil authz disables the authorization check (no RBAC), leaving authentication to the
+// listener.
+func External(in Interface, authz pbImplAuthorizationV1Shared.Evaluator, resource string) svc.Handler {
+	return &external{
+		parent:   in,
+		authz:    authz,
+		resource: resource,
 	}
 }
 
-// Register registers the RBAC wrapper (not the wrapped parent) as both gRPC servers, so external calls
-// dispatch to the authorization-checked overrides while internal calls fall through to the parent.
-func (r *rbac) Register(registrar *grpc.Server) {
-	pbLinkV1.RegisterLinkV1InternalServer(registrar, r)
-	pbLinkV1.RegisterLinkV1ExternalServer(registrar, r)
+func (e *external) Name() string {
+	return e.parent.Name()
 }
 
-// evaluate authorizes the current caller for the given action on the link resource. When no identity is
-// present the request is unauthenticated: under enforced RBAC the gateway requires authentication, so an
-// identity is always set there; without RBAC the route is anonymous and the call is allowed, matching the
-// pre-RBAC behaviour.
-func (r *rbac) evaluate(ctx context.Context, action string) error {
-	id := authenticator.GetIdentity(ctx)
-	if id == nil {
+func (e *external) Health(ctx context.Context) svc.HealthState {
+	return e.parent.Health(ctx)
+}
+
+// Register registers only the external gRPC server.
+func (e *external) Register(registrar *grpc.Server) {
+	pbLinkV1.RegisterLinkV1ExternalServer(registrar, e)
+}
+
+// Gateway registers only the external HTTP routes.
+func (e *external) Gateway(ctx context.Context, mux *runtime.ServeMux, conn *grpc.ClientConn) error {
+	return pbLinkV1.RegisterLinkV1ExternalHandler(ctx, mux, conn)
+}
+
+// evaluate authorizes the current caller for the given action on the link resource. It fails closed: with
+// RBAC on, a call without an identity is rejected as Unauthenticated instead of being let through.
+func (e *external) evaluate(ctx context.Context, action string) error {
+	if e.authz == nil {
 		return nil
 	}
 
-	return id.EvaluatePermission(ctx, r.authz, action, r.resource)
+	return authenticator.GetIdentity(ctx).EvaluatePermission(ctx, e.authz, action, e.resource)
 }
 
-func (r *rbac) CreateJob(ctx context.Context, req *pbLinkV1.CreateJobRequest) (*pbLinkV1.CreateJobResponse, error) {
-	if err := r.evaluate(ctx, ActionCreateJob); err != nil {
+func (e *external) CreateJob(ctx context.Context, req *pbLinkV1.CreateJobRequest) (*pbLinkV1.CreateJobResponse, error) {
+	if err := e.evaluate(ctx, ActionCreateJob); err != nil {
 		return nil, err
 	}
 
-	return r.Interface.CreateJob(ctx, req)
+	return e.parent.CreateJob(ctx, req)
 }
 
-func (r *rbac) GetJob(ctx context.Context, req *pbLinkV1.GetJobRequest) (*pbLinkV1.Job, error) {
-	if err := r.evaluate(ctx, ActionGetJob); err != nil {
+func (e *external) GetJob(ctx context.Context, req *pbLinkV1.GetJobRequest) (*pbLinkV1.Job, error) {
+	if err := e.evaluate(ctx, ActionGetJob); err != nil {
 		return nil, err
 	}
 
-	return r.Interface.GetJob(ctx, req)
+	return e.parent.GetJob(ctx, req)
 }
 
-func (r *rbac) ListJobs(ctx context.Context, req *pbLinkV1.ListJobsRequest) (*pbLinkV1.ListJobsResponse, error) {
-	if err := r.evaluate(ctx, ActionListJobs); err != nil {
+func (e *external) ListJobs(ctx context.Context, req *pbLinkV1.ListJobsRequest) (*pbLinkV1.ListJobsResponse, error) {
+	if err := e.evaluate(ctx, ActionListJobs); err != nil {
 		return nil, err
 	}
 
-	return r.Interface.ListJobs(ctx, req)
+	return e.parent.ListJobs(ctx, req)
 }
 
-func (r *rbac) CancelJob(ctx context.Context, req *pbLinkV1.CancelJobRequest) (*pbLinkV1.CancelJobResponse, error) {
-	if err := r.evaluate(ctx, ActionCancelJob); err != nil {
+func (e *external) CancelJob(ctx context.Context, req *pbLinkV1.CancelJobRequest) (*pbLinkV1.CancelJobResponse, error) {
+	if err := e.evaluate(ctx, ActionCancelJob); err != nil {
 		return nil, err
 	}
 
-	return r.Interface.CancelJob(ctx, req)
+	return e.parent.CancelJob(ctx, req)
 }
 
-func (r *rbac) GetInfo(ctx context.Context, req *pbSharedV1.Empty) (*pbLinkV1.GetInfoResponse, error) {
-	if err := r.evaluate(ctx, ActionGetInfo); err != nil {
+func (e *external) GetInfo(ctx context.Context, req *pbSharedV1.Empty) (*pbLinkV1.GetInfoResponse, error) {
+	if err := e.evaluate(ctx, ActionGetInfo); err != nil {
 		return nil, err
 	}
 
-	return r.Interface.GetInfo(ctx, req)
+	return e.parent.GetInfo(ctx, req)
 }
