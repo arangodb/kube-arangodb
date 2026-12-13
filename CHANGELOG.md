@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Reuse the AWS ALB per-request trace id (X-Amzn-Trace-Id) as the platform request id when the ALB authentication integration is active, instead of generating a new one, so platform and load-balancer logs share a single identifier
 - (Maintenance) Harden the authentication cookies: mark the login JWT cookie HttpOnly and SameSite=Strict, add HttpOnly to the OpenID session and redirect cookies, tighten the OpenID cookies from SameSite=None to SameSite=Lax (kept so the identity-provider callback still works), and set the Secure attribute only when the originating request used https so an insecure (plain-http) platform and same-domain WebSockets keep working
 - (Maintenance) Scan the arm64 dev images (standard and UBI) in the image CVE scan, which ran without --platform and so only ever scanned the linux/amd64 image of the multi-arch tag
 - (Feature) Collect per-route upstream activity in the gateway integration sidecar by periodically scraping the co-located Envoy admin stats (exposed on the loopback admin endpoint in both the filesystem and ADS/push bootstraps), keyed by the route namespace/name (the cluster alt_stat_name), and expose it to the operator over the EnvoyConfigV1 Activity RPC
