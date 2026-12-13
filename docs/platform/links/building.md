@@ -76,7 +76,9 @@ gateway, is rejected with `401` just like an unauthenticated request. Tokens are
 validated through the [Authentication V1](../../integration/authentication.v1.md)
 integration (the `authn: v1` label below), so the pod does not need the cluster
 JWT secret. This means the external link API always needs a token on an
-authenticated deployment, with or without RBAC.
+authenticated deployment, with or without RBAC. The route must therefore forward
+a token to the link: keep `authentication.passMode` at `override` (the default)
+or `pass` — `remove` strips the token and every call is rejected.
 
 By default an `ArangoRoute` uses `authentication.type: optional`, which validates
 a token when one is present but still forwards unauthenticated requests — those
