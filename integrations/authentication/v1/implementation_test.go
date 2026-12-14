@@ -33,6 +33,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/tests"
+	utilToken "github.com/arangodb/kube-arangodb/pkg/util/token"
 )
 
 func Test_Basic(t *testing.T) {
@@ -188,5 +189,51 @@ func Test_Flow_WithoutTTL(t *testing.T) {
 		require.NotNil(t, response)
 		require.True(t, response.IsValid)
 		require.EqualValues(t, cfg.Create.DefaultUser, response.Details.GetUser())
+	})
+}
+
+// Test_Validate_PathRestrictedToken asserts the token check does not report a token limited to specific
+// ArangoDB paths (allowed_paths: the metrics exporter token, the probe tokens in the Pod spec) as valid.
+// Such a token carries no username, so reporting it valid would make its holder a superuser for every
+// caller of the check - the gateway and the authorization service. The message is what the gateway
+// recognizes such a token by.
+func Test_Validate_PathRestrictedToken(t *testing.T) {
+	directory := tests.NewTokenManager(t)
+
+	secret := tests.GenerateJWTToken()
+	directory.Set(t, secret)
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	ctx = utilConstantsContext.ArangoDBClientCache.Set(ctx, cache.NewObject(tests.TestArangoClientCacheFunc(t)))
+
+	s, err := newInternal(ctx, NewConfiguration().With(func(c Configuration) Configuration {
+		c.Path = directory.Path()
+		c.TTL = 0
+		return c
+	}))
+	require.NoError(t, err)
+
+	t.Run("A path-restricted token is reported invalid", func(t *testing.T) {
+		response, err := s.Validate(context.Background(), &pbAuthenticationV1.ValidateRequest{
+			Token: secret.Sign(t, utilToken.WithDefaultClaims(), utilToken.WithServerID("exporter"), utilToken.WithAllowedPaths("/_admin/statistics")),
+		})
+		require.NoError(t, err)
+		require.NotNil(t, response)
+		require.False(t, response.IsValid)
+		require.Nil(t, response.Details)
+		require.EqualValues(t, utilToken.ErrPathRestrictedToken.Error(), response.Message)
+	})
+
+	t.Run("A server token without a path restriction stays a valid superuser", func(t *testing.T) {
+		response, err := s.Validate(context.Background(), &pbAuthenticationV1.ValidateRequest{
+			Token: secret.Sign(t, utilToken.WithDefaultClaims(), utilToken.WithServerID("kube-arangodb")),
+		})
+		require.NoError(t, err)
+		require.NotNil(t, response)
+		require.True(t, response.IsValid)
+		require.NotNil(t, response.Details)
+		require.Nil(t, response.Details.User)
 	})
 }

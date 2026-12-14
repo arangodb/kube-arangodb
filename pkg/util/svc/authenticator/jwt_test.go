@@ -82,6 +82,15 @@ func Test_JWTAuthentication_Scheme(t *testing.T) {
 		require.Nil(t, id)
 	})
 
+	t.Run("a path-restricted token is rejected instead of becoming a superuser", func(t *testing.T) {
+		restricted, err := secret.Sign(utilToken.NewClaims().With(utilToken.WithDefaultClaims(), utilToken.WithServerID("exporter"), utilToken.WithAllowedPaths("/_admin/statistics")))
+		require.NoError(t, err)
+
+		id, err := validate("bearer " + restricted)
+		require.ErrorIs(t, err, utilToken.ErrPathRestrictedToken)
+		require.Nil(t, id)
+	})
+
 	t.Run("more than one authorization value yields no identity", func(t *testing.T) {
 		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "bearer "+serverJWT, "authorization", "bearer "+userJWT))
 
