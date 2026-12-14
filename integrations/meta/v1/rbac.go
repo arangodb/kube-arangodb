@@ -85,8 +85,19 @@ func (r *rbac) Get(ctx context.Context, req *pbMetaV1.ObjectRequest) (*pbMetaV1.
 }
 
 func (r *rbac) GetBatch(ctx context.Context, request *pbMetaV1.ObjectBatchRequest) (*pbMetaV1.ObjectBatchResponse, error) {
+	// Authorize every key before reading any: a batch with a key the caller may not read is denied as a
+	// whole, and the denial is reported as such. Checking inside the parallel read instead would wrap the
+	// error of the denied item and lose its status code, and read the other keys for nothing.
+	identity := authenticator.GetIdentity(ctx)
+
+	for _, item := range request.GetItems() {
+		if err := identity.EvaluatePermission(ctx, r.authz, ActionGetKey, r.Key(item.GetKey())); err != nil {
+			return nil, err
+		}
+	}
+
 	resp, err := util.ParallelProcessOutputErr(func(in *pbMetaV1.ObjectRequest) (*pbMetaV1.ObjectResponse, error) {
-		return r.Get(ctx, in)
+		return r.Interface.Get(ctx, in)
 	}, 4, request.Items)
 	if err != nil {
 		return nil, err
