@@ -33,9 +33,12 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cli"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	ktls "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/tls"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
+	utilToken "github.com/arangodb/kube-arangodb/pkg/util/token"
+	utilTokenLoader "github.com/arangodb/kube-arangodb/pkg/util/token/loader"
 )
 
 func Register() (*cobra.Command, error) {
@@ -126,10 +129,12 @@ func configuration(cmd *cobra.Command) (svc.Configuration, error) {
 		cfg.TLSOptions = ktls.NewKeyfileTLSConfig(keyfile)
 	}
 
-	if auth, err := flagAuth.Get(cmd); err != nil {
+	authPath, err := flagAuth.Get(cmd)
+	if err != nil {
 		return svc.Configuration{}, err
-	} else if auth != "" {
-		cfg.Authenticator = authenticator.NewJWTAuthentication(auth)
+	}
+	if authPath != "" {
+		cfg.Authenticator = authenticator.NewJWTAuthentication(authPath)
 	} else {
 		cfg.Authenticator = authenticator.NewAlwaysAuthenticator()
 	}
@@ -141,6 +146,26 @@ func configuration(cmd *cobra.Command) (svc.Configuration, error) {
 	}
 
 	cfg.Authenticator = authenticator.Required(cfg.Authenticator)
+
+	// When the deployment is authenticated, enforce auth on the unix socket too, so a request forwarded from
+	// the network-exposed HTTP gateway (/_management) onto the socket cannot act as superuser. Internal
+	// in-process clients authenticate with a server (superuser) token signed from the same cluster secret.
+	// The grpc-gateway mux already forwards the caller's Authorization header onto the socket, so no custom
+	// header matcher is needed (adding one would duplicate the header and the JWT check rejects two values).
+	if authPath != "" {
+		secret, err := utilTokenLoader.LoadSecretSetFromDirectory(authPath)
+		if err != nil {
+			return svc.Configuration{}, errors.Wrapf(err, "Unable to load JWT secret from %s", authPath)
+		}
+
+		serverToken, err := secret.Sign(utilToken.NewClaims().With(utilToken.WithDefaultClaims(), utilToken.WithServerID("kube-arangodb")))
+		if err != nil {
+			return svc.Configuration{}, errors.Wrapf(err, "Unable to sign server token")
+		}
+
+		cfg.ServerToken = serverToken
+		cfg.AuthenticateUnix = true
+	}
 
 	return cfg, nil
 }
@@ -184,7 +209,12 @@ func runWithHealth(ctx context.Context, cmd *cobra.Command, handlers ...svc.Hand
 		return err
 	}
 
-	health, err := svc.NewHealthService(cfg, svc.Readiness, handlers...)
+	// The health listener serves ONLY the gRPC health service. It binds a routable address (the kubelet
+	// probes it over the Pod IP), has no authenticator and no TLS, so the service handlers must never be
+	// registered on it - doing so would expose every API (token minting, RBAC management, ...) to any
+	// in-cluster caller as superuser. The handlers' health state still reaches it through StartWithHealth
+	// on the main service below.
+	health, err := svc.NewHealthService(cfg, svc.Readiness)
 	if err != nil {
 		return err
 	}
