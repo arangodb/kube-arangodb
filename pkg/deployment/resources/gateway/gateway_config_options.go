@@ -27,6 +27,11 @@ type ConfigOptions struct {
 	// upgrades can be tunneled over HTTP/2. It is still gated on a destination declaring a websocket
 	// upgrade. Defaults to false.
 	WebSocketsHTTP2 *bool `json:"webSocketsHTTP2,omitempty"`
+
+	// DisableIPv6 makes the downstream listener bind the IPv4 wildcard address only. By default the
+	// listener binds the IPv6 wildcard address with IPv4 compatibility, so it accepts both IPv6 and
+	// IPv4 connections on a single socket. Defaults to false.
+	DisableIPv6 *bool `json:"disableIPv6,omitempty"`
 }
 
 func (c *ConfigOptions) Validate() error {
@@ -47,4 +52,12 @@ func (c *ConfigOptions) GetWebSocketsHTTP2() bool {
 	}
 
 	return *c.WebSocketsHTTP2
+}
+
+func (c *ConfigOptions) GetDisableIPv6() bool {
+	if c == nil || c.DisableIPv6 == nil {
+		return false
+	}
+
+	return *c.DisableIPv6
 }

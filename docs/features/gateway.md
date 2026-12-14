@@ -25,3 +25,9 @@ Master switch that makes the operator's gateway extension available; the gateway
 | State | Production |
 | Enabled by default | Yes |
 | Feature flag | `--deployment.feature.gateway` |
+
+## Listen address
+
+The gateway listens on port `8529` of the IPv6 wildcard address (`::`) with IPv4 compatibility enabled. It is a single dual-stack socket which accepts both IPv6 and IPv4 connections, so the gateway is reachable in IPv4, IPv6 and dual-stack clusters.
+
+On nodes without IPv6 support an IPv6 socket cannot be created and the gateway fails to start. For such clusters set `spec.disableIPv6` on the ArangoDeployment, the same setting the ArangoDB servers use for their own listen address: the gateway then listens on the IPv4 wildcard address (`0.0.0.0`) only.

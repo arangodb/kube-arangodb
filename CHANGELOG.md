@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Make the gateway (Envoy) listen on IPv6 as well as IPv4: the gateway listener binds the IPv6 wildcard address with IPv4 compatibility instead of the IPv4 wildcard address only, so the gateway is reachable in IPv6 and dual-stack clusters; with spec.disableIPv6 set it keeps listening on IPv4 only
 - (Bugfix) Report a denied meta batch read (MetaV1 GetBatch) as PermissionDenied: every key is now authorized before any is read, instead of the denial being wrapped by the parallel read into an Unknown error after the permitted keys were already fetched
 - (Bugfix) (Security) Reject storage (StorageV2) object paths with a parent ('..') or current ('.') directory element: the storage backends resolve them while building the object key, so such a path reached objects outside the path prefix the caller was authorized for, and outside the deployment's bucket prefix
 - (Feature) Reuse the AWS ALB per-request trace id (X-Amzn-Trace-Id) as the platform request id when the ALB authentication integration is active, instead of generating a new one, so platform and load-balancer logs share a single identifier

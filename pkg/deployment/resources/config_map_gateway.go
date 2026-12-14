@@ -408,6 +408,8 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 	cfg.Options = &gateway.ConfigOptions{
 		MergeSlashes:    util.NewType(true),
 		WebSocketsHTTP2: util.NewType(features.GatewayWebSockets().Enabled()),
+		// Follow the deployment switch the ArangoDB servers use for their own listen address.
+		DisableIPv6: util.NewType(spec.IsDisableIPv6()),
 	}
 
 	cfg.IntegrationSidecar = gateway.ConfigDestinationTargetUnix{

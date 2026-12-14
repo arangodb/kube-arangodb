@@ -59,6 +59,11 @@ const (
 	// scrapes this endpoint for per-route upstream stats, so both bootstraps must expose it.
 	adminHost = "127.0.0.1"
 	adminPort = 9901
+
+	// listenerAddressIPv6 and listenerAddressIPv4 are the wildcard addresses the downstream listener
+	// binds: the IPv6 one (with IPv4 compatibility) by default, the IPv4 one when IPv6 is disabled.
+	listenerAddressIPv6 = "::"
+	listenerAddressIPv4 = "0.0.0.0"
 )
 
 // adminInterface returns the Envoy admin configuration bound to the loopback admin endpoint. Both the
@@ -552,6 +557,30 @@ func (c Config) HttpToHttpsChain() (*pbEnvoyListenerV3.FilterChain, error) {
 	}, nil
 }
 
+// listenerAddress returns the address the downstream listener binds. By default it is the IPv6 wildcard
+// address with IPv4 compatibility: a single dual-stack socket which accepts IPv6 connections and IPv4
+// ones, so the gateway is reachable in IPv4, IPv6 and dual-stack clusters. Envoy reports the IPv4 peers
+// of such a socket as plain IPv4 addresses. With DisableIPv6 set the listener binds the IPv4 wildcard
+// address only, for nodes without IPv6 support where an IPv6 socket cannot be created.
+func (c Config) listenerAddress() *pbEnvoyCoreV3.Address {
+	socket := &pbEnvoyCoreV3.SocketAddress{
+		Address:       listenerAddressIPv6,
+		Ipv4Compat:    true,
+		PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: shared.ArangoPort},
+	}
+
+	if c.Options.GetDisableIPv6() {
+		socket.Address = listenerAddressIPv4
+		socket.Ipv4Compat = false
+	}
+
+	return &pbEnvoyCoreV3.Address{
+		Address: &pbEnvoyCoreV3.Address_SocketAddress{
+			SocketAddress: socket,
+		},
+	}
+}
+
 func (c Config) RenderListener() (*pbEnvoyListenerV3.Listener, error) {
 	filterChains, err := c.RenderSecondaryFilterChains()
 	if err != nil {
@@ -580,15 +609,8 @@ func (c Config) RenderListener() (*pbEnvoyListenerV3.Listener, error) {
 	}
 
 	return &pbEnvoyListenerV3.Listener{
-		Name: "default",
-		Address: &pbEnvoyCoreV3.Address{
-			Address: &pbEnvoyCoreV3.Address_SocketAddress{
-				SocketAddress: &pbEnvoyCoreV3.SocketAddress{
-					Address:       "0.0.0.0",
-					PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: shared.ArangoPort},
-				},
-			},
-		},
+		Name:               "default",
+		Address:            c.listenerAddress(),
 		FilterChains:       filterChains,
 		ListenerFilters:    listenerFilters,
 		DefaultFilterChain: defaultFilterChain,
