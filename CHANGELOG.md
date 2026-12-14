@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Bugfix) (Security) Reject storage (StorageV2) object paths with a parent ('..') or current ('.') directory element: the storage backends resolve them while building the object key, so such a path reached objects outside the path prefix the caller was authorized for, and outside the deployment's bucket prefix
 - (Feature) Reuse the AWS ALB per-request trace id (X-Amzn-Trace-Id) as the platform request id when the ALB authentication integration is active, instead of generating a new one, so platform and load-balancer logs share a single identifier
 - (Maintenance) Harden the authentication cookies: mark the login JWT cookie HttpOnly and SameSite=Strict, add HttpOnly to the OpenID session and redirect cookies, tighten the OpenID cookies from SameSite=None to SameSite=Lax (kept so the identity-provider callback still works), and set the Secure attribute only when the originating request used https so an insecure (plain-http) platform and same-domain WebSockets keep working
 - (Maintenance) Scan the arm64 dev images (standard and UBI) in the image CVE scan, which ran without --platform and so only ever scanned the linux/amd64 image of the multi-arch tag
