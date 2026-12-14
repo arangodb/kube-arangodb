@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Bugfix) (Security) Require the rbac:Pool* permission for the snapshot streams of the authorization pool service (GetPolicy, GetRole, GetUserRoleBinding, GetGroupRoleBinding), which served every policy, role and binding to any authenticated caller; the operator now binds every ArangoPermissionToken to the new managed:system:rbac-sync role so workloads keep syncing the RBAC state they evaluate permissions on
 - (Bugfix) (Security) Serve only the external API on the link (connector) sidecar external listener: the connector-facing internal API (job pickup, status update, file upload, link info) was registered there too and is not covered by link RBAC, so any authenticated caller could use it directly on the Pod; it now stays on the loopback listener
 - (Bugfix) (Security) Validate the job id and file name of link file uploads so the stored object stays inside the job directory instead of escaping it through a path traversal
 - (Bugfix) Keep the link HTTP API and the handler heartbeat working when link RBAC is enabled (the gateway registration and the background loop are part of the link integration interface, so a wrapper cannot drop them), and switch the link authorization check on only where the AuthorizationV1 service is available (new integration.link.v1.rbac flag, set for deployments served by the central integration service), forwarding the caller's token to it
