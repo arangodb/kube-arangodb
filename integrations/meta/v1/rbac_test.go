@@ -295,8 +295,18 @@ func Test_meta_rbac_GetBatch(t *testing.T) {
 		_, err := r.GetBatch(caller(), &pbMetaV1.ObjectBatchRequest{Items: []*pbMetaV1.ObjectRequest{
 			{Key: "a"}, {Key: "b"},
 		}})
-		// GetBatch fans the per-item Get out through ParallelProcessOutputErr, which wraps the first error, so
-		// the gRPC status code is not preserved on the batch error; the denied item still fails the batch.
-		require.ErrorContains(t, err, "denied")
+		// Every key is authorized before any is read, so the denial keeps its status code and no key of the
+		// denied batch reaches the store.
+		require.Equal(t, codes.PermissionDenied, status.Code(err), "got: %v", err)
+		require.Empty(t, parent.getKeys)
+	})
+
+	t.Run("A caller without an identity is rejected before any read", func(t *testing.T) {
+		parent := &fakeMeta{}
+		r := newRBAC(parent, allowAll(&evalRecorder{}))
+
+		_, err := r.GetBatch(context.Background(), &pbMetaV1.ObjectBatchRequest{Items: []*pbMetaV1.ObjectRequest{{Key: "a"}}})
+		require.Equal(t, codes.Unauthenticated, status.Code(err), "got: %v", err)
+		require.Empty(t, parent.getKeys)
 	})
 }
