@@ -119,6 +119,7 @@ policies and roles are stored with `managed:operator:` prefixed names:
 | ArangoPermissionToken (role) | `managed:operator:<crd-uid>` | `managed:operator:e5f6g7h8-...` | Created only when `spec.policy` is set; references the token's managed policy |
 | ArangoPermissionToken (policy) | `managed:operator:<crd-uid>:policy` | `managed:operator:e5f6g7h8-...:policy` | Created from the inline `spec.policy` |
 | Predefined roles | `managed:predefined:<id>` | `managed:predefined:coredb-reader` | Seeded by the operator, see [Predefined Roles](predefined_roles.md) |
+| System roles | `managed:system:<id>` | `managed:system:rbac-sync` | Created and bound by the operator itself; a binding cannot reference them |
 
 ### How Policies and Roles are Combined
 

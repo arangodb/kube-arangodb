@@ -27,12 +27,26 @@ import (
 	"google.golang.org/grpc/status"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
+	"github.com/arangodb/kube-arangodb/pkg/apis/permission"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	operator "github.com/arangodb/kube-arangodb/pkg/operatorV2"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
 	sidecarSvcAuthzDefinition "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/definition"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
 )
+
+// rbacSyncScope is the scope of a token's binding to the RBAC sync system role: the pool actions only.
+func rbacSyncScope() *sidecarSvcAuthzTypes.Policy {
+	return &sidecarSvcAuthzTypes.Policy{
+		Statements: []*sidecarSvcAuthzTypes.PolicyStatement{
+			{
+				Effect:    sidecarSvcAuthzTypes.Effect_Allow,
+				Actions:   permission.RBACPoolActions(),
+				Resources: []string{"*"},
+			},
+		},
+	}
+}
 
 // HandleUserGroupBindings attaches/detaches groups to the user via the sidecar
 // UserRoleBinding API. Groups come from resolved spec.roles (external roles)
@@ -72,6 +86,12 @@ func (h *handler) HandleUserGroupBindings(ctx context.Context, item operation.It
 		}
 		desired[st.Role.GetName()] = scope
 	}
+
+	// Every token is bound to the RBAC sync system role: the authorization integration of the Pod carrying
+	// the token evaluates permissions on a copy of the RBAC state it syncs from the pool service with this
+	// token, whatever the token is otherwise allowed to do. The binding scope is limited to the sync
+	// actions, so the token gains nothing else through it.
+	desired[permission.ManagedSystemRoleName(permission.SystemRoleRBACSync)] = rbacSyncScope()
 
 	// Get current bindings for this user
 	currentBindings, err := conn.APIListUserRoleBindings(ctx, &sidecarSvcAuthzDefinition.AuthorizationAPIUserRequest{

@@ -28,12 +28,12 @@ import (
 	"google.golang.org/grpc/status"
 
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
+	"github.com/arangodb/kube-arangodb/pkg/apis/permission"
 	sidecarSvcAuthzDefinition "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/definition"
 	"github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/pool"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
-	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
 func (a *implementation) PoolGroupRoleBindingChanges(request *sidecarSvcAuthzDefinition.AuthorizationPoolRequest, g grpc.ServerStreamingServer[sidecarSvcAuthzDefinition.AuthorizationPoolGroupRoleBindingResponse]) error {
@@ -41,7 +41,7 @@ func (a *implementation) PoolGroupRoleBindingChanges(request *sidecarSvcAuthzDef
 		return err
 	}
 
-	if err := authenticator.GetIdentity(g.Context()).EvaluatePermission(g.Context(), a.Plugin(), "rbac:PoolGroupRoleBinding", ""); err != nil {
+	if err := a.authorizePool(g.Context(), permission.ActionRBACPoolGroupRoleBinding); err != nil {
 		return err
 	}
 
@@ -104,8 +104,9 @@ func (a *implementation) PoolGroupRoleBindingChanges(request *sidecarSvcAuthzDef
 }
 
 func (a *implementation) GetGroupRoleBinding(empty *pbSharedV1.Empty, g grpc.ServerStreamingServer[sidecarSvcAuthzDefinition.AuthorizationPoolGroupRoleBindingResponse]) error {
-	if authenticator.GetIdentity(g.Context()) == nil {
-		return status.Error(codes.Unauthenticated, "Unauthenticated")
+	// The snapshot hands out the same objects as the stream of their changes, so it needs the same grant.
+	if err := a.authorizePool(g.Context(), permission.ActionRBACPoolGroupRoleBinding); err != nil {
+		return err
 	}
 
 	items := a.groupRoleBindings.Offsets()
