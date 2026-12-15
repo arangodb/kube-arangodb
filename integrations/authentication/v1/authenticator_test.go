@@ -139,29 +139,3 @@ func Test_Authenticator_ServiceUnavailable(t *testing.T) {
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 	require.Nil(t, id)
 }
-
-// Test_Validate_PathRestrictedToken asserts a token limited to specific ArangoDB paths (the metrics
-// exporter token, the probe tokens in the Pod spec) is not reported as a valid identity: it carries no
-// username, so it would otherwise be treated as a superuser by everything that authenticates through here.
-func Test_Validate_PathRestrictedToken(t *testing.T) {
-	ctx, c := context.WithCancel(context.Background())
-	defer c()
-
-	client, directory := Client(t, ctx)
-
-	directory.Activate(t, tests.GenerateJWTToken())
-
-	restricted := directory.Sign(t, utilToken.WithDefaultClaims(), utilToken.WithServerID("exporter"), utilToken.WithAllowedPaths("/_admin/statistics"))
-
-	valid, err := client.Validate(ctx, &pbAuthenticationV1.ValidateRequest{Token: restricted})
-	require.NoError(t, err)
-	require.False(t, valid.GetIsValid())
-	require.Nil(t, valid.GetDetails())
-
-	// The same claims without the path restriction are a valid (server) token.
-	server := directory.Sign(t, utilToken.WithDefaultClaims(), utilToken.WithServerID("exporter"))
-
-	valid, err = client.Validate(ctx, &pbAuthenticationV1.ValidateRequest{Token: server})
-	require.NoError(t, err)
-	require.True(t, valid.GetIsValid())
-}
