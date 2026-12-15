@@ -30,12 +30,15 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/spf13/cobra"
 
+	pbImplAuthenticationV1 "github.com/arangodb/kube-arangodb/integrations/authentication/v1"
+	pbAuthenticationV1 "github.com/arangodb/kube-arangodb/integrations/authentication/v1/definition"
 	pbImplPongV1 "github.com/arangodb/kube-arangodb/integrations/pong/v1"
 	pbShutdownV1 "github.com/arangodb/kube-arangodb/integrations/shutdown/v1/definition"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	integrationsClients "github.com/arangodb/kube-arangodb/pkg/integrations/clients"
 	integrationsShared "github.com/arangodb/kube-arangodb/pkg/integrations/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -111,6 +114,11 @@ func (s *serviceConfiguration) Config() (svc.Configuration, error) {
 		}
 
 		cfg.Authenticator = authenticator.Required(authenticator.NewJWTAuthentication(s.auth.secret))
+	case authTypeIntegration:
+		// Caller tokens are validated through the AuthenticationV1 service, whose client is only known
+		// once the integration endpoint is resolved (see integrationAuth). Until then the listener rejects
+		// every call instead of being left open.
+		cfg.Authenticator = authenticator.Required(noIdentityAuthenticator{})
 	default:
 		// An unknown type must not silently leave the listener without authentication.
 		return util.Default[svc.Configuration](), errors.Errorf("Unknown auth type: %s", s.auth.t)
@@ -139,7 +147,36 @@ const (
 	authTypeNone  = "none"
 	authTypeToken = "token"
 	authTypeJWT   = "jwt"
+	// authTypeIntegration validates the caller's token through the AuthenticationV1 integration service
+	// (served by this sidecar or, for a Pod served by the central integration service, proxied to it), so
+	// the sidecar does not need the cluster JWT secret mounted.
+	authTypeIntegration = "integration"
 )
+
+// noIdentityAuthenticator resolves no identity for any caller; wrapped in authenticator.Required it rejects
+// every call.
+type noIdentityAuthenticator struct{}
+
+func (noIdentityAuthenticator) ValidateGRPC(ctx context.Context) (*authenticator.Identity, error) {
+	return nil, nil
+}
+
+// integrationAuth installs the AuthenticationV1-backed authenticator on a listener configured with the
+// "integration" auth type.
+func (s *serviceConfiguration) integrationAuth(cfg *svc.Configuration, client cache.Object[pbAuthenticationV1.AuthenticationV1Client]) {
+	if goStrings.ToLower(s.auth.t) != authTypeIntegration {
+		return
+	}
+
+	cfg.Authenticator = authenticator.Required(pbImplAuthenticationV1.NewAuthenticator(client))
+}
+
+// externalHandler is implemented by a handler that serves a different, narrower handler on the external
+// (network) listener than on the internal (loopback) one - e.g. to keep an integration's internal API off
+// the network.
+type externalHandler interface {
+	External() svc.Handler
+}
 
 func (c *configuration) Register(cmd *cobra.Command) error {
 	c.registered = util.FormatList(registerer.Items(), func(a util.KV[string, Factory]) Integration {
@@ -170,7 +207,7 @@ func (c *configuration) Register(cmd *cobra.Command) error {
 		f.BoolVar(&c.services.internal.enabled, "services.enabled", true, "Defines if internal access is enabled"),
 		f.StringVar(&c.services.internal.address, "services.address", "127.0.0.1:9092", "Address to expose internal services"),
 		f.StringVar(&c.services.internal.unix, "services.unix", "", "Path of the UNIX file handler"),
-		f.StringVar(&c.services.internal.auth.t, "services.auth.type", "None", "Auth type for internal service (None, Token or JWT)"),
+		f.StringVar(&c.services.internal.auth.t, "services.auth.type", "None", "Auth type for internal service (None, Token, JWT or Integration)"),
 		f.StringVar(&c.services.internal.auth.token, "services.auth.token", "", "Token for internal service (when auth service is token)"),
 		f.StringVar(&c.services.internal.auth.secret, "services.auth.secret", "", "Path to the JWT secret folder used to validate caller tokens (when auth service is jwt)"),
 		f.StringVar(&c.services.internal.tls.keyfile, "services.tls.keyfile", "", "Path to the keyfile"),
@@ -180,7 +217,7 @@ func (c *configuration) Register(cmd *cobra.Command) error {
 
 		f.BoolVar(&c.services.external.enabled, "services.external.enabled", false, "Defines if external access is enabled"),
 		f.StringVar(&c.services.external.address, "services.external.address", "0.0.0.0:9093", "Address to expose external services"),
-		f.StringVar(&c.services.external.auth.t, "services.external.auth.type", "None", "Auth type for external service (None, Token or JWT)"),
+		f.StringVar(&c.services.external.auth.t, "services.external.auth.type", "None", "Auth type for external service (None, Token, JWT or Integration)"),
 		f.StringVar(&c.services.external.auth.token, "services.external.auth.token", "", "Token for external service (when auth service is token)"),
 		f.StringVar(&c.services.external.auth.secret, "services.external.auth.secret", "", "Path to the JWT secret folder used to validate caller tokens (when auth service is jwt)"),
 		f.StringVar(&c.services.external.tls.keyfile, "services.external.tls.keyfile", "", "Path to the keyfile"),
@@ -255,7 +292,12 @@ func (c *configuration) runWithContext(ctx context.Context, cmd *cobra.Command) 
 	ctx = utilConstantsContext.ArangoDBClientCache.Set(ctx, db.DatabaseClient(endpoint))
 	ctx = integrationsShared.DatabaseSourceContext.Set(ctx, db.SourceCollectionProps())
 	ctx = integrationsShared.DatabaseNameContext.Set(ctx, db.Database)
-	ctx = integrationsShared.AuthClientContext.Set(ctx, endpoint.AuthClient())
+	authClient := endpoint.AuthClient()
+
+	ctx = integrationsShared.AuthClientContext.Set(ctx, authClient)
+
+	c.services.internal.integrationAuth(&internalConfig, authClient)
+	c.services.external.integrationAuth(&externalConfig, authClient)
 
 	for _, handler := range c.registered {
 		if ok, err := cmd.Flags().GetBool(fmt.Sprintf("integration.%s", handler.Name())); err != nil {
@@ -300,7 +342,11 @@ func (c *configuration) runWithContext(ctx context.Context, cmd *cobra.Command) 
 					}
 
 					if externalEnabled {
-						externalHandlers = append(externalHandlers, svc)
+						if e, ok := svc.(externalHandler); ok {
+							externalHandlers = append(externalHandlers, e.External())
+						} else {
+							externalHandlers = append(externalHandlers, svc)
+						}
 					}
 
 					if c.health.shutdownEnabled && handler.Name() == pbShutdownV1.Name {

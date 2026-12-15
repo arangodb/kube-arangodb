@@ -21,13 +21,17 @@
 package integrations
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Test_ServiceConfiguration_AuthType asserts a listener is never silently left without authentication: an
-// unknown auth type is an error, and the "jwt" type needs the path of the secret it validates tokens with.
+// unknown auth type is an error, the "jwt" type needs the path of the secret it validates tokens with, and
+// the "integration" type rejects every call until the AuthenticationV1 backed authenticator is installed.
 func Test_ServiceConfiguration_AuthType(t *testing.T) {
 	t.Run("none leaves the listener without an authenticator", func(t *testing.T) {
 		var s serviceConfiguration
@@ -70,5 +74,29 @@ func Test_ServiceConfiguration_AuthType(t *testing.T) {
 		cfg, err := s.Config()
 		require.NoError(t, err)
 		require.NotNil(t, cfg.Authenticator)
+	})
+
+	t.Run("integration fails closed until its authenticator is installed", func(t *testing.T) {
+		var s serviceConfiguration
+		s.auth.t = "Integration"
+
+		cfg, err := s.Config()
+		require.NoError(t, err)
+		require.NotNil(t, cfg.Authenticator)
+
+		_, err = cfg.Authenticator.ValidateGRPC(context.Background())
+		require.Error(t, err)
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+	})
+
+	t.Run("integrationAuth only applies to the integration type", func(t *testing.T) {
+		var s serviceConfiguration
+		s.auth.t = "None"
+
+		cfg, err := s.Config()
+		require.NoError(t, err)
+
+		s.integrationAuth(&cfg, nil)
+		require.Nil(t, cfg.Authenticator)
 	})
 }
