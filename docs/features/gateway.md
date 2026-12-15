@@ -32,6 +32,23 @@ The gateway listens on port `8529` of the IPv6 wildcard address (`::`) with IPv4
 
 On nodes without IPv6 support an IPv6 socket cannot be created and the gateway fails to start. For such clusters set `spec.disableIPv6` on the ArangoDeployment, the same setting the ArangoDB servers use for their own listen address: the gateway then listens on the IPv4 wildcard address (`0.0.0.0`) only.
 
+## Access log
+
+The gateway does not log the requests it handles by default. Set `spec.gateway.logs.access.enabled` on the ArangoDeployment to make it write one line per handled request to the standard output of the gateway container (`server`):
+
+```yaml
+spec:
+  gateway:
+    enabled: true
+    logs:
+      access:
+        enabled: true
+```
+
+The default line, shown as the default value of `spec.gateway.logs.access.format` in the ArangoDeployment API reference, carries the request method, path (without the query string) and protocol, the response code, the response flags and code details, the upstream transport failure reason, the request and upstream durations, the number of upstream attempts, the upstream host and cluster, the requested authority and the downstream address. It is enough to tell why the gateway answered a request with an error, for example a `503` caused by a failed TLS handshake with the destination. No header values are logged.
+
+Use `spec.gateway.logs.access.format` to set your own line, built from the [Envoy access log command operators](https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#command-operators). The Operator does not validate the format. The gateway rejects a configuration with an invalid format: a running gateway keeps serving its previous configuration, a starting one does not come up.
+
 ## Route authentication
 
 The gateway validates the token of a request to an `ArangoRoute` when one is sent. With the default `authentication.type: optional` a request without a token is still forwarded to the destination, with `authentication.type: required` the gateway rejects it with `401`.

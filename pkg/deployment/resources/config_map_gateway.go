@@ -356,6 +356,25 @@ func (r *Resources) ensureGatewayConfigMap(ctx context.Context, cachedStatus ins
 	return nil
 }
 
+// gatewayConfigOptions returns the gateway options defined by the deployment spec.
+func gatewayConfigOptions(spec api.DeploymentSpec) *gateway.ConfigOptions {
+	options := &gateway.ConfigOptions{
+		MergeSlashes:    util.NewType(true),
+		WebSocketsHTTP2: util.NewType(features.GatewayWebSockets().Enabled()),
+		// Follow the deployment switch the ArangoDB servers use for their own listen address.
+		DisableIPv6: util.NewType(spec.IsDisableIPv6()),
+	}
+
+	// The access log is opt-in: spec.gateway.logs.access.enabled. The line format comes from the spec as
+	// well, which defines the default one.
+	if access := spec.Gateway.GetLogs().GetAccess(); access.IsEnabled() {
+		options.AccessLog = util.NewType(true)
+		options.AccessLogFormat = util.NewType(access.GetFormat())
+	}
+
+	return options
+}
+
 func (r *Resources) renderServingServices(cachedStatus inspectorInterface.Inspector) []string {
 	spec := r.context.GetSpec()
 
@@ -411,12 +430,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 	var cfg gateway.Config
 
-	cfg.Options = &gateway.ConfigOptions{
-		MergeSlashes:    util.NewType(true),
-		WebSocketsHTTP2: util.NewType(features.GatewayWebSockets().Enabled()),
-		// Follow the deployment switch the ArangoDB servers use for their own listen address.
-		DisableIPv6: util.NewType(spec.IsDisableIPv6()),
-	}
+	cfg.Options = gatewayConfigOptions(spec)
 
 	cfg.IntegrationSidecar = gateway.ConfigDestinationTargetUnix{
 		Path: path.Join(utilConstants.SidecarUnixSocketMountPath, utilConstants.SidecarUnixSocketMountFile),

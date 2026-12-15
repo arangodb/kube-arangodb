@@ -83,6 +83,18 @@ type DeploymentSpecGateway struct {
 
 	// Authentication defines the Authentication spec
 	Authentication *DeploymentSpecGatewayAuthentication `json:"authentication,omitempty"`
+
+	// Logs defines the logging of the gateway
+	Logs *DeploymentSpecGatewayLogs `json:"logs,omitempty"`
+}
+
+// GetLogs returns the logging spec of the gateway.
+func (d *DeploymentSpecGateway) GetLogs() *DeploymentSpecGatewayLogs {
+	if d == nil {
+		return nil
+	}
+
+	return d.Logs
 }
 
 // IsEnabled returns whether the gateway is enabled.
@@ -175,6 +187,7 @@ func (d *DeploymentSpecGateway) Validate() error {
 			}
 			return nil
 		}),
+		shared.PrefixResourceErrors("logs", d.Logs.Validate()),
 		shared.PrefixResourceErrorFunc("dynamicMode", func() error {
 			switch m := d.GetDynamicMode(); m {
 			case GatewayDynamicModeConfigMap, GatewayDynamicModePush:

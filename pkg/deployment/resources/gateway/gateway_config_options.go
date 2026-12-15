@@ -20,6 +20,12 @@
 
 package gateway
 
+import (
+	goStrings "strings"
+
+	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
+)
+
 type ConfigOptions struct {
 	MergeSlashes *bool `json:"mergeSlashes,omitempty"`
 
@@ -32,6 +38,14 @@ type ConfigOptions struct {
 	// listener binds the IPv6 wildcard address with IPv4 compatibility, so it accepts both IPv6 and
 	// IPv4 connections on a single socket. Defaults to false.
 	DisableIPv6 *bool `json:"disableIPv6,omitempty"`
+
+	// AccessLog enables the access log of the downstream listener: one line per handled request on the
+	// standard output of the gateway. Defaults to false.
+	AccessLog *bool `json:"accessLog,omitempty"`
+
+	// AccessLogFormat is the format of the access log line (Envoy command operators). When empty, the default
+	// of the deployment spec (api.DeploymentSpecGatewayLogsAccessDefaultFormat) is used.
+	AccessLogFormat *string `json:"accessLogFormat,omitempty"`
 }
 
 func (c *ConfigOptions) Validate() error {
@@ -60,4 +74,28 @@ func (c *ConfigOptions) GetDisableIPv6() bool {
 	}
 
 	return *c.DisableIPv6
+}
+
+func (c *ConfigOptions) GetAccessLog() bool {
+	if c == nil || c.AccessLog == nil {
+		return false
+	}
+
+	return *c.AccessLog
+}
+
+// GetAccessLogFormat returns the access log line format, terminated with a new line: the configured one, or
+// the default of the deployment spec when none is set.
+func (c *ConfigOptions) GetAccessLogFormat() string {
+	format := api.DeploymentSpecGatewayLogsAccessDefaultFormat
+
+	if c != nil && c.AccessLogFormat != nil && *c.AccessLogFormat != "" {
+		format = *c.AccessLogFormat
+	}
+
+	if !goStrings.HasSuffix(format, "\n") {
+		format += "\n"
+	}
+
+	return format
 }
