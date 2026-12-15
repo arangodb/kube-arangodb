@@ -3310,7 +3310,7 @@ By default, the image is determined by the operator.
 
 ### .spec.gateway.logs.access.enabled
 
-Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L58)</sup>
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L66)</sup>
 
 Enabled setting enables/disables the access log of the gateway.
 When enabled, the gateway writes one line per handled request to its standard output.
@@ -3321,15 +3321,17 @@ Default Value: `false`
 
 ### .spec.gateway.logs.access.format
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L65)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L74)</sup>
 
 Format defines the format of the access log line, using the Envoy access log command operators.
-A new line is added at the end when it is missing. When not set, the default format of the Operator is used.
+A new line is added at the end when it is missing.
 The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
 a running gateway keeps serving its previous configuration, a starting one does not come up.
 
 Links:
 * [Envoy Access Log Command Operators](https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#command-operators)
+
+Default Value: `[%START_TIME%] access "%REQ(:METHOD)% %PATH(NQ)% %PROTOCOL%" code=%RESPONSE_CODE% flags=%RESPONSE_FLAGS% details=%RESPONSE_CODE_DETAILS% upstream_failure="%UPSTREAM_TRANSPORT_FAILURE_REASON%" termination="%CONNECTION_TERMINATION_DETAILS%" duration_ms=%DURATION% upstream_ms=%RESPONSE_DURATION% attempts=%UPSTREAM_REQUEST_ATTEMPT_COUNT% upstream_host=%UPSTREAM_HOST% upstream_cluster=%UPSTREAM_CLUSTER% authority=%REQ(:AUTHORITY)% downstream=%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%`
 
 ***
 

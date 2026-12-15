@@ -365,13 +365,11 @@ func gatewayConfigOptions(spec api.DeploymentSpec) *gateway.ConfigOptions {
 		DisableIPv6: util.NewType(spec.IsDisableIPv6()),
 	}
 
-	// The access log is opt-in: spec.gateway.logs.access.enabled, with an optional line format.
+	// The access log is opt-in: spec.gateway.logs.access.enabled. The line format comes from the spec as
+	// well, which defines the default one.
 	if access := spec.Gateway.GetLogs().GetAccess(); access.IsEnabled() {
 		options.AccessLog = util.NewType(true)
-
-		if format := access.GetFormat(); format != "" {
-			options.AccessLogFormat = util.NewType(format)
-		}
+		options.AccessLogFormat = util.NewType(access.GetFormat())
 	}
 
 	return options

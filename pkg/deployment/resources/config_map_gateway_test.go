@@ -27,7 +27,6 @@ import (
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
-	"github.com/arangodb/kube-arangodb/pkg/deployment/resources/gateway"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
 
@@ -79,7 +78,9 @@ func Test_gatewayConfigOptions_AccessLog(t *testing.T) {
 		}))
 
 		require.True(t, options.GetAccessLog())
-		require.Equal(t, gateway.DefaultAccessLogFormat+"\n", options.GetAccessLogFormat())
+		require.NotNil(t, options.AccessLogFormat)
+		require.Equal(t, api.DeploymentSpecGatewayLogsAccessDefaultFormat, *options.AccessLogFormat)
+		require.Equal(t, api.DeploymentSpecGatewayLogsAccessDefaultFormat+"\n", options.GetAccessLogFormat())
 	})
 
 	t.Run("Enabled with a format", func(t *testing.T) {

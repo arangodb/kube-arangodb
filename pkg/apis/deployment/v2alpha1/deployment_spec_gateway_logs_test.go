@@ -33,7 +33,7 @@ func Test_DeploymentSpecGateway_Logs(t *testing.T) {
 		var g *DeploymentSpecGateway
 
 		require.False(t, g.GetLogs().GetAccess().IsEnabled())
-		require.Empty(t, g.GetLogs().GetAccess().GetFormat())
+		require.Equal(t, DeploymentSpecGatewayLogsAccessDefaultFormat, g.GetLogs().GetAccess().GetFormat())
 		require.NoError(t, g.Validate())
 	})
 
@@ -41,7 +41,7 @@ func Test_DeploymentSpecGateway_Logs(t *testing.T) {
 		g := &DeploymentSpecGateway{}
 
 		require.False(t, g.GetLogs().GetAccess().IsEnabled())
-		require.Empty(t, g.GetLogs().GetAccess().GetFormat())
+		require.Equal(t, DeploymentSpecGatewayLogsAccessDefaultFormat, g.GetLogs().GetAccess().GetFormat())
 		require.NoError(t, g.Validate())
 	})
 
@@ -49,7 +49,7 @@ func Test_DeploymentSpecGateway_Logs(t *testing.T) {
 		g := &DeploymentSpecGateway{Logs: &DeploymentSpecGatewayLogs{Access: &DeploymentSpecGatewayLogsAccess{}}}
 
 		require.False(t, g.GetLogs().GetAccess().IsEnabled())
-		require.Empty(t, g.GetLogs().GetAccess().GetFormat())
+		require.Equal(t, DeploymentSpecGatewayLogsAccessDefaultFormat, g.GetLogs().GetAccess().GetFormat())
 		require.NoError(t, g.Validate())
 	})
 
@@ -61,6 +61,17 @@ func Test_DeploymentSpecGateway_Logs(t *testing.T) {
 
 		require.True(t, g.GetLogs().GetAccess().IsEnabled())
 		require.Equal(t, "%RESPONSE_CODE%", g.GetLogs().GetAccess().GetFormat())
+		require.NoError(t, g.Validate())
+	})
+
+	t.Run("Enabled with an empty format", func(t *testing.T) {
+		g := &DeploymentSpecGateway{Logs: &DeploymentSpecGatewayLogs{Access: &DeploymentSpecGatewayLogsAccess{
+			Enabled: util.NewType(true),
+			Format:  util.NewType(""),
+		}}}
+
+		require.True(t, g.GetLogs().GetAccess().IsEnabled())
+		require.Equal(t, DeploymentSpecGatewayLogsAccessDefaultFormat, g.GetLogs().GetAccess().GetFormat())
 		require.NoError(t, g.Validate())
 	})
 }

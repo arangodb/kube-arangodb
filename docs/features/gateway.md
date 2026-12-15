@@ -45,7 +45,7 @@ spec:
         enabled: true
 ```
 
-The default line carries the request method, path (without the query string) and protocol, the response code, the response flags and code details, the upstream transport failure reason, the request and upstream durations, the number of upstream attempts, the upstream host and cluster, the requested authority and the downstream address. It is enough to tell why the gateway answered a request with an error, for example a `503` caused by a failed TLS handshake with the destination. No header values are logged.
+The default line, shown as the default value of `spec.gateway.logs.access.format` in the ArangoDeployment API reference, carries the request method, path (without the query string) and protocol, the response code, the response flags and code details, the upstream transport failure reason, the request and upstream durations, the number of upstream attempts, the upstream host and cluster, the requested authority and the downstream address. It is enough to tell why the gateway answered a request with an error, for example a `503` caused by a failed TLS handshake with the destination. No header values are logged.
 
 Use `spec.gateway.logs.access.format` to set your own line, built from the [Envoy access log command operators](https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#command-operators). The Operator does not validate the format. The gateway rejects a configuration with an invalid format: a running gateway keeps serving its previous configuration, a starting one does not come up.
 

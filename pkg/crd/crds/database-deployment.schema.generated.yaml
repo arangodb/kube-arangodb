@@ -7121,7 +7121,7 @@ v1:
                       format:
                         description: |-
                           Format defines the format of the access log line, using the Envoy access log command operators.
-                          A new line is added at the end when it is missing. When not set, the default format of the Operator is used.
+                          A new line is added at the end when it is missing.
                           The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
                           a running gateway keeps serving its previous configuration, a starting one does not come up.
                         type: string
@@ -24957,7 +24957,7 @@ v2alpha1:
                       format:
                         description: |-
                           Format defines the format of the access log line, using the Envoy access log command operators.
-                          A new line is added at the end when it is missing. When not set, the default format of the Operator is used.
+                          A new line is added at the end when it is missing.
                           The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
                           a running gateway keeps serving its previous configuration, a starting one does not come up.
                         type: string

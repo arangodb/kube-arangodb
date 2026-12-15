@@ -28,6 +28,7 @@ import (
 	httpConnectionManagerAPI "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
 
@@ -79,11 +80,11 @@ func Test_GatewayConfig_AccessLog(t *testing.T) {
 		},
 		"Enabled": {
 			options: &ConfigOptions{AccessLog: util.NewType(true)},
-			format:  DefaultAccessLogFormat + "\n",
+			format:  api.DeploymentSpecGatewayLogsAccessDefaultFormat + "\n",
 		},
 		"Enabled with an empty format": {
 			options: &ConfigOptions{AccessLog: util.NewType(true), AccessLogFormat: util.NewType("")},
-			format:  DefaultAccessLogFormat + "\n",
+			format:  api.DeploymentSpecGatewayLogsAccessDefaultFormat + "\n",
 		},
 		"Enabled with a format": {
 			options: &ConfigOptions{AccessLog: util.NewType(true), AccessLogFormat: util.NewType("%REQ(:METHOD)% %RESPONSE_CODE%")},
