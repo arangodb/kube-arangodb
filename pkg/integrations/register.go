@@ -85,6 +85,8 @@ type serviceConfiguration struct {
 		t string
 
 		token string
+
+		secret string
 	}
 }
 
@@ -95,14 +97,23 @@ func (s *serviceConfiguration) Config() (svc.Configuration, error) {
 	cfg.Unix = s.unix
 
 	switch goStrings.ToLower(s.auth.t) {
-	case "none":
+	case authTypeNone, "":
 		break
-	case "token":
+	case authTypeToken:
 		if s.auth.token == "" {
 			return util.Default[svc.Configuration](), errors.Errorf("Token is empty")
 		}
 
 		cfg.Authenticator = authenticator.Required(authenticator.NewTokenAuthenticator(s.auth.token))
+	case authTypeJWT:
+		if s.auth.secret == "" {
+			return util.Default[svc.Configuration](), errors.Errorf("JWT secret path is empty")
+		}
+
+		cfg.Authenticator = authenticator.Required(authenticator.NewJWTAuthentication(s.auth.secret))
+	default:
+		// An unknown type must not silently leave the listener without authentication.
+		return util.Default[svc.Configuration](), errors.Errorf("Unknown auth type: %s", s.auth.t)
 	}
 
 	if keyfile := s.tls.keyfile; keyfile != "" {
@@ -123,6 +134,12 @@ func (s *serviceConfiguration) Config() (svc.Configuration, error) {
 
 	return cfg, nil
 }
+
+const (
+	authTypeNone  = "none"
+	authTypeToken = "token"
+	authTypeJWT   = "jwt"
+)
 
 func (c *configuration) Register(cmd *cobra.Command) error {
 	c.registered = util.FormatList(registerer.Items(), func(a util.KV[string, Factory]) Integration {
@@ -153,8 +170,9 @@ func (c *configuration) Register(cmd *cobra.Command) error {
 		f.BoolVar(&c.services.internal.enabled, "services.enabled", true, "Defines if internal access is enabled"),
 		f.StringVar(&c.services.internal.address, "services.address", "127.0.0.1:9092", "Address to expose internal services"),
 		f.StringVar(&c.services.internal.unix, "services.unix", "", "Path of the UNIX file handler"),
-		f.StringVar(&c.services.internal.auth.t, "services.auth.type", "None", "Auth type for internal service"),
+		f.StringVar(&c.services.internal.auth.t, "services.auth.type", "None", "Auth type for internal service (None, Token or JWT)"),
 		f.StringVar(&c.services.internal.auth.token, "services.auth.token", "", "Token for internal service (when auth service is token)"),
+		f.StringVar(&c.services.internal.auth.secret, "services.auth.secret", "", "Path to the JWT secret folder used to validate caller tokens (when auth service is jwt)"),
 		f.StringVar(&c.services.internal.tls.keyfile, "services.tls.keyfile", "", "Path to the keyfile"),
 		f.BoolVar(&c.services.internal.gateway.enabled, "services.gateway.enabled", true, "Defines if internal gateway is enabled"),
 		f.StringVar(&c.services.internal.gateway.address, "services.gateway.address", "127.0.0.1:9192", "Address to expose internal gateway services"),
@@ -162,8 +180,9 @@ func (c *configuration) Register(cmd *cobra.Command) error {
 
 		f.BoolVar(&c.services.external.enabled, "services.external.enabled", false, "Defines if external access is enabled"),
 		f.StringVar(&c.services.external.address, "services.external.address", "0.0.0.0:9093", "Address to expose external services"),
-		f.StringVar(&c.services.external.auth.t, "services.external.auth.type", "None", "Auth type for external service"),
+		f.StringVar(&c.services.external.auth.t, "services.external.auth.type", "None", "Auth type for external service (None, Token or JWT)"),
 		f.StringVar(&c.services.external.auth.token, "services.external.auth.token", "", "Token for external service (when auth service is token)"),
+		f.StringVar(&c.services.external.auth.secret, "services.external.auth.secret", "", "Path to the JWT secret folder used to validate caller tokens (when auth service is jwt)"),
 		f.StringVar(&c.services.external.tls.keyfile, "services.external.tls.keyfile", "", "Path to the keyfile"),
 		f.BoolVar(&c.services.external.gateway.enabled, "services.external.gateway.enabled", false, "Defines if external gateway is enabled"),
 		f.StringVar(&c.services.external.gateway.address, "services.external.gateway.address", "0.0.0.0:9193", "Address to expose external gateway services"),

@@ -148,6 +148,28 @@ func Test_XDS_Push_RequiresSuperuser(t *testing.T) {
 	})
 }
 
+// Test_XDS_Status_RequiresSuperuser asserts the served config version is not readable by an unauthenticated
+// caller or an ordinary named user: Status shares the control channel's superuser gate.
+func Test_XDS_Status_RequiresSuperuser(t *testing.T) {
+	i := newTestImpl(t)
+
+	t.Run("Unauthenticated is rejected", func(t *testing.T) {
+		_, err := i.Status(context.Background(), &pbSharedV1.Empty{})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.Unauthenticated)
+	})
+
+	t.Run("Named user is rejected", func(t *testing.T) {
+		ctx := authenticator.WithIdentity(context.Background(), &authenticator.Identity{User: util.NewType("root")})
+		_, err := i.Status(ctx, &pbSharedV1.Empty{})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.PermissionDenied)
+	})
+
+	t.Run("Superuser is allowed", func(t *testing.T) {
+		_, err := i.Status(superuserContext(), &pbSharedV1.Empty{})
+		require.NoError(t, err)
+	})
+}
+
 func Test_XDS_Push_InstallsSnapshot(t *testing.T) {
 	i := newTestImpl(t)
 	ctx := superuserContext()

@@ -74,7 +74,18 @@ func New(cdsFile, ldsFile, versionFile string) (Interface, error) {
 		activity: newActivityCollector(defaultEnvoyAdminAddress),
 	}
 
-	i.server = serverv3.NewServer(i.ctx, cache, nil)
+	// The config stream is served on the same listeners as the control channel, including the external
+	// network one. Envoy reads it over the trusted unix socket; on the network only the operator (a
+	// superuser/server identity) may open it, so an ordinary authenticated user cannot dump the gateway
+	// routing config.
+	i.server = serverv3.NewServer(i.ctx, cache, serverv3.CallbackFuncs{
+		StreamOpenFunc: func(ctx context.Context, _ int64, _ string) error {
+			return requireSuperuser(ctx)
+		},
+		DeltaStreamOpenFunc: func(ctx context.Context, _ int64, _ string) error {
+			return requireSuperuser(ctx)
+		},
+	})
 
 	// Continuously sample the co-located Envoy admin stats so the operator can pull a digested, per-route
 	// activity signal via the Activity RPC without reaching into the gateway pod itself.
@@ -162,8 +173,13 @@ func (i *impl) Push(ctx context.Context, request *pbEnvoyConfigV1.EnvoyConfigV1P
 	}, nil
 }
 
-// Status returns the version of the snapshot currently served, so the operator can push only on change.
+// Status returns the version of the snapshot currently served, so the operator can push only on change. Like
+// the rest of the control channel it requires a superuser (server) identity.
 func (i *impl) Status(ctx context.Context, _ *pbSharedV1.Empty) (*pbEnvoyConfigV1.EnvoyConfigV1StatusResponse, error) {
+	if err := requireSuperuser(ctx); err != nil {
+		return nil, err
+	}
+
 	i.lock.Lock()
 	defer i.lock.Unlock()
 

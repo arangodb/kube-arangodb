@@ -66,8 +66,10 @@ func NewOptionalTLSGRPCConn(ctx context.Context, addr string, tls *tls.Config, o
 		copy(newOpts, opts)
 		copy(newOpts[len(opts):], tlsOpts)
 
-		// Create conn
-		conn, err := newGRPCConn(addr, tlsOpts...)
+		// Create conn. The caller's options (e.g. the token interceptors) must be part of the TLS
+		// connection too: it is the one that is returned on success, and the probe below has to pass an
+		// authenticating listener. Credentials are only sent once the TLS handshake succeeded.
+		conn, err := newGRPCConn(addr, newOpts...)
 		if err != nil {
 			return nil, err
 		}
@@ -93,6 +95,8 @@ func NewOptionalTLSGRPCConn(ctx context.Context, addr string, tls *tls.Config, o
 		}
 	}
 
+	// Plain connection: either TLS was not requested, or the TLS endpoint was not reachable (e.g. a Pod
+	// created before its listener served TLS, which is rotated to the TLS-serving template).
 	return newGRPCConn(addr, opts...)
 }
 
