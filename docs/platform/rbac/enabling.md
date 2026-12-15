@@ -67,7 +67,7 @@ The mode is chosen automatically from the flags you enabled:
 | `central-services` | `rbac-enforced` | Mode | Behavior |
 |---|---|---|---|
 | off | – | `always` | No authorization — every request is allowed. |
-| on | off | `central-permissive` | Policies are **evaluated and denials logged**, but nothing is blocked. |
+| on | off | `central-permissive` | Policies are **evaluated and denials logged**, but nothing is blocked - except minting tokens and managing RBAC, see the note below. |
 | on | on | `central` | **Enforced** — denied requests are rejected. |
 
 Recommended rollout:
@@ -78,9 +78,13 @@ Recommended rollout:
 2. **Enforce.** Add `rbac-enforced`. Denied requests are now blocked.
 3. **(Optional) Enforce in the core.** Add `rbac-coredb` once you are confident.
 
-> **Heads-up:** in `central-permissive` mode the management API accepts requests **without** a token
-> (they are evaluated as `system:anonymous` and allowed). Only `central` (enforced) mode requires a
-> valid token. Don't treat permissive mode as secure.
+> **Heads-up:** `central-permissive` mode relaxes authorization for ordinary requests only. Two things
+> stay enforced in every mode, because being allowed them would let a caller become any user or rewrite
+> the rules before they are enforced: **minting tokens** (`authentication:CreateToken`) and the **RBAC
+> management API** (`rbac:*`) always require a valid token and the matching permission. A server token
+> and the built-in `root` binding have both; anyone else needs a grant. The other central services still
+> accept a request **without** a token in permissive mode (it is evaluated as `system:anonymous` and
+> allowed), so don't treat permissive mode as secure.
 
 ## Core database enforcement (core-rbac)
 

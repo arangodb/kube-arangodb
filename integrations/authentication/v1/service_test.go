@@ -259,6 +259,51 @@ func Test_rbac_CreateToken_DeniesUnauthorizedUser(t *testing.T) {
 	require.False(t, parent.created)
 }
 
+// The anonymous identity a permissive listener admits for a caller without credentials can never mint a
+// token, even when the evaluator would allow it: minting requires an authenticated caller.
+func Test_rbac_CreateToken_RejectsAnonymousCaller(t *testing.T) {
+	parent := &fakeAuthn{}
+	r := &rbac{Interface: parent, authz: pbImplAuthorizationV1Shared.NewAlwaysPlugin()}
+
+	ctx := authenticator.WithIdentity(context.Background(), &authenticator.Identity{User: util.NewType(authenticator.AnonymousUser)})
+
+	_, err := r.CreateToken(ctx, tokenRequestFor())
+	require.Error(t, err)
+
+	s, ok := status.FromError(err)
+	require.True(t, ok)
+	require.Equal(t, codes.Unauthenticated, s.Code())
+	require.False(t, parent.created)
+}
+
+// WithRBAC authorizes the mint with the strict evaluator when one is provided, so a caller the permissive
+// evaluator would allow is still denied.
+func Test_WithRBAC_UsesStrictEvaluator(t *testing.T) {
+	parent := &fakeAuthn{}
+
+	ctx := utilConstantsContext.AuthZClientPlugin.Set(context.Background(), pbImplAuthorizationV1Shared.NewAlwaysPlugin())
+
+	t.Run("Without a strict evaluator the ordinary one decides", func(t *testing.T) {
+		r, err := WithRBAC(ctx, parent)
+		require.NoError(t, err)
+
+		_, err = r.CreateToken(callerCtx(), tokenRequestFor())
+		require.NoError(t, err)
+	})
+
+	t.Run("The strict evaluator takes precedence", func(t *testing.T) {
+		parent.created = false
+
+		r, err := WithRBAC(utilConstantsContext.AuthZClientStrictPlugin.Set(ctx, pbImplAuthorizationV1Shared.NewNeverPlugin()), parent)
+		require.NoError(t, err)
+
+		_, err = r.CreateToken(callerCtx(), tokenRequestFor())
+		require.Error(t, err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.False(t, parent.created)
+	})
+}
+
 // A caller the authorization service allows passes and the parent mint is reached.
 func Test_rbac_CreateToken_AllowsAuthorizedUser(t *testing.T) {
 	parent := &fakeAuthn{}

@@ -42,7 +42,7 @@ func (a *implementation) APIListGroupRoleBindings(ctx context.Context, request *
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ListGroupRoleBinding", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:ListGroupRoleBinding", request.GetGroup()); err != nil {
 		return nil, err
 	}
 
@@ -78,7 +78,7 @@ func (a *implementation) APIAssignGroupRole(ctx context.Context, request *sideca
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:AssignGroupRole", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:AssignGroupRole", request.GetGroup()); err != nil {
 		return nil, err
 	}
 
@@ -129,7 +129,7 @@ func (a *implementation) APIRemoveGroupRole(ctx context.Context, request *sideca
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:RemoveGroupRole", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:RemoveGroupRole", request.GetGroup()); err != nil {
 		return nil, err
 	}
 
@@ -166,7 +166,7 @@ func (a *implementation) APIReplaceGroupRoleScope(ctx context.Context, request *
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ReplaceGroupRoleScope", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:ReplaceGroupRoleScope", request.GetGroup()); err != nil {
 		return nil, err
 	}
 
