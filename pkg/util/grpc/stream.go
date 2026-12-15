@@ -98,6 +98,13 @@ func Send[T, O any](send SendInterface[T, O], batch func() (T, error)) (O, error
 		}
 
 		if err := send.Send(v); err != nil {
+			if errors.Is(err, io.EOF) {
+				// The server ended the stream before all messages were sent. Send reports that as a bare
+				// io.EOF; the status the server ended the stream with (or its response, if it completed
+				// early) is delivered by CloseAndRecv, so return that instead of the opaque EOF.
+				return send.CloseAndRecv()
+			}
+
 			if cerr := send.CloseSend(); cerr != nil {
 				return util.Default[O](), errors.Errors(err, cerr)
 			}
