@@ -42,7 +42,7 @@ func (a *implementation) APIListUserRoleBindings(ctx context.Context, request *s
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ListUserRoleBinding", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:ListUserRoleBinding", request.GetUser()); err != nil {
 		return nil, err
 	}
 
@@ -78,7 +78,7 @@ func (a *implementation) APIAssignUserRole(ctx context.Context, request *sidecar
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:AssignUserRole", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:AssignUserRole", request.GetUser()); err != nil {
 		return nil, err
 	}
 
@@ -129,7 +129,7 @@ func (a *implementation) APIRemoveUserRole(ctx context.Context, request *sidecar
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:RemoveUserRole", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:RemoveUserRole", request.GetUser()); err != nil {
 		return nil, err
 	}
 
@@ -166,7 +166,7 @@ func (a *implementation) APIReplaceUserRoleScope(ctx context.Context, request *s
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ReplaceUserRoleScope", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:ReplaceUserRoleScope", request.GetUser()); err != nil {
 		return nil, err
 	}
 

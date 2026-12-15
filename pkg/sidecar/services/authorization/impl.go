@@ -26,6 +26,8 @@ import (
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pbImplAuthorizationV1 "github.com/arangodb/kube-arangodb/integrations/authorization/v1"
 	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
@@ -40,6 +42,9 @@ import (
 
 type Authorizer interface {
 	Plugin() pbImplAuthorizationV1Shared.Plugin
+
+	// StrictPlugin is the evaluator for security-critical decisions; it is never permissive.
+	StrictPlugin() pbImplAuthorizationV1Shared.Plugin
 
 	svc.Handler
 }
@@ -100,6 +105,31 @@ func (a *implementation) Plugin() pbImplAuthorizationV1Shared.Plugin {
 	default:
 		return pbImplAuthorizationV1Shared.NewNeverPlugin()
 	}
+}
+
+// StrictPlugin returns the evaluator for security-critical decisions: minting tokens and managing RBAC
+// itself. Unlike Plugin it is never permissive - in permissive mode an unauthorized (or anonymous) caller
+// is still denied here, because being allowed these would let it become any user (a token for root) or
+// rewrite the rules that are about to be enforced.
+func (a *implementation) StrictPlugin() pbImplAuthorizationV1Shared.Plugin {
+	switch a.authType {
+	case pbImplAuthorizationV1.ConfigurationTypeCentral, pbImplAuthorizationV1.ConfigurationTypeCentralPermissive:
+		return a
+	default:
+		return a.Plugin()
+	}
+}
+
+// authorize authorizes the caller for an RBAC management action with the strict evaluator. A caller without
+// a real identity - none at all, or the anonymous one permissive mode admits - is rejected as
+// Unauthenticated: managing RBAC always requires an authenticated identity.
+func (a *implementation) authorize(ctx context.Context, action, resource string) error {
+	id := authenticator.GetIdentity(ctx)
+	if id.IsAnonymous() {
+		return status.Error(codes.Unauthenticated, "Unauthenticated")
+	}
+
+	return id.EvaluatePermission(ctx, a.StrictPlugin(), action, resource)
 }
 
 func (a *implementation) Health(ctx context.Context) svc.HealthState {
@@ -175,7 +205,7 @@ func (a *implementation) APIRefresh(ctx context.Context, _ *sidecarSvcAuthzDefin
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:Refresh", ""); err != nil {
+	if err := a.authorize(ctx, "rbac:Refresh", ""); err != nil {
 		return nil, err
 	}
 

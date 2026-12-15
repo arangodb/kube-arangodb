@@ -179,12 +179,13 @@ func runWithContext(ctx context.Context, cmd *cobra.Command) error {
 
 	ctx = utilConstantsContext.ArangoDBClientCache.Set(ctx, arangoDBDatabaseClient(cmd))
 
-	handler, authz, enabled, err := newAuthorizationClient(ctx, cmd)
+	handler, authz, authzStrict, enabled, err := newAuthorizationClient(ctx, cmd)
 	if err != nil {
 		return err
 	}
 
 	ctx = utilConstantsContext.AuthZClientPlugin.Set(ctx, authz)
+	ctx = utilConstantsContext.AuthZClientStrictPlugin.Set(ctx, authzStrict)
 	ctx = integrationsShared.DatabaseNameContext.Set(ctx, "_system")
 	ctx = integrationsShared.DatabaseSourceContext.Set(ctx, db.SourceCollectionProps("_users"))
 

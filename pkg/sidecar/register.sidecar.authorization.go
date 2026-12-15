@@ -34,34 +34,37 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 )
 
-func newAuthorizationClient(ctx context.Context, cmd *cobra.Command) (svc.Handler, pbImplAuthorizationV1Shared.Evaluator, bool, error) {
+// newAuthorizationClient builds the authorization service. It returns two evaluators: the one for ordinary
+// authorization, which follows the configured mode (so it allows everything in permissive mode), and the
+// strict one for security-critical decisions (minting tokens), which is never permissive.
+func newAuthorizationClient(ctx context.Context, cmd *cobra.Command) (svc.Handler, pbImplAuthorizationV1Shared.Evaluator, pbImplAuthorizationV1Shared.Evaluator, bool, error) {
 	p, err := flagAuth.Get(cmd)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	} else if p == "" {
-		return nil, pbImplAuthorizationV1Shared.NewAlwaysPlugin(), false, nil
+		return nil, pbImplAuthorizationV1Shared.NewAlwaysPlugin(), pbImplAuthorizationV1Shared.NewAlwaysPlugin(), false, nil
 	}
 
 	c, ok := utilConstantsContext.ArangoDBClientCache.Get(ctx)
 	if !ok {
-		return nil, pbImplAuthorizationV1Shared.NewNeverPlugin(), false, errors.Errorf("Client not defined")
+		return nil, pbImplAuthorizationV1Shared.NewNeverPlugin(), pbImplAuthorizationV1Shared.NewNeverPlugin(), false, errors.Errorf("Client not defined")
 	}
 
 	pm, err := flagAuthMode.Get(cmd)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 
 	pz := pbImplAuthorizationV1.ConfigurationType(pm)
 	if err := pz.Validate(); err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 
 	deletedTTL, err := flagAuthDeletedTTL.Get(cmd)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 
 	auth := sidecarSvcAuthz.NewAuthorizer(db.NewClient(c).Database("_system"), pz, deletedTTL)
-	return auth, auth.Plugin(), true, nil
+	return auth, auth.Plugin(), auth.StrictPlugin(), true, nil
 }

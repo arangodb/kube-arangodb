@@ -43,6 +43,12 @@ func (i *Identity) GetUser() string {
 	return *i.User
 }
 
+// IsAnonymous reports whether the identity is the anonymous one a permissive listener admits for a caller
+// that presented no credentials (see Anonymous).
+func (i *Identity) IsAnonymous() bool {
+	return i != nil && i.User != nil && *i.User == AnonymousUser
+}
+
 func (i *Identity) GetGroups() []string {
 	if i == nil {
 		return nil

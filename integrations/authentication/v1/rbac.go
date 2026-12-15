@@ -56,7 +56,13 @@ var _ Interface = &rbac{}
 // WithRBAC wraps the given AuthenticationV1 integration with RBAC enforcement backed by the authorization
 // evaluator provided in the context (AuthZClientPlugin).
 func WithRBAC(ctx context.Context, in Interface) (Interface, error) {
-	authz, ok := utilConstantsContext.AuthZClientPlugin.Get(ctx)
+	// Minting a token is a security-critical decision: a caller allowed to mint for any user is that user.
+	// It is therefore authorized with the strict evaluator when one is provided, so it stays enforced even
+	// while RBAC runs in permissive mode.
+	authz, ok := utilConstantsContext.AuthZClientStrictPlugin.Get(ctx)
+	if !ok {
+		authz, ok = utilConstantsContext.AuthZClientPlugin.Get(ctx)
+	}
 	if !ok {
 		return nil, errors.Errorf("Unable to get AuthZ Client Plugin")
 	}
@@ -85,11 +91,13 @@ func (r *rbac) Gateway(ctx context.Context, mux *runtime.ServeMux, conn *grpc.Cl
 // authorize itself by naming a privileged user or claiming roles. The mint is authorized with action
 // authentication:CreateToken (resource = the requested user); then every requested group is authorized
 // with authentication:CreateTokenGroup (resource = group) so a permitted mint cannot embed groups the
-// caller is not allowed to assign. A caller with no identity is rejected as Unauthenticated; a superuser
-// (a nil-user server token) is allowed by the SuperUser wrapper.
+// caller is not allowed to assign. A caller with no identity (or only the anonymous one) is rejected as
+// Unauthenticated; a superuser (a nil-user server token) is allowed by the SuperUser wrapper.
 func (r *rbac) CreateToken(ctx context.Context, request *pbAuthenticationV1.CreateTokenRequest) (*pbAuthenticationV1.CreateTokenResponse, error) {
 	caller := authenticator.GetIdentity(ctx)
-	if caller == nil {
+	if caller == nil || caller.IsAnonymous() {
+		// No identity at all, or the anonymous one a permissive listener admits for a caller without
+		// credentials: minting a token always requires an authenticated caller.
 		return nil, status.Error(codes.Unauthenticated, "Unauthenticated")
 	}
 
