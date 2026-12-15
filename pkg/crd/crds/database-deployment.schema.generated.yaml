@@ -7107,6 +7107,26 @@ v1:
                   Image is the image to use for the gateway.
                   By default, the image is determined by the operator.
                 type: string
+              logs:
+                description: Logs defines the logging of the gateway
+                properties:
+                  access:
+                    description: Access defines the access log of the gateway
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled setting enables/disables the access log of the gateway.
+                          When enabled, the gateway writes one line per handled request to its standard output.
+                        type: boolean
+                      format:
+                        description: |-
+                          Format defines the format of the access log line, using the Envoy access log command operators.
+                          A new line is added at the end when it is missing. When not set, the default format of the Operator is used.
+                          The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
+                          a running gateway keeps serving its previous configuration, a starting one does not come up.
+                        type: string
+                    type: object
+                type: object
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string
@@ -24923,6 +24943,26 @@ v2alpha1:
                   Image is the image to use for the gateway.
                   By default, the image is determined by the operator.
                 type: string
+              logs:
+                description: Logs defines the logging of the gateway
+                properties:
+                  access:
+                    description: Access defines the access log of the gateway
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled setting enables/disables the access log of the gateway.
+                          When enabled, the gateway writes one line per handled request to its standard output.
+                        type: boolean
+                      format:
+                        description: |-
+                          Format defines the format of the access log line, using the Envoy access log command operators.
+                          A new line is added at the end when it is missing. When not set, the default format of the Operator is used.
+                          The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
+                          a running gateway keeps serving its previous configuration, a starting one does not come up.
+                        type: string
+                    type: object
+                type: object
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string

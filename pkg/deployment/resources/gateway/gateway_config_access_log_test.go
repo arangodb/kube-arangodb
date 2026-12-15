@@ -1,0 +1,150 @@
+//
+// DISCLAIMER
+//
+// Copyright 2026 ArangoDB GmbH, Cologne, Germany
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// Copyright holder is ArangoDB GmbH, Cologne, Germany
+//
+
+package gateway
+
+import (
+	"testing"
+
+	pbEnvoyListenerV3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
+	streamAccessLogApi "github.com/envoyproxy/go-control-plane/envoy/extensions/access_loggers/stream/v3"
+	httpConnectionManagerAPI "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
+	"github.com/stretchr/testify/require"
+
+	"github.com/arangodb/kube-arangodb/pkg/util"
+)
+
+// routedConnectionManagers returns the HTTP connection managers of the listener which serve the routes (the
+// "default" route configuration), skipping the plain HTTP to HTTPS redirect one.
+func routedConnectionManagers(t *testing.T, listener *pbEnvoyListenerV3.Listener) []*httpConnectionManagerAPI.HttpConnectionManager {
+	chains := listener.GetFilterChains()
+	if c := listener.GetDefaultFilterChain(); c != nil {
+		chains = append(chains, c)
+	}
+
+	var r []*httpConnectionManagerAPI.HttpConnectionManager
+
+	for _, chain := range chains {
+		for _, filter := range chain.GetFilters() {
+			var hcm httpConnectionManagerAPI.HttpConnectionManager
+			if err := filter.GetTypedConfig().UnmarshalTo(&hcm); err != nil {
+				continue
+			}
+
+			if hcm.GetRouteConfig().GetName() == "default" {
+				r = append(r, &hcm)
+			}
+		}
+	}
+
+	require.NotEmpty(t, r)
+
+	return r
+}
+
+// Test_GatewayConfig_AccessLog checks the access log of the downstream listener, in both forms the listener
+// is delivered in: the static bootstrap and the dynamic (LDS) resource.
+func Test_GatewayConfig_AccessLog(t *testing.T) {
+	type testCase struct {
+		options *ConfigOptions
+
+		// format is the expected format of the access log line, empty when no access log is expected
+		format string
+	}
+
+	testCases := map[string]testCase{
+		"No options": {},
+		"Unset": {
+			options: &ConfigOptions{},
+		},
+		"Disabled": {
+			options: &ConfigOptions{AccessLog: util.NewType(false), AccessLogFormat: util.NewType("%RESPONSE_CODE%")},
+		},
+		"Enabled": {
+			options: &ConfigOptions{AccessLog: util.NewType(true)},
+			format:  DefaultAccessLogFormat + "\n",
+		},
+		"Enabled with an empty format": {
+			options: &ConfigOptions{AccessLog: util.NewType(true), AccessLogFormat: util.NewType("")},
+			format:  DefaultAccessLogFormat + "\n",
+		},
+		"Enabled with a format": {
+			options: &ConfigOptions{AccessLog: util.NewType(true), AccessLogFormat: util.NewType("%REQ(:METHOD)% %RESPONSE_CODE%")},
+			format:  "%REQ(:METHOD)% %RESPONSE_CODE%\n",
+		},
+		"Enabled with a format ending with a new line": {
+			options: &ConfigOptions{AccessLog: util.NewType(true), AccessLogFormat: util.NewType("%RESPONSE_CODE%\n")},
+			format:  "%RESPONSE_CODE%\n",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			cfg := Config{
+				DefaultDestination: ConfigDestination{
+					Targets: []ConfigDestinationTarget{
+						ConfigDestinationTargetEndpoint{
+							Host: "127.0.0.1",
+							Port: 12345,
+						},
+					},
+				},
+				Options: tc.options,
+			}
+
+			check := func(t *testing.T, listener *pbEnvoyListenerV3.Listener) {
+				for _, hcm := range routedConnectionManagers(t, listener) {
+					if tc.format == "" {
+						require.Empty(t, hcm.GetAccessLog())
+						continue
+					}
+
+					require.Len(t, hcm.GetAccessLog(), 1)
+					require.Equal(t, "envoy.access_loggers.stdout", hcm.GetAccessLog()[0].GetName())
+
+					var stdout streamAccessLogApi.StdoutAccessLog
+					require.NoError(t, hcm.GetAccessLog()[0].GetTypedConfig().UnmarshalTo(&stdout))
+					require.Equal(t, tc.format, stdout.GetLogFormat().GetTextFormatSource().GetInlineString())
+				}
+			}
+
+			t.Run("Static", func(t *testing.T) {
+				b, err := cfg.Render()
+				require.NoError(t, err)
+
+				listeners := b.GetStaticResources().GetListeners()
+				require.Len(t, listeners, 1)
+
+				check(t, listeners[0])
+			})
+
+			t.Run("Dynamic", func(t *testing.T) {
+				lds, err := cfg.RenderLDS()
+				require.NoError(t, err)
+				require.Len(t, lds.GetResources(), 1)
+
+				var listener pbEnvoyListenerV3.Listener
+				require.NoError(t, lds.GetResources()[0].UnmarshalTo(&listener))
+
+				check(t, &listener)
+			})
+		})
+	}
+}

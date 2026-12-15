@@ -25,12 +25,14 @@ import (
 	"sort"
 	"time"
 
+	pbEnvoyAccessLogV3 "github.com/envoyproxy/go-control-plane/envoy/config/accesslog/v3"
 	pbEnvoyBootstrapV3 "github.com/envoyproxy/go-control-plane/envoy/config/bootstrap/v3"
 	pbEnvoyClusterV3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	pbEnvoyCoreV3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	pbEnvoyEndpointV3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	pbEnvoyListenerV3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	pbEnvoyRouteV3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
+	streamAccessLogApi "github.com/envoyproxy/go-control-plane/envoy/extensions/access_loggers/stream/v3"
 	httpFilterAuthzApi "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_authz/v3"
 	routerAPI "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/router/v3"
 	tlsInspectorApi "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/listener/tls_inspector/v3"
@@ -65,6 +67,36 @@ const (
 	listenerAddressIPv6 = "::"
 	listenerAddressIPv4 = "0.0.0.0"
 )
+
+// RenderAccessLog returns the access loggers of the downstream HTTP connection manager: a single logger
+// writing one line per handled request, in the configured format, to the standard output of the gateway.
+func (c Config) RenderAccessLog() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
+	cfg, err := anypb.New(&streamAccessLogApi.StdoutAccessLog{
+		AccessLogFormat: &streamAccessLogApi.StdoutAccessLog_LogFormat{
+			LogFormat: &pbEnvoyCoreV3.SubstitutionFormatString{
+				Format: &pbEnvoyCoreV3.SubstitutionFormatString_TextFormatSource{
+					TextFormatSource: &pbEnvoyCoreV3.DataSource{
+						Specifier: &pbEnvoyCoreV3.DataSource_InlineString{
+							InlineString: c.Options.GetAccessLogFormat(),
+						},
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		return nil, errors.Wrapf(err, "Unable to create access log configuration")
+	}
+
+	return []*pbEnvoyAccessLogV3.AccessLog{
+		{
+			Name: "envoy.access_loggers.stdout",
+			ConfigType: &pbEnvoyAccessLogV3.AccessLog_TypedConfig{
+				TypedConfig: cfg,
+			},
+		},
+	}, nil
+}
 
 // adminInterface returns the Envoy admin configuration bound to the loopback admin endpoint. Both the
 // static (filesystem) and ADS (push) bootstraps include it so the co-located activity collector can scrape
@@ -419,6 +451,15 @@ func (c Config) RenderFilters() ([]*pbEnvoyListenerV3.Filter, error) {
 			},
 		},
 		),
+	}
+
+	if c.Options.GetAccessLog() {
+		accessLog, err := c.RenderAccessLog()
+		if err != nil {
+			return nil, err
+		}
+
+		httpConnectionManager.AccessLog = accessLog
 	}
 
 	// Enable RFC 8441 Extended CONNECT on the downstream listener only when the WebSockets-over-HTTP/2

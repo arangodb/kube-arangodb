@@ -25,7 +25,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	"github.com/arangodb/kube-arangodb/pkg/deployment/resources/gateway"
+	"github.com/arangodb/kube-arangodb/pkg/util"
 )
 
 func Test_gatewayRouteAuthRequired(t *testing.T) {
@@ -36,4 +39,56 @@ func Test_gatewayRouteAuthRequired(t *testing.T) {
 	// With RBAC enforced every route requires authentication, even an optional one.
 	require.True(t, gatewayRouteAuthRequired(networkingApi.ArangoRouteSpecAuthenticationTypeOptional, true))
 	require.True(t, gatewayRouteAuthRequired(networkingApi.ArangoRouteSpecAuthenticationTypeRequired, true))
+}
+
+func Test_gatewayConfigOptions_AccessLog(t *testing.T) {
+	access := func(in *api.DeploymentSpecGatewayLogsAccess) api.DeploymentSpec {
+		return api.DeploymentSpec{
+			Gateway: &api.DeploymentSpecGateway{
+				Logs: &api.DeploymentSpecGatewayLogs{
+					Access: in,
+				},
+			},
+		}
+	}
+
+	t.Run("No gateway spec", func(t *testing.T) {
+		options := gatewayConfigOptions(api.DeploymentSpec{})
+
+		require.False(t, options.GetAccessLog())
+	})
+
+	t.Run("Not set", func(t *testing.T) {
+		options := gatewayConfigOptions(access(nil))
+
+		require.False(t, options.GetAccessLog())
+	})
+
+	t.Run("Disabled with a format", func(t *testing.T) {
+		options := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
+			Enabled: util.NewType(false),
+			Format:  util.NewType("%RESPONSE_CODE%"),
+		}))
+
+		require.False(t, options.GetAccessLog())
+	})
+
+	t.Run("Enabled", func(t *testing.T) {
+		options := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
+			Enabled: util.NewType(true),
+		}))
+
+		require.True(t, options.GetAccessLog())
+		require.Equal(t, gateway.DefaultAccessLogFormat+"\n", options.GetAccessLogFormat())
+	})
+
+	t.Run("Enabled with a format", func(t *testing.T) {
+		options := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
+			Enabled: util.NewType(true),
+			Format:  util.NewType("%RESPONSE_CODE%"),
+		}))
+
+		require.True(t, options.GetAccessLog())
+		require.Equal(t, "%RESPONSE_CODE%\n", options.GetAccessLogFormat())
+	})
 }

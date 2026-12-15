@@ -3308,6 +3308,31 @@ By default, the image is determined by the operator.
 
 ***
 
+### .spec.gateway.logs.access.enabled
+
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L58)</sup>
+
+Enabled setting enables/disables the access log of the gateway.
+When enabled, the gateway writes one line per handled request to its standard output.
+
+Default Value: `false`
+
+***
+
+### .spec.gateway.logs.access.format
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L65)</sup>
+
+Format defines the format of the access log line, using the Envoy access log command operators.
+A new line is added at the end when it is missing. When not set, the default format of the Operator is used.
+The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
+a running gateway keeps serving its previous configuration, a starting one does not come up.
+
+Links:
+* [Envoy Access Log Command Operators](https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#command-operators)
+
+***
+
 ### .spec.gateway.timeout
 
 Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway.go#L82)</sup>
