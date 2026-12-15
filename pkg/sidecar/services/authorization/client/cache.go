@@ -89,12 +89,14 @@ func (c *internalCache) extractGroups(user string, groups []string) ScopedPolici
 
 	// Resolve roles from user bindings
 	if user != "" {
-		prefix := user + ":"
 		for key, binding := range c.userRoleBindings {
-			if len(key) <= len(prefix) || key[:len(prefix)] != prefix {
+			if binding == nil {
 				continue
 			}
-			if binding == nil {
+			// Match on the exact (user, role) key rather than a "user:" prefix: role names may contain
+			// ':', so a prefix scan would also apply bindings of a different user whose name is a prefix
+			// of this key (e.g. user "root:managed" inheriting "root"'s allow-all binding).
+			if key != sidecarSvcAuthzTypes.RoleBindingKey(user, binding.GetRole()) {
 				continue
 			}
 			scope := binding.GetScope()
@@ -114,12 +116,13 @@ func (c *internalCache) extractGroups(user string, groups []string) ScopedPolici
 		if group == "" {
 			continue
 		}
-		prefix := group + ":"
 		for key, binding := range c.groupRoleBindings {
-			if len(key) <= len(prefix) || key[:len(prefix)] != prefix {
+			if binding == nil {
 				continue
 			}
-			if binding == nil {
+			// Match on the exact (group, role) key rather than a "group:" prefix (role names may contain
+			// ':'), so a binding never applies to a different group whose name is a prefix of this key.
+			if key != sidecarSvcAuthzTypes.RoleBindingKey(group, binding.GetRole()) {
 				continue
 			}
 			scope := binding.GetScope()
