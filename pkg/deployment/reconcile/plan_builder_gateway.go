@@ -47,6 +47,8 @@ func (r *Reconciler) createMemberGatewayConfigConditionPlan(ctx context.Context,
 		if err != nil {
 			r.log.Str("member", m.Member.ID).Err(err).Debug("Failed to get gateway config hash")
 			if c, ok := m.Member.Conditions.Get(api.ConditionTypeGatewayConfig); !ok || c.Status == core.ConditionTrue {
+				// DEBUG ONLY: surface why the member config is reported as not present.
+				r.log.Str("member", m.Member.ID).Err(err).Info("Gateway config is not present: unable to get the config hash served by the member")
 				plan = append(plan, sharedReconcile.UpdateMemberConditionActionV2("Config is not present", api.ConditionTypeGatewayConfig, m.Group, m.Member.ID, false, "Config is not present", "Config is not present", ""))
 			}
 

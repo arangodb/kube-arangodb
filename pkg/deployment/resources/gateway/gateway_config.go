@@ -25,12 +25,14 @@ import (
 	"sort"
 	"time"
 
+	pbEnvoyAccessLogV3 "github.com/envoyproxy/go-control-plane/envoy/config/accesslog/v3"
 	pbEnvoyBootstrapV3 "github.com/envoyproxy/go-control-plane/envoy/config/bootstrap/v3"
 	pbEnvoyClusterV3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	pbEnvoyCoreV3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	pbEnvoyEndpointV3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	pbEnvoyListenerV3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	pbEnvoyRouteV3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
+	streamAccessLogApi "github.com/envoyproxy/go-control-plane/envoy/extensions/access_loggers/stream/v3"
 	httpFilterAuthzApi "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_authz/v3"
 	routerAPI "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/router/v3"
 	tlsInspectorApi "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/listener/tls_inspector/v3"
@@ -65,6 +67,44 @@ const (
 	listenerAddressIPv6 = "::"
 	listenerAddressIPv4 = "0.0.0.0"
 )
+
+// debugAccessLogFormat is the line the gateway writes to stdout for every request. It carries what is needed
+// to tell why a request failed at the gateway: the response flags and code details, the upstream transport
+// failure reason (TLS / connect errors), and the upstream host and cluster the request was routed to. The
+// path is logged without its query string and no header values are logged, so no credentials end up in it.
+const debugAccessLogFormat = `[%START_TIME%] access "%REQ(:METHOD)% %PATH(NQ)% %PROTOCOL%" code=%RESPONSE_CODE% flags=%RESPONSE_FLAGS% details=%RESPONSE_CODE_DETAILS% upstream_failure="%UPSTREAM_TRANSPORT_FAILURE_REASON%" termination="%CONNECTION_TERMINATION_DETAILS%" duration_ms=%DURATION% upstream_ms=%RESPONSE_DURATION% attempts=%UPSTREAM_REQUEST_ATTEMPT_COUNT% upstream_host=%UPSTREAM_HOST% upstream_cluster=%UPSTREAM_CLUSTER% authority=%REQ(:AUTHORITY)% downstream=%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%
+`
+
+// debugAccessLog returns the stdout access logger of the downstream HTTP connection manager.
+//
+// DEBUG ONLY: always on in this branch, to diagnose gateway responses (e.g. 503) in integration runs.
+func debugAccessLog() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
+	cfg, err := anypb.New(&streamAccessLogApi.StdoutAccessLog{
+		AccessLogFormat: &streamAccessLogApi.StdoutAccessLog_LogFormat{
+			LogFormat: &pbEnvoyCoreV3.SubstitutionFormatString{
+				Format: &pbEnvoyCoreV3.SubstitutionFormatString_TextFormatSource{
+					TextFormatSource: &pbEnvoyCoreV3.DataSource{
+						Specifier: &pbEnvoyCoreV3.DataSource_InlineString{
+							InlineString: debugAccessLogFormat,
+						},
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		return nil, errors.Wrapf(err, "Unable to create access log configuration")
+	}
+
+	return []*pbEnvoyAccessLogV3.AccessLog{
+		{
+			Name: "envoy.access_loggers.stdout",
+			ConfigType: &pbEnvoyAccessLogV3.AccessLog_TypedConfig{
+				TypedConfig: cfg,
+			},
+		},
+	}, nil
+}
 
 // adminInterface returns the Envoy admin configuration bound to the loopback admin endpoint. Both the
 // static (filesystem) and ADS (push) bootstraps include it so the co-located activity collector can scrape
@@ -390,11 +430,17 @@ func (c Config) RenderFilters() ([]*pbEnvoyListenerV3.Filter, error) {
 		httpFilters = append(httpFilters, q)
 	}
 
+	accessLog, err := debugAccessLog()
+	if err != nil {
+		return nil, err
+	}
+
 	httpConnectionManager := &httpConnectionManagerAPI.HttpConnectionManager{
 		StatPrefix:                 "ingress_http",
 		CodecType:                  httpConnectionManagerAPI.HttpConnectionManager_AUTO,
 		ServerHeaderTransformation: httpConnectionManagerAPI.HttpConnectionManager_PASS_THROUGH,
 		MergeSlashes:               c.Options.GetMergeSlashes(),
+		AccessLog:                  accessLog,
 
 		RouteSpecifier: &httpConnectionManagerAPI.HttpConnectionManager_RouteConfig{
 			RouteConfig: &pbEnvoyRouteV3.RouteConfiguration{
