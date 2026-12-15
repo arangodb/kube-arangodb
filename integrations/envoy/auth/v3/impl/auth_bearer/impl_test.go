@@ -95,6 +95,21 @@ func Test_Handle_InvalidToken(t *testing.T) {
 	require.Nil(t, current.User)
 }
 
+// Test_Handle_PathRestrictedToken asserts a token limited to specific ArangoDB paths (probe / metrics
+// token) does not authenticate the request: it is not an identity, so the request continues
+// unauthenticated and the token is left for the upstream to check.
+func Test_Handle_PathRestrictedToken(t *testing.T) {
+	z := impl{
+		cache: cache.NewCache[pbImplEnvoyAuthV3Shared.Token, pbImplEnvoyAuthV3Shared.ResponseAuth](func(ctx context.Context, in pbImplEnvoyAuthV3Shared.Token) (pbImplEnvoyAuthV3Shared.ResponseAuth, time.Time, error) {
+			return pbImplEnvoyAuthV3Shared.ResponseAuth{}, time.Time{}, errPathRestrictedToken
+		}),
+	}
+
+	current := &pbImplEnvoyAuthV3Shared.Response{}
+	require.NoError(t, z.Handle(context.Background(), bearerRequest("bearer token"), current))
+	require.Nil(t, current.User)
+}
+
 func Test_Handle_Authenticates(t *testing.T) {
 	z := newImpl(true)
 	current := &pbImplEnvoyAuthV3Shared.Response{}

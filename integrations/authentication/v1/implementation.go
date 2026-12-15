@@ -345,6 +345,13 @@ func (i *implementation) extractTokenDetails(cache utilToken.Secret, t string) (
 		return nil, nil, 0, err
 	}
 
+	// A path-restricted token (allowed_paths: the metrics exporter token, the probe tokens in the Pod spec)
+	// is valid only for those ArangoDB endpoints. It carries no username, so reporting it as a valid
+	// identity would let its holder act as a superuser on everything that authenticates through here.
+	if utilToken.IsPathRestricted(p.Claims()) {
+		return nil, nil, 0, utilToken.ErrPathRestrictedToken
+	}
+
 	var user *string
 	if v, ok := p.Claims()[utilToken.ClaimPreferredUsername]; ok {
 		if s, ok := v.(string); ok {
