@@ -86,6 +86,9 @@ type DeploymentSpecGateway struct {
 
 	// Logs defines the logging of the gateway
 	Logs *DeploymentSpecGatewayLogs `json:"logs,omitempty"`
+
+	// Upstream defines how the gateway connects to its destinations
+	Upstream *DeploymentSpecGatewayUpstream `json:"upstream,omitempty"`
 }
 
 // GetLogs returns the logging spec of the gateway.
@@ -95,6 +98,15 @@ func (d *DeploymentSpecGateway) GetLogs() *DeploymentSpecGatewayLogs {
 	}
 
 	return d.Logs
+}
+
+// GetUpstream returns the spec of the connections to the destinations of the gateway.
+func (d *DeploymentSpecGateway) GetUpstream() *DeploymentSpecGatewayUpstream {
+	if d == nil {
+		return nil
+	}
+
+	return d.Upstream
 }
 
 // IsEnabled returns whether the gateway is enabled.
@@ -188,6 +200,7 @@ func (d *DeploymentSpecGateway) Validate() error {
 			return nil
 		}),
 		shared.PrefixResourceErrors("logs", d.Logs.Validate()),
+		shared.PrefixResourceErrors("upstream", d.Upstream.Validate()),
 		shared.PrefixResourceErrorFunc("dynamicMode", func() error {
 			switch m := d.GetDynamicMode(); m {
 			case GatewayDynamicModeConfigMap, GatewayDynamicModePush:

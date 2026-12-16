@@ -46,10 +46,22 @@ type ConfigOptions struct {
 	// AccessLogFormat is the format of the access log line (Envoy command operators). When empty, the default
 	// of the deployment spec (api.DeploymentSpecGatewayLogsAccessDefaultFormat) is used.
 	AccessLogFormat *string `json:"accessLogFormat,omitempty"`
+
+	// UpstreamTLS defines the TLS parameters used towards https destinations. When nil, the defaults of
+	// ConfigOptionsUpstreamTLS apply.
+	UpstreamTLS *ConfigOptionsUpstreamTLS `json:"upstreamTLS,omitempty"`
 }
 
 func (c *ConfigOptions) Validate() error {
 	return nil
+}
+
+func (c *ConfigOptions) GetUpstreamTLS() *ConfigOptionsUpstreamTLS {
+	if c == nil {
+		return nil
+	}
+
+	return c.UpstreamTLS
 }
 
 func (c *ConfigOptions) GetMergeSlashes() bool {

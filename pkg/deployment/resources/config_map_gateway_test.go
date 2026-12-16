@@ -93,3 +93,23 @@ func Test_gatewayConfigOptions_AccessLog(t *testing.T) {
 		require.Equal(t, "%RESPONSE_CODE%\n", options.GetAccessLogFormat())
 	})
 }
+
+func Test_gatewayConfigOptions_UpstreamTLS(t *testing.T) {
+	t.Run("Default", func(t *testing.T) {
+		options := gatewayConfigOptions(api.DeploymentSpec{})
+
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion12, options.GetUpstreamTLS().GetMinVersion())
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion13, options.GetUpstreamTLS().GetMaxVersion())
+	})
+
+	t.Run("From the spec", func(t *testing.T) {
+		options := gatewayConfigOptions(api.DeploymentSpec{Gateway: &api.DeploymentSpecGateway{
+			Upstream: &api.DeploymentSpecGatewayUpstream{TLS: &api.DeploymentSpecGatewayUpstreamTLS{
+				MinVersion: util.NewType(api.DeploymentSpecGatewayUpstreamTLSVersion13),
+			}},
+		}})
+
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion13, options.GetUpstreamTLS().GetMinVersion())
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion13, options.GetUpstreamTLS().GetMaxVersion())
+	})
+}

@@ -365,6 +365,13 @@ func gatewayConfigOptions(spec api.DeploymentSpec) *gateway.ConfigOptions {
 		DisableIPv6: util.NewType(spec.IsDisableIPv6()),
 	}
 
+	// The TLS parameters towards https destinations: spec.gateway.upstream.tls, TLS 1.2 up to TLS 1.3 unless set.
+	upstreamTLS := spec.Gateway.GetUpstream().GetTLS()
+	options.UpstreamTLS = &gateway.ConfigOptionsUpstreamTLS{
+		MinVersion: util.NewType(upstreamTLS.GetMinVersion()),
+		MaxVersion: util.NewType(upstreamTLS.GetMaxVersion()),
+	}
+
 	// The access log is opt-in: spec.gateway.logs.access.enabled. The line format comes from the spec as
 	// well, which defines the default one.
 	if access := spec.Gateway.GetLogs().GetAccess(); access.IsEnabled() {

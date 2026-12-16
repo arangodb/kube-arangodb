@@ -49,6 +49,23 @@ The default line, shown as the default value of `spec.gateway.logs.access.format
 
 Use `spec.gateway.logs.access.format` to set your own line, built from the [Envoy access log command operators](https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#command-operators). The Operator does not validate the format. The gateway rejects a configuration with an invalid format: a running gateway keeps serving its previous configuration, a starting one does not come up.
 
+## Destination TLS
+
+When a destination uses `https` (an `ArangoRoute` with `spec.destination.schema: https`, or the ArangoDB servers of a deployment with TLS), the gateway connects to it as a TLS client. By default it negotiates TLS 1.2 or TLS 1.3, whichever is the highest version the destination supports.
+
+Use `spec.gateway.upstream.tls` on the ArangoDeployment to narrow the range. The setting applies to every `https` destination of the gateway. For example, to accept only TLS 1.3 destinations:
+
+```yaml
+spec:
+  gateway:
+    enabled: true
+    upstream:
+      tls:
+        minVersion: TLSv1.3
+```
+
+`minVersion` and `maxVersion` accept `TLSv1.2` and `TLSv1.3`. A destination that supports no version of the range is answered with `503` by the gateway.
+
 ## Route authentication
 
 The gateway validates the token of a request to an `ArangoRoute` when one is sent. With the default `authentication.type: optional` a request without a token is still forwarded to the destination, with `authentication.type: required` the gateway rejects it with `401`.

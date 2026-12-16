@@ -339,7 +339,7 @@ func (c ConfigDestination) hasHTTP2WebSocketUpgrade() bool {
 	return c.hasWebSocketUpgrade() && c.Protocol.Get() == ConfigDestinationProtocolHTTP2
 }
 
-func (c *ConfigDestination) RenderCluster(name string) (*pbEnvoyClusterV3.Cluster, error) {
+func (c *ConfigDestination) RenderCluster(name string, options *ConfigOptions) (*pbEnvoyClusterV3.Cluster, error) {
 	if c.Type.Get() == ConfigDestinationTypeStatic {
 		return nil, nil
 	}
@@ -369,7 +369,7 @@ func (c *ConfigDestination) RenderCluster(name string) (*pbEnvoyClusterV3.Cluste
 		},
 	}
 
-	if t, err := c.Type.RenderUpstreamTransportSocket(c.Protocol, c.TLS); err != nil {
+	if t, err := c.Type.RenderUpstreamTransportSocket(c.Protocol, c.TLS, options.GetUpstreamTLS()); err != nil {
 		return nil, err
 	} else {
 		cluster.TransportSocket = t

@@ -3345,6 +3345,31 @@ Default Value: `1m0s`
 
 ***
 
+### .spec.gateway.upstream.tls.maxVersion
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L106)</sup>
+
+MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+It cannot be lower than MinVersion.
+
+Possible Values: 
+* `"TLSv1.3"` (default) - TLS 1.3
+* `"TLSv1.2"` - TLS 1.2
+
+***
+
+### .spec.gateway.upstream.tls.minVersion
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L99)</sup>
+
+MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+
+Possible Values: 
+* `"TLSv1.2"` (default) - TLS 1.2
+* `"TLSv1.3"` - TLS 1.3
+
+***
+
 ### .spec.gateways.affinity
 
 Type: `core.PodAffinity` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/server_group_spec.go#L153)</sup>

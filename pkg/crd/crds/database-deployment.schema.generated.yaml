@@ -7130,6 +7130,30 @@ v1:
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string
+              upstream:
+                description: Upstream defines how the gateway connects to its destinations
+                properties:
+                  tls:
+                    description: |-
+                      TLS defines the TLS parameters the gateway uses as a client when it connects to a `https` destination.
+                      It applies to every `https` destination of the gateway, the ArangoDB servers included.
+                    properties:
+                      maxVersion:
+                        description: |-
+                          MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+                          It cannot be lower than MinVersion.
+                        enum:
+                          - TLSv1.3
+                          - TLSv1.2
+                        type: string
+                      minVersion:
+                        description: MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+                        enum:
+                          - TLSv1.2
+                          - TLSv1.3
+                        type: string
+                    type: object
+                type: object
             type: object
           gateways:
             description: Gateways contain specification for Gateway pods running in deployment mode `Single` or `Cluster`.
@@ -24966,6 +24990,30 @@ v2alpha1:
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string
+              upstream:
+                description: Upstream defines how the gateway connects to its destinations
+                properties:
+                  tls:
+                    description: |-
+                      TLS defines the TLS parameters the gateway uses as a client when it connects to a `https` destination.
+                      It applies to every `https` destination of the gateway, the ArangoDB servers included.
+                    properties:
+                      maxVersion:
+                        description: |-
+                          MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+                          It cannot be lower than MinVersion.
+                        enum:
+                          - TLSv1.3
+                          - TLSv1.2
+                        type: string
+                      minVersion:
+                        description: MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+                        enum:
+                          - TLSv1.2
+                          - TLSv1.3
+                        type: string
+                    type: object
+                type: object
             type: object
           gateways:
             description: Gateways contain specification for Gateway pods running in deployment mode `Single` or `Cluster`.
