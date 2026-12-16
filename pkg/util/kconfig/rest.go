@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -53,10 +53,15 @@ func NewRESTClientGetter(namespace string, kubeConfig []byte, restConfig *rest.C
 	}
 }
 
-// ToRESTConfig returns a REST config build from a given kubeconfig
+// ToRESTConfig returns a REST config build from a given kubeconfig.
+//
+// The result is always a config owned by the caller: helm (through kubectl's
+// ClientForMapping) writes the API path and group version of the resource it is
+// about to call into it, so handing out the provided restConfig itself lets
+// concurrent helm actions send requests to each other's API group.
 func (c *RESTClientGetter) ToRESTConfig() (*rest.Config, error) {
 	if c.restConfig != nil {
-		return c.restConfig, nil
+		return rest.CopyConfig(c.restConfig), nil
 	}
 
 	return clientcmd.RESTConfigFromKubeConfig(c.kubeConfig)
