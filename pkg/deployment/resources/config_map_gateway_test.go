@@ -52,30 +52,34 @@ func Test_gatewayConfigOptions_AccessLog(t *testing.T) {
 	}
 
 	t.Run("No gateway spec", func(t *testing.T) {
-		options := gatewayConfigOptions(api.DeploymentSpec{})
+		options, err := gatewayConfigOptions(api.DeploymentSpec{})
+		require.NoError(t, err)
 
 		require.False(t, options.GetAccessLog())
 	})
 
 	t.Run("Not set", func(t *testing.T) {
-		options := gatewayConfigOptions(access(nil))
+		options, err := gatewayConfigOptions(access(nil))
+		require.NoError(t, err)
 
 		require.False(t, options.GetAccessLog())
 	})
 
 	t.Run("Disabled with a format", func(t *testing.T) {
-		options := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
+		options, err := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
 			Enabled: util.NewType(false),
 			Format:  util.NewType("%RESPONSE_CODE%"),
 		}))
+		require.NoError(t, err)
 
 		require.False(t, options.GetAccessLog())
 	})
 
 	t.Run("Enabled", func(t *testing.T) {
-		options := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
+		options, err := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
 			Enabled: util.NewType(true),
 		}))
+		require.NoError(t, err)
 
 		require.True(t, options.GetAccessLog())
 		require.NotNil(t, options.AccessLogFormat)
@@ -84,12 +88,87 @@ func Test_gatewayConfigOptions_AccessLog(t *testing.T) {
 	})
 
 	t.Run("Enabled with a format", func(t *testing.T) {
-		options := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
+		options, err := gatewayConfigOptions(access(&api.DeploymentSpecGatewayLogsAccess{
 			Enabled: util.NewType(true),
 			Format:  util.NewType("%RESPONSE_CODE%"),
 		}))
+		require.NoError(t, err)
 
 		require.True(t, options.GetAccessLog())
 		require.Equal(t, "%RESPONSE_CODE%\n", options.GetAccessLogFormat())
+	})
+}
+
+func Test_gatewayConfigOptions_UpstreamTLS(t *testing.T) {
+	t.Run("Default", func(t *testing.T) {
+		options, err := gatewayConfigOptions(api.DeploymentSpec{})
+		require.NoError(t, err)
+
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion12, options.GetUpstreamTLS().GetMinVersion())
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion13, options.GetUpstreamTLS().GetMaxVersion())
+		require.NotEmpty(t, options.GetUpstreamTLS().Curves)
+	})
+
+	t.Run("From the spec", func(t *testing.T) {
+		options, err := gatewayConfigOptions(api.DeploymentSpec{Gateway: &api.DeploymentSpecGateway{
+			Upstream: &api.DeploymentSpecGatewayUpstream{TLS: &api.DeploymentSpecGatewayUpstreamTLS{
+				MinVersion: util.NewType(api.DeploymentSpecGatewayUpstreamTLSVersion13),
+			}},
+		}})
+		require.NoError(t, err)
+
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion13, options.GetUpstreamTLS().GetMinVersion())
+		require.Equal(t, api.DeploymentSpecGatewayUpstreamTLSVersion13, options.GetUpstreamTLS().GetMaxVersion())
+	})
+}
+
+func Test_gatewayUpstreamTLSOptions_Curves(t *testing.T) {
+	all := []api.DeploymentSpecGatewayUpstreamTLSCurve{
+		api.DeploymentSpecGatewayUpstreamTLSCurveX25519,
+		api.DeploymentSpecGatewayUpstreamTLSCurveP256,
+		api.DeploymentSpecGatewayUpstreamTLSCurveP384,
+		api.DeploymentSpecGatewayUpstreamTLSCurveP521,
+	}
+	nist := all[1:]
+
+	t.Run("Default", func(t *testing.T) {
+		for _, spec := range []*api.DeploymentSpecGatewayUpstreamTLS{nil, {}} {
+			options, err := gatewayUpstreamTLSOptions(spec, false)
+			require.NoError(t, err)
+			require.Equal(t, all, options.Curves)
+		}
+	})
+
+	t.Run("Default in FIPS 140 mode has the NIST curves only", func(t *testing.T) {
+		for _, spec := range []*api.DeploymentSpecGatewayUpstreamTLS{nil, {}} {
+			options, err := gatewayUpstreamTLSOptions(spec, true)
+			require.NoError(t, err)
+			require.Equal(t, nist, options.Curves)
+		}
+	})
+
+	t.Run("Curves of the spec win", func(t *testing.T) {
+		spec := &api.DeploymentSpecGatewayUpstreamTLS{Curves: []api.DeploymentSpecGatewayUpstreamTLSCurve{api.DeploymentSpecGatewayUpstreamTLSCurveP384}}
+
+		for _, fips140 := range []bool{false, true} {
+			options, err := gatewayUpstreamTLSOptions(spec, fips140)
+			require.NoError(t, err)
+			require.Equal(t, spec.Curves, options.Curves)
+		}
+	})
+
+	t.Run("X25519 of the spec is used outside of FIPS 140 mode only", func(t *testing.T) {
+		spec := &api.DeploymentSpecGatewayUpstreamTLS{Curves: []api.DeploymentSpecGatewayUpstreamTLSCurve{
+			api.DeploymentSpecGatewayUpstreamTLSCurveX25519,
+			api.DeploymentSpecGatewayUpstreamTLSCurveP256,
+		}}
+
+		options, err := gatewayUpstreamTLSOptions(spec, false)
+		require.NoError(t, err)
+		require.Equal(t, spec.Curves, options.Curves)
+
+		options, err = gatewayUpstreamTLSOptions(spec, true)
+		require.EqualError(t, err, "spec.gateway.upstream.tls: Received 1 errors: curves: Curve `X25519` is not allowed in FIPS 140 mode, allowed are `P-256`, `P-384` and `P-521`")
+		require.Nil(t, options)
 	})
 }

@@ -237,7 +237,7 @@ func (c Config) Render() (*pbEnvoyBootstrapV3.Bootstrap, error) {
 }
 
 func (c Config) RenderClusters() ([]*pbEnvoyClusterV3.Cluster, error) {
-	def, err := c.DefaultDestination.RenderCluster("default")
+	def, err := c.DefaultDestination.RenderCluster("default", c.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -287,9 +287,11 @@ func (c Config) RenderClusters() ([]*pbEnvoyClusterV3.Cluster, error) {
 		clusters = append(clusters, cluster)
 	}
 
+	options := c.Options
+
 	for k, v := range c.Destinations {
 		name := fmt.Sprintf("cluster_%s", util.SHA256FromString(k))
-		c, err := v.RenderCluster(name)
+		c, err := v.RenderCluster(name, options)
 		if err != nil {
 			return nil, err
 		}

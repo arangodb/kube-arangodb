@@ -664,7 +664,7 @@ func Test_GatewayConfig_SDSRequiresNode(t *testing.T) {
 // translates the tunnel into a standard HTTP/1.1 Upgrade, so no HTTP/2 option is set there.
 func Test_GatewayConfig_UpstreamWebSocketAllowConnect(t *testing.T) {
 	upstreamHTTP2 := func(t *testing.T, d ConfigDestination) *pbEnvoyCoreV3.Http2ProtocolOptions {
-		c, err := d.RenderCluster("test")
+		c, err := d.RenderCluster("test", nil)
 		require.NoError(t, err)
 		require.NotNil(t, c)
 		a, ok := c.TypedExtensionProtocolOptions["envoy.extensions.upstreams.http.v3.HttpProtocolOptions"]

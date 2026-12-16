@@ -357,13 +357,20 @@ func (r *Resources) ensureGatewayConfigMap(ctx context.Context, cachedStatus ins
 }
 
 // gatewayConfigOptions returns the gateway options defined by the deployment spec.
-func gatewayConfigOptions(spec api.DeploymentSpec) *gateway.ConfigOptions {
+func gatewayConfigOptions(spec api.DeploymentSpec) (*gateway.ConfigOptions, error) {
 	options := &gateway.ConfigOptions{
 		MergeSlashes:    util.NewType(true),
 		WebSocketsHTTP2: util.NewType(features.GatewayWebSockets().Enabled()),
 		// Follow the deployment switch the ArangoDB servers use for their own listen address.
 		DisableIPv6: util.NewType(spec.IsDisableIPv6()),
 	}
+
+	// The TLS parameters towards https destinations: spec.gateway.upstream.tls.
+	upstreamTLS, err := gatewayUpstreamTLSOptions(spec.Gateway.GetUpstream().GetTLS(), features.FIPS140().Enabled())
+	if err != nil {
+		return nil, err
+	}
+	options.UpstreamTLS = upstreamTLS
 
 	// The access log is opt-in: spec.gateway.logs.access.enabled. The line format comes from the spec as
 	// well, which defines the default one.
@@ -372,7 +379,25 @@ func gatewayConfigOptions(spec api.DeploymentSpec) *gateway.ConfigOptions {
 		options.AccessLogFormat = util.NewType(access.GetFormat())
 	}
 
-	return options
+	return options, nil
+}
+
+// gatewayUpstreamTLSOptions returns the TLS parameters the gateway uses towards its https destinations:
+// TLS 1.2 up to TLS 1.3 unless the spec narrows the range, and the curves of the spec. Without curves in the
+// spec the default ones are used, which are limited to the NIST curves in FIPS 140 mode. In that mode curves
+// of the spec which are not NIST curves are refused, so they never reach the gateway.
+func gatewayUpstreamTLSOptions(spec *api.DeploymentSpecGatewayUpstreamTLS, fips140 bool) (*gateway.ConfigOptionsUpstreamTLS, error) {
+	if fips140 {
+		if err := spec.ValidateFIPS140(); err != nil {
+			return nil, errors.Wrapf(err, "spec.gateway.upstream.tls")
+		}
+	}
+
+	return &gateway.ConfigOptionsUpstreamTLS{
+		MinVersion: util.NewType(spec.GetMinVersion()),
+		MaxVersion: util.NewType(spec.GetMaxVersion()),
+		Curves:     spec.GetCurves(fips140),
+	}, nil
 }
 
 func (r *Resources) renderServingServices(cachedStatus inspectorInterface.Inspector) []string {
@@ -430,7 +455,11 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 	var cfg gateway.Config
 
-	cfg.Options = gatewayConfigOptions(spec)
+	options, err := gatewayConfigOptions(spec)
+	if err != nil {
+		return nil, gateway.Config{}, err
+	}
+	cfg.Options = options
 
 	cfg.IntegrationSidecar = gateway.ConfigDestinationTargetUnix{
 		Path: path.Join(utilConstants.SidecarUnixSocketMountPath, utilConstants.SidecarUnixSocketMountFile),

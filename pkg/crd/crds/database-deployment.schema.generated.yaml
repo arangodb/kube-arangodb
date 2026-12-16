@@ -7130,6 +7130,46 @@ v1:
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string
+              upstream:
+                description: Upstream defines how the gateway connects to its destinations
+                properties:
+                  tls:
+                    description: |-
+                      TLS defines the TLS parameters the gateway uses as a client when it connects to a `https` destination.
+                      It applies to every `https` destination of the gateway, the ArangoDB servers included.
+                    properties:
+                      curves:
+                        description: |-
+                          Curves defines the elliptic curves the gateway offers to a `https` destination for the key exchange, in
+                          the order of preference. With TLS 1.2 a destination with an ECDSA certificate is accepted only when the
+                          curve of its key is one of them.
+                          Possible values are:
+                          - `X25519`: Curve25519, not a NIST curve.
+                          - `P-256`: NIST curve P-256 (secp256r1).
+                          - `P-384`: NIST curve P-384 (secp384r1).
+                          - `P-521`: NIST curve P-521 (secp521r1).
+                          When not set, the gateway offers `X25519`, `P-256`, `P-384` and `P-521`. In FIPS 140 mode (the `fips140`
+                          feature of the Operator) it offers the NIST curves `P-256`, `P-384` and `P-521` only, and a list with
+                          any other curve is not accepted.
+                        items:
+                          type: string
+                        type: array
+                      maxVersion:
+                        description: |-
+                          MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+                          It cannot be lower than MinVersion.
+                        enum:
+                          - TLSv1.3
+                          - TLSv1.2
+                        type: string
+                      minVersion:
+                        description: MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+                        enum:
+                          - TLSv1.2
+                          - TLSv1.3
+                        type: string
+                    type: object
+                type: object
             type: object
           gateways:
             description: Gateways contain specification for Gateway pods running in deployment mode `Single` or `Cluster`.
@@ -24966,6 +25006,46 @@ v2alpha1:
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string
+              upstream:
+                description: Upstream defines how the gateway connects to its destinations
+                properties:
+                  tls:
+                    description: |-
+                      TLS defines the TLS parameters the gateway uses as a client when it connects to a `https` destination.
+                      It applies to every `https` destination of the gateway, the ArangoDB servers included.
+                    properties:
+                      curves:
+                        description: |-
+                          Curves defines the elliptic curves the gateway offers to a `https` destination for the key exchange, in
+                          the order of preference. With TLS 1.2 a destination with an ECDSA certificate is accepted only when the
+                          curve of its key is one of them.
+                          Possible values are:
+                          - `X25519`: Curve25519, not a NIST curve.
+                          - `P-256`: NIST curve P-256 (secp256r1).
+                          - `P-384`: NIST curve P-384 (secp384r1).
+                          - `P-521`: NIST curve P-521 (secp521r1).
+                          When not set, the gateway offers `X25519`, `P-256`, `P-384` and `P-521`. In FIPS 140 mode (the `fips140`
+                          feature of the Operator) it offers the NIST curves `P-256`, `P-384` and `P-521` only, and a list with
+                          any other curve is not accepted.
+                        items:
+                          type: string
+                        type: array
+                      maxVersion:
+                        description: |-
+                          MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+                          It cannot be lower than MinVersion.
+                        enum:
+                          - TLSv1.3
+                          - TLSv1.2
+                        type: string
+                      minVersion:
+                        description: MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+                        enum:
+                          - TLSv1.2
+                          - TLSv1.3
+                        type: string
+                    type: object
+                type: object
             type: object
           gateways:
             description: Gateways contain specification for Gateway pods running in deployment mode `Single` or `Cluster`.

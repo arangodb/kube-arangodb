@@ -3345,6 +3345,49 @@ Default Value: `1m0s`
 
 ***
 
+### .spec.gateway.upstream.tls.curves
+
+Type: `[]string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L174)</sup>
+
+Curves defines the elliptic curves the gateway offers to a `https` destination for the key exchange, in
+the order of preference. With TLS 1.2 a destination with an ECDSA certificate is accepted only when the
+curve of its key is one of them.
+Possible values are:
+- `X25519`: Curve25519, not a NIST curve.
+- `P-256`: NIST curve P-256 (secp256r1).
+- `P-384`: NIST curve P-384 (secp384r1).
+- `P-521`: NIST curve P-521 (secp521r1).
+When not set, the gateway offers `X25519`, `P-256`, `P-384` and `P-521`. In FIPS 140 mode (the `fips140`
+feature of the Operator) it offers the NIST curves `P-256`, `P-384` and `P-521` only, and a list with
+any other curve is not accepted.
+
+***
+
+### .spec.gateway.upstream.tls.maxVersion
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L160)</sup>
+
+MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+It cannot be lower than MinVersion.
+
+Possible Values: 
+* `"TLSv1.3"` (default) - TLS 1.3
+* `"TLSv1.2"` - TLS 1.2
+
+***
+
+### .spec.gateway.upstream.tls.minVersion
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L153)</sup>
+
+MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+
+Possible Values: 
+* `"TLSv1.2"` (default) - TLS 1.2
+* `"TLSv1.3"` - TLS 1.3
+
+***
+
 ### .spec.gateways.affinity
 
 Type: `core.PodAffinity` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/server_group_spec.go#L153)</sup>
