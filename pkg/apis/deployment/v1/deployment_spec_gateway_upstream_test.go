@@ -96,3 +96,72 @@ func Test_DeploymentSpecGateway_UpstreamTLS_Versions(t *testing.T) {
 			"Received 1 errors: upstream.tls.minVersion: Unknown TLS version `TLSv1.1`, allowed are `TLSv1.2` and `TLSv1.3`")
 	})
 }
+
+func Test_DeploymentSpecGateway_UpstreamTLS_Curves(t *testing.T) {
+	tls := func(curves ...DeploymentSpecGatewayUpstreamTLSCurve) *DeploymentSpecGateway {
+		return &DeploymentSpecGateway{Upstream: &DeploymentSpecGatewayUpstream{TLS: &DeploymentSpecGatewayUpstreamTLS{
+			Curves: curves,
+		}}}
+	}
+
+	all := []DeploymentSpecGatewayUpstreamTLSCurve{
+		DeploymentSpecGatewayUpstreamTLSCurveX25519,
+		DeploymentSpecGatewayUpstreamTLSCurveP256,
+		DeploymentSpecGatewayUpstreamTLSCurveP384,
+		DeploymentSpecGatewayUpstreamTLSCurveP521,
+	}
+	nist := all[1:]
+
+	t.Run("Default follows the FIPS 140 mode", func(t *testing.T) {
+		var g *DeploymentSpecGateway
+
+		for _, g := range []*DeploymentSpecGateway{g, {}, {Upstream: &DeploymentSpecGatewayUpstream{}}, tls()} {
+			require.Equal(t, all, g.GetUpstream().GetTLS().GetCurves(false))
+			require.Equal(t, nist, g.GetUpstream().GetTLS().GetCurves(true))
+			require.NoError(t, g.Validate())
+			require.NoError(t, g.GetUpstream().GetTLS().ValidateFIPS140())
+		}
+	})
+
+	t.Run("NIST curves", func(t *testing.T) {
+		for _, curve := range nist {
+			require.True(t, curve.IsNIST(), string(curve))
+		}
+
+		require.False(t, DeploymentSpecGatewayUpstreamTLSCurveX25519.IsNIST())
+		require.False(t, DeploymentSpecGatewayUpstreamTLSCurve("P-224").IsNIST(), "only the supported curves count")
+	})
+
+	t.Run("Explicit list is kept in its order", func(t *testing.T) {
+		g := tls(DeploymentSpecGatewayUpstreamTLSCurveP384, DeploymentSpecGatewayUpstreamTLSCurveP256)
+
+		expected := []DeploymentSpecGatewayUpstreamTLSCurve{DeploymentSpecGatewayUpstreamTLSCurveP384, DeploymentSpecGatewayUpstreamTLSCurveP256}
+
+		require.Equal(t, expected, g.GetUpstream().GetTLS().GetCurves(false))
+		require.Equal(t, expected, g.GetUpstream().GetTLS().GetCurves(true))
+		require.NoError(t, g.Validate())
+		require.NoError(t, g.GetUpstream().GetTLS().ValidateFIPS140())
+	})
+
+	t.Run("X25519 is valid, but not in FIPS 140 mode", func(t *testing.T) {
+		g := tls(DeploymentSpecGatewayUpstreamTLSCurveP256, DeploymentSpecGatewayUpstreamTLSCurveX25519)
+
+		require.NoError(t, g.Validate())
+		require.EqualError(t, g.GetUpstream().GetTLS().ValidateFIPS140(),
+			"Received 1 errors: curves: Curve `X25519` is not allowed in FIPS 140 mode, allowed are `P-256`, `P-384` and `P-521`")
+	})
+
+	t.Run("Unknown curves", func(t *testing.T) {
+		for _, curve := range []string{"", "P-224", "secp256r1", "x25519", "X448"} {
+			require.Error(t, tls(DeploymentSpecGatewayUpstreamTLSCurveP256, DeploymentSpecGatewayUpstreamTLSCurve(curve)).Validate(), curve)
+		}
+
+		require.EqualError(t, tls(DeploymentSpecGatewayUpstreamTLSCurve("P-224")).Validate(),
+			"Received 1 errors: upstream.tls.curves: Unknown curve `P-224`, allowed are `X25519`, `P-256`, `P-384` and `P-521`")
+	})
+
+	t.Run("Duplicates", func(t *testing.T) {
+		require.EqualError(t, tls(DeploymentSpecGatewayUpstreamTLSCurveP256, DeploymentSpecGatewayUpstreamTLSCurveP384, DeploymentSpecGatewayUpstreamTLSCurveP256).Validate(),
+			"Received 1 errors: upstream.tls.curves: Curve `P-256` is defined more than once")
+	})
+}

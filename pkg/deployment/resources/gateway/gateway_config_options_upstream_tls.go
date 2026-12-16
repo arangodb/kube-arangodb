@@ -36,6 +36,10 @@ type ConfigOptionsUpstreamTLS struct {
 
 	// MaxVersion is the highest TLS version negotiated with a https destination. Defaults to TLS 1.3.
 	MaxVersion *api.DeploymentSpecGatewayUpstreamTLSVersion `json:"maxVersion,omitempty"`
+
+	// Curves are the elliptic curves offered to a https destination for the key exchange, in the order of
+	// preference. When empty, the Envoy default is used.
+	Curves []api.DeploymentSpecGatewayUpstreamTLSCurve `json:"curves,omitempty"`
 }
 
 func (c *ConfigOptionsUpstreamTLS) GetMinVersion() api.DeploymentSpecGatewayUpstreamTLSVersion {
@@ -71,10 +75,23 @@ func (c *ConfigOptionsUpstreamTLS) Render() (*tlsApi.TlsParameters, error) {
 			string(c.GetMaxVersion()), string(c.GetMinVersion()))
 	}
 
-	return &tlsApi.TlsParameters{
+	params := &tlsApi.TlsParameters{
 		TlsMinimumProtocolVersion: min,
 		TlsMaximumProtocolVersion: max,
-	}, nil
+	}
+
+	if c != nil {
+		for _, curve := range c.Curves {
+			if err := curve.Validate(); err != nil {
+				return nil, errors.Wrapf(err, "Invalid upstream TLS curve")
+			}
+
+			// The names of the API are the ones Envoy uses
+			params.EcdhCurves = append(params.EcdhCurves, string(curve))
+		}
+	}
+
+	return params, nil
 }
 
 func renderUpstreamTLSVersion(version api.DeploymentSpecGatewayUpstreamTLSVersion) (tlsApi.TlsParameters_TlsProtocol, error) {

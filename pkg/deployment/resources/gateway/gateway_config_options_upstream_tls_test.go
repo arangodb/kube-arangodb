@@ -141,3 +141,43 @@ func Test_GatewayConfig_UpstreamTLS_Versions(t *testing.T) {
 		}
 	})
 }
+
+func Test_GatewayConfig_UpstreamTLS_Curves(t *testing.T) {
+	https := ConfigDestination{
+		Type:    util.NewType(ConfigDestinationTypeHTTPS),
+		Targets: []ConfigDestinationTarget{ConfigDestinationTargetEndpoint{Host: "127.0.0.1", Port: 12345}},
+	}
+
+	curves := func(t *testing.T, options *ConfigOptionsUpstreamTLS) []string {
+		c, err := https.RenderCluster("test", &ConfigOptions{UpstreamTLS: options})
+		require.NoError(t, err)
+
+		return upstreamTLSContext(t, c).GetCommonTlsContext().GetTlsParams().GetEcdhCurves()
+	}
+
+	t.Run("Without curves the Envoy default is kept", func(t *testing.T) {
+		require.Empty(t, curves(t, nil))
+		require.Empty(t, curves(t, &ConfigOptionsUpstreamTLS{}))
+	})
+
+	t.Run("Curves are rendered in their order", func(t *testing.T) {
+		require.Equal(t, []string{"X25519", "P-256", "P-384", "P-521"}, curves(t, &ConfigOptionsUpstreamTLS{
+			Curves: api.DeploymentSpecGatewayUpstreamTLSDefaultCurves(false),
+		}))
+
+		require.Equal(t, []string{"P-256", "P-384", "P-521"}, curves(t, &ConfigOptionsUpstreamTLS{
+			Curves: api.DeploymentSpecGatewayUpstreamTLSDefaultCurves(true),
+		}))
+
+		require.Equal(t, []string{"P-384", "P-256"}, curves(t, &ConfigOptionsUpstreamTLS{
+			Curves: []api.DeploymentSpecGatewayUpstreamTLSCurve{api.DeploymentSpecGatewayUpstreamTLSCurveP384, api.DeploymentSpecGatewayUpstreamTLSCurveP256},
+		}))
+	})
+
+	t.Run("Unknown curves are refused", func(t *testing.T) {
+		_, err := https.RenderCluster("test", &ConfigOptions{UpstreamTLS: &ConfigOptionsUpstreamTLS{
+			Curves: []api.DeploymentSpecGatewayUpstreamTLSCurve{"P-224"},
+		}})
+		require.Error(t, err)
+	})
+}

@@ -1338,6 +1338,11 @@ func (in *DeploymentSpecGatewayUpstreamTLS) DeepCopyInto(out *DeploymentSpecGate
 		*out = new(DeploymentSpecGatewayUpstreamTLSVersion)
 		**out = **in
 	}
+	if in.Curves != nil {
+		in, out := &in.Curves, &out.Curves
+		*out = make([]DeploymentSpecGatewayUpstreamTLSCurve, len(*in))
+		copy(*out, *in)
+	}
 	return
 }
 
