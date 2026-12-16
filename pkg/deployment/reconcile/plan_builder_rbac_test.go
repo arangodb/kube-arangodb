@@ -80,6 +80,39 @@ func Test_predefinedRoles_catalog(t *testing.T) {
 	require.False(t, permission.IsReservedRoleName(permission.ManagedPredefinedRoleName(permission.PredefinedRoleCoreDBReader)))
 }
 
+// Test_systemRoles_catalog asserts the system roles are reserved (a customer binding cannot reference
+// them), live outside the predefined catalog, and that the RBAC sync role grants the pool actions only.
+func Test_systemRoles_catalog(t *testing.T) {
+	require.NotEmpty(t, systemRoles)
+
+	for _, r := range systemRoles {
+		name := permission.ManagedSystemRoleName(r.Name)
+
+		require.True(t, permission.IsSystemRoleName(name))
+		require.True(t, permission.IsReservedRoleName(name), "%s must not be referenced by a customer binding", name)
+		require.NotContains(t, permission.PredefinedRoleNames, r.Name, "%s must not be part of the predefined catalog", r.Name)
+		require.NotEmpty(t, r.Description)
+		require.NotEmpty(t, r.Statements)
+	}
+
+	require.False(t, permission.IsSystemRoleName(permission.ManagedPredefinedRoleName(permission.PredefinedRoleCoreDBReader)))
+	require.False(t, permission.IsSystemRoleName("customer-role"))
+
+	var sync *systemRole
+	for id := range systemRoles {
+		if systemRoles[id].Name == permission.SystemRoleRBACSync {
+			sync = &systemRoles[id]
+		}
+	}
+	require.NotNil(t, sync, "the RBAC sync role must be defined")
+	require.Len(t, sync.Statements, 1)
+	require.Equal(t, sidecarSvcAuthzTypes.Effect_Allow, sync.Statements[0].GetEffect())
+	require.ElementsMatch(t, permission.RBACPoolActions(), sync.Statements[0].GetActions(), "the sync role must grant the pool actions and nothing else")
+	require.ElementsMatch(t, []string{
+		"rbac:PoolPolicy", "rbac:PoolRole", "rbac:PoolUserRoleBinding", "rbac:PoolGroupRoleBinding",
+	}, permission.RBACPoolActions())
+}
+
 // fakeAuthzClient is an in-memory authorization sidecar client. The embedded nil interface
 // makes any method not overridden below panic, so the test fails loudly if the sync starts
 // depending on an unexpected call.
@@ -174,16 +207,30 @@ func Test_syncRBACPermissions(t *testing.T) {
 
 		require.NoError(t, syncRBACPermissions(ctx, f, noBoundPolicies))
 
-		// Every predefined role exists, with its description.
-		require.Len(t, f.roles, len(predefinedRoles))
+		// Every predefined and system role exists, with its description.
+		require.Len(t, f.roles, len(predefinedRoles)+len(systemRoles))
 		for _, r := range predefinedRoles {
 			role, ok := f.roles[managedRoleName(r.Name)]
 			require.True(t, ok, "role %s must be created", r.Name)
 			require.Equal(t, r.Description, role.GetDescription())
 		}
 
-		// Only super-admin has a policy.
-		require.Len(t, f.policies, 1)
+		// Each system role is created with the policy bundled with it.
+		for _, r := range systemRoles {
+			name := permission.ManagedSystemRoleName(r.Name)
+
+			role, ok := f.roles[name]
+			require.True(t, ok, "system role %s must be created", r.Name)
+			require.Equal(t, r.Description, role.GetDescription())
+			require.Equal(t, []string{name}, role.GetPolicies())
+
+			policy, ok := f.policies[name]
+			require.True(t, ok, "the policy of system role %s must be created", r.Name)
+			require.Equal(t, (&sidecarSvcAuthzTypes.Policy{Description: r.Description, Statements: r.Statements}).Hash(), policy.Hash())
+		}
+
+		// Of the predefined roles only super-admin has a policy.
+		require.Len(t, f.policies, 1+len(systemRoles))
 		require.Contains(t, f.policies, managedRoleName("super-admin"))
 		require.Equal(t, allowAllScope().Hash(), f.policies[managedRoleName("super-admin")].Hash())
 		require.Equal(t, []string{managedRoleName("super-admin")}, f.roles[superRole].GetPolicies())

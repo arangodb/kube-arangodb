@@ -132,6 +132,14 @@ func (a *implementation) authorize(ctx context.Context, action, resource string)
 	return id.EvaluatePermission(ctx, a.StrictPlugin(), action, resource)
 }
 
+// authorizePool authorizes the caller for a stream of the pool service. The snapshot of one kind of RBAC
+// object and the stream of its changes hand out the same objects, so both need the rbac:Pool<Kind> action
+// of that kind. It follows the configured mode (Plugin): permissive mode logs a denial instead of enforcing
+// it, as for every action but minting tokens and managing RBAC.
+func (a *implementation) authorizePool(ctx context.Context, action string) error {
+	return authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), action, "")
+}
+
 func (a *implementation) Health(ctx context.Context) svc.HealthState {
 	if !a.roles.Ready() || !a.policies.Ready() || !a.userRoleBindings.Ready() || !a.groupRoleBindings.Ready() {
 		return svc.Unhealthy
