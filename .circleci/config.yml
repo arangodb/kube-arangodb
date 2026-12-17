@@ -28,6 +28,17 @@ parameters:
   dev-role:
     type: string
     default: "arn:aws:iam::889010145541:role/circleci-project-dev-kube-arangodb"
+  # QA image destinations, filled from master only: the private repository the dev images are
+  # promoted to, and the public one the promoted images are pushed to.
+  ecr-repo-qa:
+    type: string
+    default: "release/qa/kube-arangodb/kube-arangodb"
+  public-repo-qa:
+    type: string
+    default: "public.ecr.aws/arangodb-ci/release/qa/kube-arangodb/kube-arangodb"
+  qa-role:
+    type: string
+    default: "arn:aws:iam::889010145541:role/circleci-project-qa-kube-arangodb"
   image-base:
     type: string
     default: "ubuntu:24.04"
@@ -332,6 +343,95 @@ jobs:
               --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
             framework-helper image verify --stage dev "${IMAGE}@${DIGEST}"
 
+  # Promotes a multi-arch dev image to qa: copied by digest under the same tag, nothing is
+  # rebuilt, and only if the dev key signed it. The copy takes the image alone; qa signs it with
+  # its own key. qa tags are immutable, so a copy that is already there is checked, not repeated.
+  promote-qa:
+    executor: manifest-runner
+    parameters:
+      tag-suffix:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.qa-role >>
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - run:
+          name: Compute dev image tag
+          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - run:
+          name: Copy the image from dev to qa
+          command: |
+            SRC="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>"
+            DST="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo-qa >>"
+            TAG="${DEV_TAG}<< parameters.tag-suffix >>"
+            DIGEST=$(regctl image digest "${SRC}:${TAG}")
+            framework-helper image verify --stage dev "${SRC}@${DIGEST}"
+            if ! regctl image digest "${DST}:${TAG}" >/dev/null 2>&1; then
+              regctl image copy "${SRC}@${DIGEST}" "${DST}:${TAG}"
+            fi
+            COPIED=$(regctl image digest "${DST}:${TAG}")
+            if [ "${COPIED}" != "${DIGEST}" ]; then
+              echo "${DST}:${TAG} is ${COPIED}, expected ${DIGEST}" >&2
+              exit 1
+            fi
+            echo "export DIGEST=${DIGEST}" >> "$BASH_ENV"
+      - run:
+          name: Sign the image in qa and verify the signature
+          command: |
+            framework-helper image sign --region << pipeline.parameters.aws-region >> --stage qa \
+              --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
+            framework-helper image verify --stage qa "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo-qa >>@${DIGEST}"
+
+  # Pushes a promoted qa image to the public registry, by digest and only if the qa key signed
+  # it, together with that signature (the cosign tag sha256-<hex>.sig).
+  publish-qa:
+    executor: manifest-runner
+    parameters:
+      tag-suffix:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.qa-role >>
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - run:
+          name: Log in to the public ECR (regctl)
+          # The public registry's API is served from us-east-1 only.
+          command: aws ecr-public get-login-password --region us-east-1 | regctl registry login public.ecr.aws --user AWS --pass-stdin
+      - run:
+          name: Compute dev image tag
+          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - run:
+          name: Push the image and its signature to the public registry
+          command: |
+            SRC="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo-qa >>"
+            DST="<< pipeline.parameters.public-repo-qa >>"
+            TAG="${DEV_TAG}<< parameters.tag-suffix >>"
+            DIGEST=$(regctl image digest "${SRC}:${TAG}")
+            framework-helper image verify --stage qa "${SRC}@${DIGEST}"
+            # The signature first, so the image is never public without it.
+            SIGNATURE="${DIGEST/:/-}.sig"
+            regctl image copy "${SRC}:${SIGNATURE}" "${DST}:${SIGNATURE}"
+            regctl image copy "${SRC}@${DIGEST}" "${DST}:${TAG}"
+            for T in "${SIGNATURE}" "${TAG}"; do
+              WANT=$(regctl image digest "${SRC}:${T}")
+              HAVE=$(regctl image digest "${DST}:${T}")
+              if [ "${HAVE}" != "${WANT}" ]; then
+                echo "${DST}:${T} is ${HAVE}, expected ${WANT}" >&2
+                exit 1
+              fi
+              echo "${DST}:${T} = ${WANT}"
+            done
+
   # Restored code checks, govulncheck included (both run in this one job on the
   # 2xlarge executor so the vendor/tools setup is done once).
   check-code:
@@ -561,3 +661,38 @@ workflows:
             - push-image-ubi-manifest
             - sign-image
             - sign-image-ubi
+      # Promotion, from master only and once everything above passed.
+      - promote-qa:
+          name: promote-qa
+          context: aws
+          requires:
+            - completed
+          filters:
+            branches:
+              only: master
+      - promote-qa:
+          name: promote-qa-ubi
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - completed
+          filters:
+            branches:
+              only: master
+      - publish-qa:
+          name: publish-qa
+          context: aws
+          requires:
+            - promote-qa
+          filters:
+            branches:
+              only: master
+      - publish-qa:
+          name: publish-qa-ubi
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-qa-ubi
+          filters:
+            branches:
+              only: master

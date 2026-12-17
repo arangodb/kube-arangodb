@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Promote the signed dev images (standard and UBI) of master to QA in CI, sign them with the QA key and push them with their signature to the public registry
 - (Maintenance) Sign the multi-arch dev images (standard and UBI) with the dev key in CI and verify the signature
 - (Bugfix) (Security) Protect the platform link (connector) sidecar API: authenticate its external listener when the deployment is authenticated (caller tokens are validated through the AuthenticationV1 service, new Integration services auth type), authorize each external call (CreateJob/GetJob/ListJobs/CancelJob/GetInfo) as link:<Action> against the link id when RBAC is enforced (new integration.link.v1.rbac flag), serve only the external API on the network listener (the connector-facing internal API stays on loopback) and validate the job id and file name of link file uploads against path traversal
 - (Bugfix) (Security) Require the rbac:Pool* permission for the snapshot streams of the authorization pool service (GetPolicy, GetRole, GetUserRoleBinding, GetGroupRoleBinding), which served every policy, role and binding to any authenticated caller; the operator now binds every ArangoPermissionToken to the new managed:system:rbac-sync role so workloads keep syncing the RBAC state they evaluate permissions on
