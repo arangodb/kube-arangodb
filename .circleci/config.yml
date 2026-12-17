@@ -247,6 +247,7 @@ jobs:
                 root: .
                 paths:
                   - bin/charts
+                  - manifests
       - store_artifacts:
           path: bin/charts
           destination: charts
@@ -255,7 +256,7 @@ jobs:
           destination: manifests
 
   # Collects the files of a GitHub release under the names they are released with: the binaries,
-  # the helm charts and SHA256SUMS.
+  # the helm charts and SHA256SUMS. The manifests are stored beside them.
   release-files:
     executor: manifest-runner
     steps:
@@ -291,6 +292,9 @@ jobs:
       - store_artifacts:
           path: /tmp/release
           destination: release
+      - store_artifacts:
+          path: manifests
+          destination: manifests
 
   # Per-architecture image builds. The prebuilt binary is pulled back from the
   # workspace and the default Dockerfile only ADDs it (no in-image compile), so a
