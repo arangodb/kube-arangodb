@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Build the preview images (standard and UBI) in CI from a git tag x.y.z-preview-n, promote and sign them as releases and push them to the public preview repository
 - (Maintenance) Release the images (standard and UBI) to production in CI from a git tag x.y.z equal to VERSION: built from the tagged commit, promoted through dev and QA, signed in each stage and pushed to the public registry
 - (Maintenance) Promote the signed dev images (standard and UBI) of master to QA in CI, sign them with the QA key and push them with their signature to the public registry
 - (Maintenance) Sign the multi-arch dev images (standard and UBI) with the dev key in CI and verify the signature
