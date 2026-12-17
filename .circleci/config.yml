@@ -195,6 +195,102 @@ jobs:
                 root: .
                 paths:
                   - bin/linux/<< parameters.arch >>/arangodb_operator
+      # A release keeps every binary, for its files.
+      - when:
+          condition:
+            matches:
+              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+              value: << pipeline.git.tag >>
+          steps:
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - bin/<< parameters.os >>/<< parameters.arch >>
+
+  # Generates the manifests and the helm charts as the release process does. On a release the
+  # committed ones have to be these already: the manifests in everything but comments, and the
+  # charts in version and image.
+  build-manifests:
+    executor: golang-binary-amd64
+    steps:
+      - checkout
+      - check_release_tag
+      - run:
+          name: Install helm and yamlfmt
+          command: make tools-manifests
+      - run:
+          name: Build manifests and charts
+          command: |
+            make manifests-release
+            ls -l bin/charts
+      - when:
+          condition:
+            matches:
+              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+              value: << pipeline.git.tag >>
+          steps:
+            - run:
+                name: Check the committed manifests and charts
+                command: |
+                  make patch-chart
+                  git diff --exit-code -- chart
+                  content() { grep -vE '^[[:space:]]*(#|$)|^---$'; }
+                  FAILED=""
+                  for F in $(git diff --name-only -- manifests); do
+                    if ! diff <(git show "HEAD:${F}" | content) <(content < "${F}"); then
+                      echo "${F} is not the manifest of ${RELEASE}" >&2
+                      FAILED=1
+                    fi
+                  done
+                  [ -z "${FAILED}" ]
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - bin/charts
+      - store_artifacts:
+          path: bin/charts
+          destination: charts
+      - store_artifacts:
+          path: manifests
+          destination: manifests
+
+  # Collects the files of a GitHub release under the names they are released with: the binaries,
+  # the helm charts and SHA256SUMS.
+  release-files:
+    executor: manifest-runner
+    steps:
+      - checkout
+      - check_release_tag
+      - attach_workspace:
+          at: .
+      - run:
+          name: Collect the release files
+          command: |
+            mkdir -p /tmp/release
+            for F in bin/linux/*/* bin/darwin/*/* bin/windows/*/*; do
+              IFS=/ read -r _ OS ARCH NAME \<<< "${F}"
+              EXT=""
+              case "${NAME}" in *.exe) EXT=".exe" ;; esac
+              cp "${F}" "/tmp/release/${NAME%.exe}_${OS}_${ARCH}${EXT}"
+            done
+            for C in kube-arangodb kube-arangodb-arm64 kube-arangodb-enterprise kube-arangodb-enterprise-arm64 \
+                kube-arangodb-crd arango-deployment platform-storage; do
+              cp "bin/charts/${C}-${RELEASE:?releases only}.tgz" /tmp/release/
+            done
+            cd /tmp/release
+            # 4 binaries on 2 architectures of linux and darwin, 1 on those of windows, 7 charts.
+            COUNT=$(ls | wc -l)
+            if [ "${COUNT}" != "25" ]; then
+              ls -l
+              echo "Collected ${COUNT} files, expected 25" >&2
+              exit 1
+            fi
+            sha256sum * > /tmp/SHA256SUMS
+            mv /tmp/SHA256SUMS .
+            cat SHA256SUMS
+      - store_artifacts:
+          path: /tmp/release
+          destination: release
 
   # Per-architecture image builds. The prebuilt binary is pulled back from the
   # workspace and the default Dockerfile only ADDs it (no in-image compile), so a
@@ -689,6 +785,8 @@ workflows:
               os: [linux, darwin, windows]
               arch: [amd64, arm64]
           filters: *release-tags
+      - build-manifests:
+          filters: *release-tags
       - build-image-amd64:
           context: aws
           requires:
@@ -748,6 +846,7 @@ workflows:
             - build-binary-darwin-arm64
             - build-binary-windows-amd64
             - build-binary-windows-arm64
+            - build-manifests
             - build-image-amd64
             - build-image-arm64
             - push-image-manifest
@@ -799,19 +898,31 @@ workflows:
           requires:
             - promote-qa-ubi
           filters: *publish-qa-filters
-      # Production, from releases and previews only.
+      # Production, from releases: the release files, then the images once somebody has approved
+      # them, which is the moment to test the QA images.
+      - release-files:
+          requires:
+            - completed
+          filters: &release-filters
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+      - approve-prd:
+          type: approval
+          requires:
+            - promote-qa
+            - promote-qa-ubi
+            - release-files
+          filters: *release-filters
       - promote:
           name: promote-prd
           stage: prd
           from: qa
           context: aws
           requires:
-            - promote-qa
-          filters: &prd-filters
-            branches:
-              ignore: /.*/
-            tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-preview-[1-9]\d*)?$/
+            - approve-prd
+          filters: *release-filters
       - promote:
           name: promote-prd-ubi
           stage: prd
@@ -819,15 +930,15 @@ workflows:
           tag-suffix: "-ubi"
           context: aws
           requires:
-            - promote-qa-ubi
-          filters: *prd-filters
+            - approve-prd
+          filters: *release-filters
       - publish:
           name: publish-prd
           stage: prd
           context: aws
           requires:
             - promote-prd
-          filters: *prd-filters
+          filters: *release-filters
       - publish:
           name: publish-prd-ubi
           stage: prd
@@ -835,4 +946,41 @@ workflows:
           context: aws
           requires:
             - promote-prd-ubi
-          filters: *prd-filters
+          filters: *release-filters
+      # Previews go through production without approval: they are what gets tested.
+      - promote:
+          name: promote-preview
+          stage: prd
+          from: qa
+          context: aws
+          requires:
+            - promote-qa
+          filters: &preview-filters
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+      - promote:
+          name: promote-preview-ubi
+          stage: prd
+          from: qa
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-qa-ubi
+          filters: *preview-filters
+      - publish:
+          name: publish-preview
+          stage: prd
+          context: aws
+          requires:
+            - promote-preview
+          filters: *preview-filters
+      - publish:
+          name: publish-preview-ubi
+          stage: prd
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-preview-ubi
+          filters: *preview-filters

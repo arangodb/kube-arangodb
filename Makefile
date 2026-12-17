@@ -696,6 +696,17 @@ chart-platform-storage: helm
 
 manifests: chart-platform-storage
 
+# Generates the manifests and the helm charts (bin/charts) as they are released.
+# The managed-by label stays Tiller, which the manifests had from helm 2: it is part of the
+# selector of the operator Deployment, which is immutable, so another value would break applying
+# the manifests over an installed version.
+.PHONY: manifests-release
+manifests-release:
+	@MANIFESTSUFFIX=- $(MAKE) manifests HELM="$(GOPATH)/bin/helm" \
+		DOCKERNAMESPACE=arangodb OPERATORIMAGENAME=kube-arangodb-enterprise IMAGETAG=$(VERSION_MAJOR_MINOR_PATCH)
+	@find "$(ROOTDIR)/manifests" -name '*.yaml' -exec sed -i 's#app.kubernetes.io/managed-by: Helm$$#app.kubernetes.io/managed-by: Tiller#' {} +
+	@$(MAKE) yamlfmt
+
 .PHONY: manifests-verify
 manifests-verify:
 	$(MAKE) manifest-verify-plain-ce
@@ -829,20 +840,24 @@ deps-reload: tidy init
 .PHONY: init
 init: vendor tools update-generated $(BIN)
 
+# Tools manifests-release needs
+.PHONY: tools-manifests
+tools-manifests:
+	@echo ">> Fetching yamlfmt"
+	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
+	@echo ">> Fetching helm"
+	@GOBIN=$(GOPATH)/bin go install helm.sh/helm/v3/cmd/helm@v3.13.0
+
 .PHONY: tools-min
-tools-min: update-vendor
+tools-min: update-vendor tools-manifests
 	@echo ">> Fetching golangci-lint linter"
 	@GOBIN=$(GOPATH)/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 	@echo ">> Fetching goimports"
 	@GOBIN=$(GOPATH)/bin go install golang.org/x/tools/cmd/goimports@v0.38.0
 	@echo ">> Fetching license check"
 	@GOBIN=$(GOPATH)/bin go install github.com/google/addlicense@v1.2.0
-	@echo ">> Fetching yamlfmt"
-	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
 	@echo ">> Fetching protolinter"
 	@GOBIN=$(GOPATH)/bin go install github.com/yoheimuta/protolint/cmd/protolint@v0.56.4
-	@echo ">> Fetching helm"
-	@GOBIN=$(GOPATH)/bin go install helm.sh/helm/v3/cmd/helm@v3.13.0
 
 .PHONY: tools
 tools: tools-min
