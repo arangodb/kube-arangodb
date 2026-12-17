@@ -63,19 +63,19 @@ executors:
   # starts a local dockerd on the -privileged class.
   image-builder-amd64:
     docker:
-      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.45@sha256:6f4f59e4084a249bf526acb369bb27ee267e9095374e74a0caaa21a431d09a21
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.48@sha256:dfda77d96016e7868c68cb42b342334f1bcf37ab05f1228476b9caae81282227
     resource_class: arangodb/large-amd64-privileged
 
   image-builder-arm64:
     docker:
-      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.45@sha256:6f4f59e4084a249bf526acb369bb27ee267e9095374e74a0caaa21a431d09a21
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.48@sha256:dfda77d96016e7868c68cb42b342334f1bcf37ab05f1228476b9caae81282227
     resource_class: arangodb/large-arm64-privileged
 
   # The manifest merge needs no Docker (regctl talks straight to the registry),
   # so it runs on the non-privileged small class.
   manifest-runner:
     docker:
-      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.45@sha256:6f4f59e4084a249bf526acb369bb27ee267e9095374e74a0caaa21a431d09a21
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.48@sha256:dfda77d96016e7868c68cb42b342334f1bcf37ab05f1228476b9caae81282227
     resource_class: arangodb/small-amd64
 
 commands:
@@ -303,6 +303,35 @@ jobs:
               --ref "${IMAGE}:${DEV_TAG}-ubi-arm64" --platform linux/arm64
             regctl manifest get "${IMAGE}:${DEV_TAG}-ubi"
 
+  # Signs a multi-arch dev image this pipeline pushed with the dev key, by digest, and verifies
+  # the signature. The project role can only start its own signing state machine, which signs
+  # images of release/dev/kube-arangodb and nothing else.
+  sign-image:
+    executor: manifest-runner
+    parameters:
+      tag-suffix:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.dev-role >>
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - run:
+          name: Compute dev image tag
+          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - run:
+          name: Sign the image and verify the signature
+          command: |
+            IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>"
+            DIGEST=$(regctl image digest "${IMAGE}:${DEV_TAG}<< parameters.tag-suffix >>")
+            framework-helper image sign --region << pipeline.parameters.aws-region >> --stage dev \
+              --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
+            framework-helper image verify --stage dev "${IMAGE}@${DIGEST}"
+
   # Restored code checks, govulncheck included (both run in this one job on the
   # 2xlarge executor so the vendor/tools setup is done once).
   check-code:
@@ -503,6 +532,17 @@ workflows:
           requires:
             - build-image-ubi-amd64
             - build-image-ubi-arm64
+      - sign-image:
+          name: sign-image
+          context: aws
+          requires:
+            - push-image-manifest
+      - sign-image:
+          name: sign-image-ubi
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - push-image-ubi-manifest
       - completed:
           requires:
             - check-code
@@ -519,3 +559,5 @@ workflows:
             - build-image-ubi-amd64
             - build-image-ubi-arm64
             - push-image-ubi-manifest
+            - sign-image
+            - sign-image-ubi
