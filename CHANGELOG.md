@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Release the images (standard and UBI) to production in CI from a git tag x.y.z equal to VERSION: built from the tagged commit, promoted through dev and QA, signed in each stage and pushed to the public registry
 - (Maintenance) Promote the signed dev images (standard and UBI) of master to QA in CI, sign them with the QA key and push them with their signature to the public registry
 - (Maintenance) Sign the multi-arch dev images (standard and UBI) with the dev key in CI and verify the signature
 - (Bugfix) (Security) Protect the platform link (connector) sidecar API: authenticate its external listener when the deployment is authenticated (caller tokens are validated through the AuthenticationV1 service, new Integration services auth type), authorize each external call (CreateJob/GetJob/ListJobs/CancelJob/GetInfo) as link:<Action> against the link id when RBAC is enforced (new integration.link.v1.rbac flag), serve only the external API on the network listener (the connector-facing internal API stays on loopback) and validate the job id and file name of link file uploads against path traversal
