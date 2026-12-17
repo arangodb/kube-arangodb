@@ -63,12 +63,12 @@ executors:
   # starts a local dockerd on the -privileged class.
   image-builder-amd64:
     docker:
-      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.48@sha256:dfda77d96016e7868c68cb42b342334f1bcf37ab05f1228476b9caae81282227
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.45@sha256:6f4f59e4084a249bf526acb369bb27ee267e9095374e74a0caaa21a431d09a21
     resource_class: arangodb/large-amd64-privileged
 
   image-builder-arm64:
     docker:
-      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.48@sha256:dfda77d96016e7868c68cb42b342334f1bcf37ab05f1228476b9caae81282227
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.45@sha256:6f4f59e4084a249bf526acb369bb27ee267e9095374e74a0caaa21a431d09a21
     resource_class: arangodb/large-arm64-privileged
 
   # The manifest merge needs no Docker (regctl talks straight to the registry),
