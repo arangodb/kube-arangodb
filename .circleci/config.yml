@@ -90,9 +90,10 @@ executors:
     resource_class: arangodb/small-amd64
 
 commands:
-  # The git tags CI takes: a release x.y.z, equal to the VERSION file of the tagged commit, and
-  # a preview x.y.z-preview-n, whose commit has VERSION x.y.z-preview-n+git. Exports the tag as
-  # RELEASE, the tag of the prd images. Does nothing on a branch.
+  # The git tags CI takes: a preview x.y.z-preview-n and the release x.y.z. Both are set on the
+  # same commit, whose VERSION file is exactly x.y.z: the release is the image of the preview.
+  # Exports RELEASE, the git tag and the tag of the prd images, and RELEASE_VERSION, always x.y.z.
+  # Does nothing on a branch.
   check_release_tag:
     description: Check the git tag of a release or a preview against VERSION.
     steps:
@@ -105,26 +106,20 @@ commands:
             fi
             VERSION=$(cat VERSION)
             XYZ='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
-            if [[ "${CIRCLE_TAG}" =~ ^${XYZ}$ ]]; then
-              KIND="Release"
-              EXPECTED="${VERSION}"
-            elif [[ "${CIRCLE_TAG}" =~ ^${XYZ}-preview-[1-9][0-9]*$ ]]; then
-              KIND="Preview"
-              EXPECTED="${VERSION%+git}"
-            else
+            if ! [[ "${CIRCLE_TAG}" =~ ^${XYZ}(-preview-[1-9][0-9]*)?$ ]]; then
               echo "The git tag is ${CIRCLE_TAG}, neither x.y.z nor x.y.z-preview-n" >&2
               exit 1
             fi
-            if [ "${CIRCLE_TAG}" != "${EXPECTED}" ]; then
-              echo "The git tag is ${CIRCLE_TAG}, VERSION is ${VERSION}" >&2
+            if [ "${CIRCLE_TAG%-preview-*}" != "${VERSION}" ]; then
+              echo "The git tag is ${CIRCLE_TAG}, VERSION is ${VERSION}, expected ${CIRCLE_TAG%-preview-*}" >&2
               exit 1
             fi
-            echo "export RELEASE=${CIRCLE_TAG}" >> "$BASH_ENV"
-            echo "${KIND} ${CIRCLE_TAG}"
+            echo "export RELEASE=${CIRCLE_TAG} RELEASE_VERSION=${VERSION}" >> "$BASH_ENV"
+            echo "${CIRCLE_TAG} of ${VERSION}"
 
   # The tag of the dev and qa images: <version>-<sha>, and <version>-<sha>-release when built
-  # from a git tag. The branch pipeline may build the same commit, always the case for a preview,
-  # and the two builds must not share a tag.
+  # from a git tag. The branch pipeline may build the same commit, and the two builds must not
+  # share a tag. The release has the tag of its preview, that is how it finds the image.
   export_dev_tag:
     description: Export the dev image tag as DEV_TAG.
     steps:
@@ -183,9 +178,9 @@ jobs:
       - check_release_tag
       - run:
           name: Build binaries (<< parameters.os >>/<< parameters.arch >>)
-          # A preview reports its tag, not the +git VERSION of its commit.
+          # A preview reports x.y.z, as it is the release later.
           command: |
-            make bin-<< parameters.os >>-<< parameters.arch >> ${RELEASE:+VERSION=${RELEASE}}
+            make bin-<< parameters.os >>-<< parameters.arch >>
             ls -l bin/<< parameters.os >>/<< parameters.arch >>
       - when:
           condition:
@@ -195,11 +190,11 @@ jobs:
                 root: .
                 paths:
                   - bin/linux/<< parameters.arch >>/arangodb_operator
-      # A release keeps every binary, for its files.
+      # A preview keeps every binary, for the files of the release.
       - when:
           condition:
             matches:
-              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)-preview-[1-9]\\d*$"
               value: << pipeline.git.tag >>
           steps:
             - persist_to_workspace:
@@ -226,7 +221,7 @@ jobs:
       - when:
           condition:
             matches:
-              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)-preview-[1-9]\\d*$"
               value: << pipeline.git.tag >>
           steps:
             - run:
@@ -238,7 +233,7 @@ jobs:
                   FAILED=""
                   for F in $(git diff --name-only -- manifests); do
                     if ! diff <(git show "HEAD:${F}" | content) <(content < "${F}"); then
-                      echo "${F} is not the manifest of ${RELEASE}" >&2
+                      echo "${F} is not the manifest of ${RELEASE_VERSION}" >&2
                       FAILED=1
                     fi
                   done
@@ -276,7 +271,7 @@ jobs:
             done
             for C in kube-arangodb kube-arangodb-arm64 kube-arangodb-enterprise kube-arangodb-enterprise-arm64 \
                 kube-arangodb-crd arango-deployment platform-storage; do
-              cp "bin/charts/${C}-${RELEASE:?releases only}.tgz" /tmp/release/
+              cp "bin/charts/${C}-${RELEASE_VERSION:?previews only}.tgz" /tmp/release/
             done
             cd /tmp/release
             # 4 binaries on 2 architectures of linux and darwin, 1 on those of windows, 7 charts.
@@ -303,6 +298,7 @@ jobs:
     executor: image-builder-amd64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -323,7 +319,7 @@ jobs:
             docker build --platform linux/amd64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
@@ -332,6 +328,7 @@ jobs:
     executor: image-builder-arm64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -352,7 +349,7 @@ jobs:
             docker build --platform linux/arm64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
@@ -387,6 +384,7 @@ jobs:
     executor: image-builder-amd64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -404,7 +402,7 @@ jobs:
             docker build --platform linux/amd64 -f Dockerfile.ubi \
               --build-arg "IMAGE=<< pipeline.parameters.ubi-base-image >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -412,6 +410,7 @@ jobs:
     executor: image-builder-arm64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -429,7 +428,7 @@ jobs:
             docker build --platform linux/arm64 -f Dockerfile.ubi \
               --build-arg "IMAGE=<< pipeline.parameters.ubi-base-image >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -531,10 +530,41 @@ jobs:
       - run:
           name: Sign the image in << parameters.stage >> and verify the signature
           command: |
+            IMAGE="<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>@${DIGEST}"
+            # The image of a release was signed as the preview already, signatures are immutable.
+            if framework-helper image verify --stage << parameters.stage >> "${IMAGE}"; then
+              exit 0
+            fi
             framework-helper image sign --region << pipeline.parameters.aws-region >> --stage << parameters.stage >> \
               --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
-            framework-helper image verify --stage << parameters.stage >> \
-              "<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>@${DIGEST}"
+            framework-helper image verify --stage << parameters.stage >> "${IMAGE}"
+
+  # A release builds nothing: its commit has to be a preview which passed QA promotion, with both
+  # images signed.
+  check-release:
+    executor: manifest-runner
+    steps:
+      - checkout
+      - check_release_tag
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.role-prefix >>-qa-kube-arangodb
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - export_dev_tag
+      - run:
+          name: Check the images of the preview
+          command: |
+            IMAGE="<< pipeline.parameters.ecr-registry >>/release/qa/<< pipeline.parameters.promote-repo >>"
+            for SUFFIX in "" "-ubi"; do
+              if ! DIGEST=$(regctl image digest "${IMAGE}:${DEV_TAG}${SUFFIX}"); then
+                echo "No QA image ${DEV_TAG}${SUFFIX}: tag ${RELEASE} on the commit of a finished ${RELEASE}-preview-n" >&2
+                exit 1
+              fi
+              framework-helper image verify --stage qa "${IMAGE}@${DIGEST}"
+              echo "${RELEASE}${SUFFIX} = ${DIGEST}"
+            done
 
   # Pushes a promoted image to the public registry, by digest and only if the stage's key signed
   # it, together with that signature (the cosign tag sha256-<hex>.sig). Previews go to a
@@ -743,99 +773,99 @@ jobs:
 workflows:
   version: 2
 
-  # Runs on every branch, and on the git tags of releases, x.y.z, and previews, x.y.z-preview-n.
-  # Both are built from the tagged commit and go through every stage, dev, qa and prd; other tags
-  # run nothing.
+  # Runs on every branch, and on two git tags of the same commit, other tags run nothing:
+  # - x.y.z-preview-n builds everything and goes through every stage, dev, qa and prd.
+  # - x.y.z, the release, builds nothing. It copies the images of the preview.
   pipeline:
     jobs:
       - check-code:
-          filters: &release-tags
+          filters: &preview-tags
             tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-preview-[1-9]\d*)?$/
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
       - dependency-cve-scan:
-          filters: *release-tags
+          filters: *preview-tags
       - image-cve-scan:
           name: image-cve-scan
           arch: amd64
           context: aws
           requires:
             - push-image-manifest
-          filters: *release-tags
+          filters: *preview-tags
       - image-cve-scan:
           name: image-cve-scan-arm64
           arch: arm64
           context: aws
           requires:
             - push-image-manifest
-          filters: *release-tags
+          filters: *preview-tags
       - image-cve-scan-ubi:
           name: image-cve-scan-ubi
           arch: amd64
           context: aws
           requires:
             - push-image-ubi-manifest
-          filters: *release-tags
+          filters: *preview-tags
       - image-cve-scan-ubi:
           name: image-cve-scan-ubi-arm64
           arch: arm64
           context: aws
           requires:
             - push-image-ubi-manifest
-          filters: *release-tags
+          filters: *preview-tags
       - build-binary:
           name: build-binary-<< matrix.os >>-<< matrix.arch >>
           matrix:
             parameters:
               os: [linux, darwin, windows]
               arch: [amd64, arm64]
-          filters: *release-tags
+          filters: *preview-tags
       - build-manifests:
-          filters: *release-tags
+          filters: *preview-tags
       - build-image-amd64:
           context: aws
           requires:
             - build-binary-linux-amd64
-          filters: *release-tags
+          filters: *preview-tags
       - build-image-arm64:
           context: aws
           requires:
             - build-binary-linux-arm64
-          filters: *release-tags
+          filters: *preview-tags
       - push-image-manifest:
           context: aws
           requires:
             - build-image-amd64
             - build-image-arm64
-          filters: *release-tags
+          filters: *preview-tags
       - build-image-ubi-amd64:
           context: aws
           requires:
             - build-binary-linux-amd64
-          filters: *release-tags
+          filters: *preview-tags
       - build-image-ubi-arm64:
           context: aws
           requires:
             - build-binary-linux-arm64
-          filters: *release-tags
+          filters: *preview-tags
       - push-image-ubi-manifest:
           context: aws
           requires:
             - build-image-ubi-amd64
             - build-image-ubi-arm64
-          filters: *release-tags
+          filters: *preview-tags
       - sign-image:
           name: sign-image
           context: aws
           requires:
             - push-image-manifest
-          filters: *release-tags
+          filters: *preview-tags
       - sign-image:
           name: sign-image-ubi
           tag-suffix: "-ubi"
           context: aws
           requires:
             - push-image-ubi-manifest
-          filters: *release-tags
+          filters: *preview-tags
       - completed:
           requires:
             - check-code
@@ -859,8 +889,8 @@ workflows:
             - push-image-ubi-manifest
             - sign-image
             - sign-image-ubi
-          filters: *release-tags
-      # QA, from master, releases and previews, once everything above passed.
+          filters: *preview-tags
+      # QA, from master and previews, once everything above passed.
       - promote:
           name: promote-qa
           stage: qa
@@ -872,7 +902,7 @@ workflows:
             branches:
               only: master
             tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-preview-[1-9]\d*)?$/
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
       - promote:
           name: promote-qa-ubi
           stage: qa
@@ -892,8 +922,6 @@ workflows:
           filters: &publish-qa-filters
             branches:
               only: master
-            tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
       - publish:
           name: publish-qa-ubi
           stage: qa
@@ -902,11 +930,18 @@ workflows:
           requires:
             - promote-qa-ubi
           filters: *publish-qa-filters
-      # Production, from releases: the release files, then the images once somebody has approved
-      # them, which is the moment to test the QA images.
+      # The files of the GitHub release, from the preview as the images.
       - release-files:
           requires:
             - completed
+          filters: &preview-filters
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+      # Production, from releases, once somebody has approved it.
+      - check-release:
+          context: aws
           filters: &release-filters
             branches:
               ignore: /.*/
@@ -915,9 +950,7 @@ workflows:
       - approve-prd:
           type: approval
           requires:
-            - promote-qa
-            - promote-qa-ubi
-            - release-files
+            - check-release
           filters: *release-filters
       - promote:
           name: promote-prd
@@ -959,11 +992,7 @@ workflows:
           context: aws
           requires:
             - promote-qa
-          filters: &preview-filters
-            branches:
-              ignore: /.*/
-            tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+          filters: *preview-filters
       - promote:
           name: promote-preview-ubi
           stage: prd
