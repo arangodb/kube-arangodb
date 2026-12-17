@@ -165,37 +165,36 @@ commands:
             docker info || { tail -50 /tmp/dockerd.log; exit 1; }
 
 jobs:
-  # Per-architecture operator binary builds. Each binary is compiled on its own
-  # native-arch runner and persisted to the workspace; the image build and
-  # multi-arch manifest jobs (added in a follow-up) attach the workspace so the
-  # Dockerfile only has to ADD the prebuilt bin/linux/<arch>/arangodb_operator.
-  build-binary-amd64:
-    executor: golang-binary-amd64
+  # Builds every binary released for the platform: the operator, integration, ops and platform
+  # ones for linux and darwin, the platform one for windows. Each architecture builds on its own
+  # runner; CGO is off, so the OS needs none. The images take the prebuilt linux operator from
+  # the workspace, so the Dockerfile only has to ADD bin/linux/<arch>/arangodb_operator.
+  build-binary:
+    parameters:
+      os:
+        type: enum
+        enum: [linux, darwin, windows]
+      arch:
+        type: enum
+        enum: [amd64, arm64]
+    executor: golang-binary-<< parameters.arch >>
     steps:
       - checkout
       - check_release_tag
       - run:
-          name: Build operator binary (linux/amd64)
+          name: Build binaries (<< parameters.os >>/<< parameters.arch >>)
           # A preview reports its tag, not the +git VERSION of its commit.
-          command: make operator-binary-linux-amd64 ${RELEASE:+VERSION=${RELEASE}}
-      - persist_to_workspace:
-          root: .
-          paths:
-            - bin/linux/amd64/arangodb_operator
-
-  build-binary-arm64:
-    executor: golang-binary-arm64
-    steps:
-      - checkout
-      - check_release_tag
-      - run:
-          name: Build operator binary (linux/arm64)
-          # A preview reports its tag, not the +git VERSION of its commit.
-          command: make operator-binary-linux-arm64 ${RELEASE:+VERSION=${RELEASE}}
-      - persist_to_workspace:
-          root: .
-          paths:
-            - bin/linux/arm64/arangodb_operator
+          command: |
+            make bin-<< parameters.os >>-<< parameters.arch >> ${RELEASE:+VERSION=${RELEASE}}
+            ls -l bin/<< parameters.os >>/<< parameters.arch >>
+      - when:
+          condition:
+            equal: [linux, << parameters.os >>]
+          steps:
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - bin/linux/<< parameters.arch >>/arangodb_operator
 
   # Per-architecture image builds. The prebuilt binary is pulled back from the
   # workspace and the default Dockerfile only ADDs it (no in-image compile), so a
@@ -683,19 +682,22 @@ workflows:
           requires:
             - push-image-ubi-manifest
           filters: *release-tags
-      - build-binary-amd64:
-          filters: *release-tags
-      - build-binary-arm64:
+      - build-binary:
+          name: build-binary-<< matrix.os >>-<< matrix.arch >>
+          matrix:
+            parameters:
+              os: [linux, darwin, windows]
+              arch: [amd64, arm64]
           filters: *release-tags
       - build-image-amd64:
           context: aws
           requires:
-            - build-binary-amd64
+            - build-binary-linux-amd64
           filters: *release-tags
       - build-image-arm64:
           context: aws
           requires:
-            - build-binary-arm64
+            - build-binary-linux-arm64
           filters: *release-tags
       - push-image-manifest:
           context: aws
@@ -706,12 +708,12 @@ workflows:
       - build-image-ubi-amd64:
           context: aws
           requires:
-            - build-binary-amd64
+            - build-binary-linux-amd64
           filters: *release-tags
       - build-image-ubi-arm64:
           context: aws
           requires:
-            - build-binary-arm64
+            - build-binary-linux-arm64
           filters: *release-tags
       - push-image-ubi-manifest:
           context: aws
@@ -740,8 +742,12 @@ workflows:
             - image-cve-scan-arm64
             - image-cve-scan-ubi
             - image-cve-scan-ubi-arm64
-            - build-binary-amd64
-            - build-binary-arm64
+            - build-binary-linux-amd64
+            - build-binary-linux-arm64
+            - build-binary-darwin-amd64
+            - build-binary-darwin-arm64
+            - build-binary-windows-amd64
+            - build-binary-windows-arm64
             - build-image-amd64
             - build-image-arm64
             - push-image-manifest

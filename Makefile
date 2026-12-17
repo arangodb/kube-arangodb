@@ -243,6 +243,7 @@ $$(VBIN_OPERATOR_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main
 
 bin-all: $$(VBIN_OPERATOR_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_OPERATOR_$(_OS)_$(_ARCH))
 endef
 
 define binary_int
@@ -258,6 +259,7 @@ $$(VBIN_INT_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main-int
 
 bin-all: $$(VBIN_INT_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_INT_$(_OS)_$(_ARCH))
 endef
 
 define binary_ops
@@ -273,6 +275,7 @@ $$(VBIN_OPS_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main-ops
 
 bin-all: $$(VBIN_OPS_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_OPS_$(_OS)_$(_ARCH))
 endef
 
 define binary_platform
@@ -288,6 +291,7 @@ $$(VBIN_PLATFORM_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main-platform
 
 bin-all: $$(VBIN_PLATFORM_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_PLATFORM_$(_OS)_$(_ARCH))
 endef
 
 $(eval $(call binary,linux,amd64))
@@ -492,11 +496,8 @@ $(BIN): $(VBIN_OPERATOR_LINUX_AMD64) $(VBIN_OPS_LINUX_AMD64) $(VBIN_INT_LINUX_AM
 	@cp "$(VBIN_OPERATOR_LINUX_AMD64)" "$(BIN)"
 	@cp "$(VBIN_OPS_LINUX_AMD64)" "$(BIN_OPS)"
 
-.PHONY: operator-binary-linux-amd64
-operator-binary-linux-amd64: $(VBIN_OPERATOR_LINUX_AMD64)
-
-.PHONY: operator-binary-linux-arm64
-operator-binary-linux-arm64: $(VBIN_OPERATOR_LINUX_ARM64)
+# bin-<os>-<arch> builds every binary released for the platform, see the binary definitions above
+.PHONY: bin-linux-amd64 bin-linux-arm64 bin-darwin-amd64 bin-darwin-arm64 bin-windows-amd64 bin-windows-arm64
 
 .PHONY: docker
 docker: clean check-vars $(VBIN_OPERATOR_LINUX_AMD64) $(VBIN_OPERATOR_LINUX_ARM64)
