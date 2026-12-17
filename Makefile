@@ -527,6 +527,11 @@ endif
 
 # Manifests
 
+# The managed-by label stays Tiller, which the manifests had from helm 2: it is part of the
+# selector of the operator Deployment, which is immutable, so another value would break applying
+# the manifests over an installed version.
+MANIFEST_LABELS_CMD = sed -i 's|app.kubernetes.io/managed-by: Helm$$|app.kubernetes.io/managed-by: Tiller|'
+
 define manifest-generator
 $(eval _TARGET:=$(call LOWER,$1))
 $(eval _ENV:=$(call UPPER_ENV,$1))
@@ -536,6 +541,7 @@ manifests-$(_TARGET)-file: export NAME := $(_TARGET)
 manifests-$(_TARGET)-file: helm
 	@echo Building manifests for $(_ENV) - $$(MANIFESTPATH$(_ENV))
 	@$$(HELM_CMD) $3 > "$$(MANIFESTPATH$(_ENV))"
+	@$$(MANIFEST_LABELS_CMD) "$$(MANIFESTPATH$(_ENV))"
 manifests: manifests-$(_TARGET)-file
 
 .PHONY: manifests-$(_TARGET)-kustomize
@@ -544,6 +550,7 @@ manifests-$(_TARGET)-kustomize: export NAME := $(_TARGET)
 manifests-$(_TARGET)-kustomize: helm
 	@echo Building kustomize manifests for $(_ENV) - $$(KUSTOMIZEPATH$(_ENV))
 	@$$(HELM_CMD) $3 > "$$(KUSTOMIZEPATH$(_ENV))"
+	@$$(MANIFEST_LABELS_CMD) "$$(KUSTOMIZEPATH$(_ENV))"
 manifests: manifests-$(_TARGET)-kustomize
 endef
 
@@ -697,14 +704,10 @@ chart-platform-storage: helm
 manifests: chart-platform-storage
 
 # Generates the manifests and the helm charts (bin/charts) as they are released.
-# The managed-by label stays Tiller, which the manifests had from helm 2: it is part of the
-# selector of the operator Deployment, which is immutable, so another value would break applying
-# the manifests over an installed version.
 .PHONY: manifests-release
 manifests-release:
 	@MANIFESTSUFFIX=- $(MAKE) manifests HELM="$(GOPATH)/bin/helm" \
 		DOCKERNAMESPACE=arangodb OPERATORIMAGENAME=kube-arangodb-enterprise IMAGETAG=$(VERSION_MAJOR_MINOR_PATCH)
-	@find "$(ROOTDIR)/manifests" -name '*.yaml' -exec sed -i 's#app.kubernetes.io/managed-by: Helm$$#app.kubernetes.io/managed-by: Tiller#' {} +
 	@$(MAKE) yamlfmt
 
 .PHONY: manifests-verify
