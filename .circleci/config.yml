@@ -90,10 +90,11 @@ executors:
     resource_class: arangodb/small-amd64
 
 commands:
-  # A release is a git tag x.y.z, equal to the VERSION file of the tagged commit. Exports it as
+  # The git tags CI takes: a release x.y.z, equal to the VERSION file of the tagged commit, and
+  # a preview x.y.z-preview-n, whose commit has VERSION x.y.z-preview-n+git. Exports the tag as
   # RELEASE, the tag of the prd images. Does nothing on a branch.
   check_release_tag:
-    description: Check the git tag of a release against VERSION.
+    description: Check the git tag of a release or a preview against VERSION.
     steps:
       - run:
           name: Check the release tag
@@ -103,16 +104,33 @@ commands:
               exit 0
             fi
             VERSION=$(cat VERSION)
-            if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "VERSION is ${VERSION}, a release needs x.y.z" >&2
+            XYZ='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+            if [[ "${CIRCLE_TAG}" =~ ^${XYZ}$ ]]; then
+              KIND="Release"
+              EXPECTED="${VERSION}"
+            elif [[ "${CIRCLE_TAG}" =~ ^${XYZ}-preview-[1-9][0-9]*$ ]]; then
+              KIND="Preview"
+              EXPECTED="${VERSION%+git}"
+            else
+              echo "The git tag is ${CIRCLE_TAG}, neither x.y.z nor x.y.z-preview-n" >&2
               exit 1
             fi
-            if [ "${CIRCLE_TAG}" != "${VERSION}" ]; then
+            if [ "${CIRCLE_TAG}" != "${EXPECTED}" ]; then
               echo "The git tag is ${CIRCLE_TAG}, VERSION is ${VERSION}" >&2
               exit 1
             fi
-            echo "export RELEASE=${VERSION}" >> "$BASH_ENV"
-            echo "Release ${VERSION}"
+            echo "export RELEASE=${CIRCLE_TAG}" >> "$BASH_ENV"
+            echo "${KIND} ${CIRCLE_TAG}"
+
+  # The tag of the dev and qa images: <version>-<sha>, and <version>-<sha>-release when built
+  # from a git tag. The branch pipeline may build the same commit, always the case for a preview,
+  # and the two builds must not share a tag.
+  export_dev_tag:
+    description: Export the dev image tag as DEV_TAG.
+    steps:
+      - run:
+          name: Compute dev image tag
+          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)${CIRCLE_TAG:+-release}" >> "$BASH_ENV"
 
   setup_docker:
     description: Start a local dockerd on the self-hosted privileged runner.
@@ -158,7 +176,8 @@ jobs:
       - check_release_tag
       - run:
           name: Build operator binary (linux/amd64)
-          command: make operator-binary-linux-amd64
+          # A preview reports its tag, not the +git VERSION of its commit.
+          command: make operator-binary-linux-amd64 ${RELEASE:+VERSION=${RELEASE}}
       - persist_to_workspace:
           root: .
           paths:
@@ -171,7 +190,8 @@ jobs:
       - check_release_tag
       - run:
           name: Build operator binary (linux/arm64)
-          command: make operator-binary-linux-arm64
+          # A preview reports its tag, not the +git VERSION of its commit.
+          command: make operator-binary-linux-arm64 ${RELEASE:+VERSION=${RELEASE}}
       - persist_to_workspace:
           root: .
           paths:
@@ -193,9 +213,7 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator image (linux/amd64)
           command: |
@@ -224,9 +242,7 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator image (linux/arm64)
           command: |
@@ -255,9 +271,7 @@ jobs:
       - run:
           name: Log in to ECR (regctl)
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Merge per-architecture images into one manifest
           command: |
@@ -283,9 +297,7 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator UBI image (linux/amd64)
           command: |
@@ -310,9 +322,7 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator UBI image (linux/arm64)
           command: |
@@ -334,9 +344,7 @@ jobs:
       - run:
           name: Log in to ECR (regctl)
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Merge per-architecture UBI images into one manifest
           command: |
@@ -363,9 +371,7 @@ jobs:
       - run:
           name: Log in to ECR (regctl)
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Sign the image and verify the signature
           command: |
@@ -400,9 +406,7 @@ jobs:
       - run:
           name: Log in to ECR (regctl)
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Copy the image from << parameters.from >> to << parameters.stage >>
           command: |
@@ -434,8 +438,9 @@ jobs:
               "<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>@${DIGEST}"
 
   # Pushes a promoted image to the public registry, by digest and only if the stage's key signed
-  # it, together with that signature (the cosign tag sha256-<hex>.sig). Public tags are mutable,
-  # so one that already holds another image is refused here.
+  # it, together with that signature (the cosign tag sha256-<hex>.sig). Previews go to a
+  # repository of their own, <repository>-preview, never to the one of the releases. Public tags
+  # are mutable, so one that already holds another image is refused here.
   publish:
     executor: manifest-runner
     parameters:
@@ -458,9 +463,7 @@ jobs:
           name: Log in to the public ECR (regctl)
           # The public registry's API is served from us-east-1 only.
           command: aws ecr-public get-login-password --region us-east-1 | regctl registry login public.ecr.aws --user AWS --pass-stdin
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Push the image and its signature to the public registry
           command: |
@@ -471,6 +474,9 @@ jobs:
             if [ "<< parameters.stage >>" = "prd" ]; then
               TAG="${RELEASE:?prd takes releases only}"
             fi
+            case "${TAG}" in
+              *-preview-*) if [ "<< parameters.stage >>" = "prd" ]; then DST="${DST}-preview"; fi ;;
+            esac
             TAG="${TAG}<< parameters.tag-suffix >>"
             DIGEST=$(regctl image digest "${SRC}:${TAG}")
             framework-helper image verify --stage << parameters.stage >> "${SRC}@${DIGEST}"
@@ -478,10 +484,19 @@ jobs:
             SIGNATURE="${DIGEST/:/-}.sig"
             for T in "${SIGNATURE}" "${TAG}"; do
               WANT=$(regctl image digest "${SRC}:${T}")
-              if ! regctl image digest "${DST}:${T}" >/dev/null 2>&1; then
+              # Only a tag the registry does not know is free; any other error is not an answer.
+              if ! HAVE=$(regctl image digest "${DST}:${T}" 2>/tmp/digest.err); then
+                if ! grep -q "not found" /tmp/digest.err; then
+                  cat /tmp/digest.err >&2
+                  exit 1
+                fi
                 regctl image copy "${SRC}@${WANT}" "${DST}:${T}"
+                # The public registry takes a moment to serve a tag it has just been given.
+                for I in $(seq 1 30); do
+                  HAVE=$(regctl image digest "${DST}:${T}" 2>/dev/null) && break
+                  sleep 10
+                done
               fi
-              HAVE=$(regctl image digest "${DST}:${T}")
               if [ "${HAVE}" != "${WANT}" ]; then
                 echo "${DST}:${T} is ${HAVE}, expected ${WANT}" >&2
                 exit 1
@@ -578,9 +593,7 @@ jobs:
       - aws-cli/setup:
           role_arn: << pipeline.parameters.dev-role >>
           region: << pipeline.parameters.aws-region >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - trivy-scan/scan:
           scan-type: image
           image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}"
@@ -606,9 +619,7 @@ jobs:
       - aws-cli/setup:
           role_arn: << pipeline.parameters.dev-role >>
           region: << pipeline.parameters.aws-region >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - trivy-scan/scan:
           scan-type: image
           image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-ubi"
@@ -633,15 +644,15 @@ jobs:
 workflows:
   version: 2
 
-  # Runs on every branch, and on a release: a git tag x.y.z. A release is built from its tagged
-  # commit and goes through every stage, dev, qa and prd; other tags, previews included, run
-  # nothing.
+  # Runs on every branch, and on the git tags of releases, x.y.z, and previews, x.y.z-preview-n.
+  # Both are built from the tagged commit and go through every stage, dev, qa and prd; other tags
+  # run nothing.
   pipeline:
     jobs:
       - check-code:
           filters: &release-tags
             tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-preview-[1-9]\d*)?$/
       - dependency-cve-scan:
           filters: *release-tags
       - image-cve-scan:
@@ -740,7 +751,7 @@ workflows:
             - sign-image
             - sign-image-ubi
           filters: *release-tags
-      # QA, from master and releases, once everything above passed.
+      # QA, from master, releases and previews, once everything above passed.
       - promote:
           name: promote-qa
           stage: qa
@@ -752,7 +763,7 @@ workflows:
             branches:
               only: master
             tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-preview-[1-9]\d*)?$/
       - promote:
           name: promote-qa-ubi
           stage: qa
@@ -768,7 +779,12 @@ workflows:
           context: aws
           requires:
             - promote-qa
-          filters: *qa-filters
+          # Not previews: their public repository is filled from prd.
+          filters: &publish-qa-filters
+            branches:
+              only: master
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
       - publish:
           name: publish-qa-ubi
           stage: qa
@@ -776,8 +792,8 @@ workflows:
           context: aws
           requires:
             - promote-qa-ubi
-          filters: *qa-filters
-      # Production, from releases only.
+          filters: *publish-qa-filters
+      # Production, from releases and previews only.
       - promote:
           name: promote-prd
           stage: prd
@@ -789,7 +805,7 @@ workflows:
             branches:
               ignore: /.*/
             tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-preview-[1-9]\d*)?$/
       - promote:
           name: promote-prd-ubi
           stage: prd
