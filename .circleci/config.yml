@@ -28,17 +28,17 @@ parameters:
   dev-role:
     type: string
     default: "arn:aws:iam::889010145541:role/circleci-project-dev-kube-arangodb"
-  # QA image destinations, filled from master only: the private repository the dev images are
-  # promoted to, and the public one the promoted images are pushed to.
-  ecr-repo-qa:
+  # Where images are promoted to: release/<stage>/kube-arangodb/kube-arangodb, in the private
+  # registry above and then in the public one, each with the role of its stage.
+  promote-repo:
     type: string
-    default: "release/qa/kube-arangodb/kube-arangodb"
-  public-repo-qa:
+    default: "kube-arangodb/kube-arangodb"
+  public-registry:
     type: string
-    default: "public.ecr.aws/arangodb-ci/release/qa/kube-arangodb/kube-arangodb"
-  qa-role:
+    default: "public.ecr.aws/arangodb-ci"
+  role-prefix:
     type: string
-    default: "arn:aws:iam::889010145541:role/circleci-project-qa-kube-arangodb"
+    default: "arn:aws:iam::889010145541:role/circleci-project"
   image-base:
     type: string
     default: "ubuntu:24.04"
@@ -90,6 +90,30 @@ executors:
     resource_class: arangodb/small-amd64
 
 commands:
+  # A release is a git tag x.y.z, equal to the VERSION file of the tagged commit. Exports it as
+  # RELEASE, the tag of the prd images. Does nothing on a branch.
+  check_release_tag:
+    description: Check the git tag of a release against VERSION.
+    steps:
+      - run:
+          name: Check the release tag
+          command: |
+            if [ -z "${CIRCLE_TAG:-}" ]; then
+              echo "Not a release"
+              exit 0
+            fi
+            VERSION=$(cat VERSION)
+            if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "VERSION is ${VERSION}, a release needs x.y.z" >&2
+              exit 1
+            fi
+            if [ "${CIRCLE_TAG}" != "${VERSION}" ]; then
+              echo "The git tag is ${CIRCLE_TAG}, VERSION is ${VERSION}" >&2
+              exit 1
+            fi
+            echo "export RELEASE=${VERSION}" >> "$BASH_ENV"
+            echo "Release ${VERSION}"
+
   setup_docker:
     description: Start a local dockerd on the self-hosted privileged runner.
     steps:
@@ -131,6 +155,7 @@ jobs:
     executor: golang-binary-amd64
     steps:
       - checkout
+      - check_release_tag
       - run:
           name: Build operator binary (linux/amd64)
           command: make operator-binary-linux-amd64
@@ -143,6 +168,7 @@ jobs:
     executor: golang-binary-arm64
     steps:
       - checkout
+      - check_release_tag
       - run:
           name: Build operator binary (linux/arm64)
           command: make operator-binary-linux-arm64
@@ -174,11 +200,14 @@ jobs:
           name: Build and push operator image (linux/amd64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-amd64"
+            # A release takes the base image's updates, as a dev build does not.
+            SKIP_UPDATE=true
+            if [ -n "${CIRCLE_TAG:-}" ]; then SKIP_UPDATE=false; fi
             docker build --platform linux/amd64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
-              --build-arg "BUILD_SKIP_UPDATE=true" \
+              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
+              --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -202,11 +231,14 @@ jobs:
           name: Build and push operator image (linux/arm64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-arm64"
+            # A release takes the base image's updates, as a dev build does not.
+            SKIP_UPDATE=true
+            if [ -n "${CIRCLE_TAG:-}" ]; then SKIP_UPDATE=false; fi
             docker build --platform linux/arm64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
-              --build-arg "BUILD_SKIP_UPDATE=true" \
+              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
+              --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -261,7 +293,7 @@ jobs:
             docker build --platform linux/amd64 -f Dockerfile.ubi \
               --build-arg "IMAGE=<< pipeline.parameters.ubi-base-image >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
+              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -288,7 +320,7 @@ jobs:
             docker build --platform linux/arm64 -f Dockerfile.ubi \
               --build-arg "IMAGE=<< pipeline.parameters.ubi-base-image >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
+              --build-arg "VERSION=${CIRCLE_TAG:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -343,19 +375,27 @@ jobs:
               --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
             framework-helper image verify --stage dev "${IMAGE}@${DIGEST}"
 
-  # Promotes a multi-arch dev image to qa: copied by digest under the same tag, nothing is
-  # rebuilt, and only if the dev key signed it. The copy takes the image alone; qa signs it with
-  # its own key. qa tags are immutable, so a copy that is already there is checked, not repeated.
-  promote-qa:
+  # Promotes a multi-arch image to the next stage: copied by digest, nothing is rebuilt, and
+  # only if the key of the stage before signed it. The copy takes the image alone; the stage
+  # signs it with its own key. qa and prd tags are immutable, so a tag that is already there has
+  # to hold this very image.
+  promote:
     executor: manifest-runner
     parameters:
+      stage:
+        type: enum
+        enum: [qa, prd]
+      from:
+        type: enum
+        enum: [dev, qa]
       tag-suffix:
         type: string
         default: ""
     steps:
       - checkout
+      - check_release_tag
       - aws-cli/setup:
-          role_arn: << pipeline.parameters.qa-role >>
+          role_arn: << pipeline.parameters.role-prefix >>-<< parameters.stage >>-kube-arangodb
           region: << pipeline.parameters.aws-region >>
       - run:
           name: Log in to ECR (regctl)
@@ -364,13 +404,18 @@ jobs:
           name: Compute dev image tag
           command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
       - run:
-          name: Copy the image from dev to qa
+          name: Copy the image from << parameters.from >> to << parameters.stage >>
           command: |
-            SRC="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>"
-            DST="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo-qa >>"
-            TAG="${DEV_TAG}<< parameters.tag-suffix >>"
-            DIGEST=$(regctl image digest "${SRC}:${TAG}")
-            framework-helper image verify --stage dev "${SRC}@${DIGEST}"
+            SRC="<< pipeline.parameters.ecr-registry >>/release/<< parameters.from >>/<< pipeline.parameters.promote-repo >>"
+            DST="<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>"
+            # prd images carry the release, x.y.z; every other stage keeps the dev tag.
+            TAG="${DEV_TAG}"
+            if [ "<< parameters.stage >>" = "prd" ]; then
+              TAG="${RELEASE:?prd takes releases only}"
+            fi
+            TAG="${TAG}<< parameters.tag-suffix >>"
+            DIGEST=$(regctl image digest "${SRC}:${DEV_TAG}<< parameters.tag-suffix >>")
+            framework-helper image verify --stage << parameters.from >> "${SRC}@${DIGEST}"
             if ! regctl image digest "${DST}:${TAG}" >/dev/null 2>&1; then
               regctl image copy "${SRC}@${DIGEST}" "${DST}:${TAG}"
             fi
@@ -381,24 +426,30 @@ jobs:
             fi
             echo "export DIGEST=${DIGEST}" >> "$BASH_ENV"
       - run:
-          name: Sign the image in qa and verify the signature
+          name: Sign the image in << parameters.stage >> and verify the signature
           command: |
-            framework-helper image sign --region << pipeline.parameters.aws-region >> --stage qa \
+            framework-helper image sign --region << pipeline.parameters.aws-region >> --stage << parameters.stage >> \
               --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
-            framework-helper image verify --stage qa "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo-qa >>@${DIGEST}"
+            framework-helper image verify --stage << parameters.stage >> \
+              "<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>@${DIGEST}"
 
-  # Pushes a promoted qa image to the public registry, by digest and only if the qa key signed
-  # it, together with that signature (the cosign tag sha256-<hex>.sig).
-  publish-qa:
+  # Pushes a promoted image to the public registry, by digest and only if the stage's key signed
+  # it, together with that signature (the cosign tag sha256-<hex>.sig). Public tags are mutable,
+  # so one that already holds another image is refused here.
+  publish:
     executor: manifest-runner
     parameters:
+      stage:
+        type: enum
+        enum: [qa, prd]
       tag-suffix:
         type: string
         default: ""
     steps:
       - checkout
+      - check_release_tag
       - aws-cli/setup:
-          role_arn: << pipeline.parameters.qa-role >>
+          role_arn: << pipeline.parameters.role-prefix >>-<< parameters.stage >>-kube-arangodb
           region: << pipeline.parameters.aws-region >>
       - run:
           name: Log in to ECR (regctl)
@@ -413,17 +464,23 @@ jobs:
       - run:
           name: Push the image and its signature to the public registry
           command: |
-            SRC="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo-qa >>"
-            DST="<< pipeline.parameters.public-repo-qa >>"
-            TAG="${DEV_TAG}<< parameters.tag-suffix >>"
+            SRC="<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>"
+            DST="<< pipeline.parameters.public-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>"
+            # prd images carry the release, x.y.z; every other stage keeps the dev tag.
+            TAG="${DEV_TAG}"
+            if [ "<< parameters.stage >>" = "prd" ]; then
+              TAG="${RELEASE:?prd takes releases only}"
+            fi
+            TAG="${TAG}<< parameters.tag-suffix >>"
             DIGEST=$(regctl image digest "${SRC}:${TAG}")
-            framework-helper image verify --stage qa "${SRC}@${DIGEST}"
+            framework-helper image verify --stage << parameters.stage >> "${SRC}@${DIGEST}"
             # The signature first, so the image is never public without it.
             SIGNATURE="${DIGEST/:/-}.sig"
-            regctl image copy "${SRC}:${SIGNATURE}" "${DST}:${SIGNATURE}"
-            regctl image copy "${SRC}@${DIGEST}" "${DST}:${TAG}"
             for T in "${SIGNATURE}" "${TAG}"; do
               WANT=$(regctl image digest "${SRC}:${T}")
+              if ! regctl image digest "${DST}:${T}" >/dev/null 2>&1; then
+                regctl image copy "${SRC}@${WANT}" "${DST}:${T}"
+              fi
               HAVE=$(regctl image digest "${DST}:${T}")
               if [ "${HAVE}" != "${WANT}" ]; then
                 echo "${DST}:${T} is ${HAVE}, expected ${WANT}" >&2
@@ -576,73 +633,94 @@ jobs:
 workflows:
   version: 2
 
+  # Runs on every branch, and on a release: a git tag x.y.z. A release is built from its tagged
+  # commit and goes through every stage, dev, qa and prd; other tags, previews included, run
+  # nothing.
   pipeline:
     jobs:
-      - check-code
-      - dependency-cve-scan
+      - check-code:
+          filters: &release-tags
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+      - dependency-cve-scan:
+          filters: *release-tags
       - image-cve-scan:
           name: image-cve-scan
           arch: amd64
           context: aws
           requires:
             - push-image-manifest
+          filters: *release-tags
       - image-cve-scan:
           name: image-cve-scan-arm64
           arch: arm64
           context: aws
           requires:
             - push-image-manifest
+          filters: *release-tags
       - image-cve-scan-ubi:
           name: image-cve-scan-ubi
           arch: amd64
           context: aws
           requires:
             - push-image-ubi-manifest
+          filters: *release-tags
       - image-cve-scan-ubi:
           name: image-cve-scan-ubi-arm64
           arch: arm64
           context: aws
           requires:
             - push-image-ubi-manifest
-      - build-binary-amd64
-      - build-binary-arm64
+          filters: *release-tags
+      - build-binary-amd64:
+          filters: *release-tags
+      - build-binary-arm64:
+          filters: *release-tags
       - build-image-amd64:
           context: aws
           requires:
             - build-binary-amd64
+          filters: *release-tags
       - build-image-arm64:
           context: aws
           requires:
             - build-binary-arm64
+          filters: *release-tags
       - push-image-manifest:
           context: aws
           requires:
             - build-image-amd64
             - build-image-arm64
+          filters: *release-tags
       - build-image-ubi-amd64:
           context: aws
           requires:
             - build-binary-amd64
+          filters: *release-tags
       - build-image-ubi-arm64:
           context: aws
           requires:
             - build-binary-arm64
+          filters: *release-tags
       - push-image-ubi-manifest:
           context: aws
           requires:
             - build-image-ubi-amd64
             - build-image-ubi-arm64
+          filters: *release-tags
       - sign-image:
           name: sign-image
           context: aws
           requires:
             - push-image-manifest
+          filters: *release-tags
       - sign-image:
           name: sign-image-ubi
           tag-suffix: "-ubi"
           context: aws
           requires:
             - push-image-ubi-manifest
+          filters: *release-tags
       - completed:
           requires:
             - check-code
@@ -661,38 +739,78 @@ workflows:
             - push-image-ubi-manifest
             - sign-image
             - sign-image-ubi
-      # Promotion, from master only and once everything above passed.
-      - promote-qa:
+          filters: *release-tags
+      # QA, from master and releases, once everything above passed.
+      - promote:
           name: promote-qa
+          stage: qa
+          from: dev
           context: aws
           requires:
             - completed
-          filters:
+          filters: &qa-filters
             branches:
               only: master
-      - promote-qa:
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+      - promote:
           name: promote-qa-ubi
+          stage: qa
+          from: dev
           tag-suffix: "-ubi"
           context: aws
           requires:
             - completed
-          filters:
-            branches:
-              only: master
-      - publish-qa:
+          filters: *qa-filters
+      - publish:
           name: publish-qa
+          stage: qa
           context: aws
           requires:
             - promote-qa
-          filters:
-            branches:
-              only: master
-      - publish-qa:
+          filters: *qa-filters
+      - publish:
           name: publish-qa-ubi
+          stage: qa
           tag-suffix: "-ubi"
           context: aws
           requires:
             - promote-qa-ubi
-          filters:
+          filters: *qa-filters
+      # Production, from releases only.
+      - promote:
+          name: promote-prd
+          stage: prd
+          from: qa
+          context: aws
+          requires:
+            - promote-qa
+          filters: &prd-filters
             branches:
-              only: master
+              ignore: /.*/
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+      - promote:
+          name: promote-prd-ubi
+          stage: prd
+          from: qa
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-qa-ubi
+          filters: *prd-filters
+      - publish:
+          name: publish-prd
+          stage: prd
+          context: aws
+          requires:
+            - promote-prd
+          filters: *prd-filters
+      - publish:
+          name: publish-prd-ubi
+          stage: prd
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-prd-ubi
+          filters: *prd-filters
