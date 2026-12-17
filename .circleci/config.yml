@@ -484,10 +484,19 @@ jobs:
             SIGNATURE="${DIGEST/:/-}.sig"
             for T in "${SIGNATURE}" "${TAG}"; do
               WANT=$(regctl image digest "${SRC}:${T}")
-              if ! regctl image digest "${DST}:${T}" >/dev/null 2>&1; then
+              # Only a tag the registry does not know is free; any other error is not an answer.
+              if ! HAVE=$(regctl image digest "${DST}:${T}" 2>/tmp/digest.err); then
+                if ! grep -q "not found" /tmp/digest.err; then
+                  cat /tmp/digest.err >&2
+                  exit 1
+                fi
                 regctl image copy "${SRC}@${WANT}" "${DST}:${T}"
+                # The public registry takes a moment to serve a tag it has just been given.
+                for I in $(seq 1 30); do
+                  HAVE=$(regctl image digest "${DST}:${T}" 2>/dev/null) && break
+                  sleep 10
+                done
               fi
-              HAVE=$(regctl image digest "${DST}:${T}")
               if [ "${HAVE}" != "${WANT}" ]; then
                 echo "${DST}:${T} is ${HAVE}, expected ${WANT}" >&2
                 exit 1
