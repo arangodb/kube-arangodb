@@ -2,6 +2,8 @@ module github.com/arangodb/kube-arangodb
 
 go 1.27.0
 
+toolchain go1.27.4
+
 replace (
 	github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring => github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring v0.71.2
 	github.com/prometheus-operator/prometheus-operator/pkg/client => github.com/prometheus-operator/prometheus-operator/pkg/client v0.71.2

@@ -36,7 +36,8 @@ else
 	GOBUILDDIR := $(GOPATH)
 endif
 
-GOTOOLCHAIN := go1.27.4
+# The Go toolchain is the one of go.mod (toolchain), which any go command in the module also takes.
+GOTOOLCHAIN := $(shell sed -En 's/^toolchain (.*)$$/\1/p' $(ROOTDIR)/go.mod)
 export GOTOOLCHAIN
 
 SRCDIR := $(SCRIPTDIR)
@@ -58,7 +59,7 @@ K3D_CLUSTER ?= $(REPONAME)
 
 TEST_BUILD ?= 0
 GOBUILDARGS ?=
-GOBASEVERSION := 1.27.4
+GOBASEVERSION := $(GOTOOLCHAIN:go%=%)
 GOVERSION ?= $(GOBASEVERSION)-alpine3.24
 DISTRIBUTION ?= alpine:3.15
 GOCOMPAT := $(shell sed -En 's/^go (.*)$$/\1/p' go.mod)

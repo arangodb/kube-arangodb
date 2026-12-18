@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Take the Go toolchain from the toolchain line of go.mod, in the Makefile and in every go command
 - (Maintenance) Keep the Go build cache in S3 in CI with go-cache-plugin, running the Go jobs on the framework runner
 - (Maintenance) Take the Go modules through the Athens module proxy in CI
 - (Maintenance) Bump govulncheck to v1.11.0

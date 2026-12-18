@@ -63,7 +63,7 @@ parameters:
 
 executors:
   # The Go jobs run on the framework runner: it ships go-cache-plugin for the Go build cache in S3
-  # (go_cache). Its Go is older than VERSION's, the Makefile's GOTOOLCHAIN downloads the right one.
+  # (go_cache). Its Go is older than the toolchain of go.mod, which go downloads.
   golang-executor:
     docker:
       - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
@@ -173,6 +173,7 @@ commands:
               echo "export AWS_REGION=<< pipeline.parameters.aws-region >>"
               echo "export GOCACHE_DIR=/tmp/go-cache-plugin/cache"
               echo "export GOCACHE_S3_BUCKET=<< pipeline.parameters.go-cache-bucket >>"
+              echo "export GOCACHE_S3_REGION=<< pipeline.parameters.aws-region >>"
               echo "export GOCACHE_KEY_PREFIX=<< pipeline.parameters.go-cache-prefix >>"
               echo "export GOCACHEPROG=go-cache-plugin"
             } >> "$BASH_ENV"
