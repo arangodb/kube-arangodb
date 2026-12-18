@@ -44,13 +44,6 @@ parameters:
   go-proxy:
     type: string
     default: "http://athens-proxy.circleci.svc.cluster.local"
-  # The Go build cache (go_cache): the bucket, and the prefix the dev role may write, <stage>/<org>/<project>.
-  go-cache-bucket:
-    type: string
-    default: "arangodb-platform-cache-24c47556520c415a81d27b611d"
-  go-cache-prefix:
-    type: string
-    default: "dev/arangodb/kube-arangodb"
   image-base:
     type: string
     default: "ubuntu:24.04"
@@ -150,41 +143,26 @@ commands:
           name: Set up the Go module proxy
           command: echo "export GOPROXY='<< pipeline.parameters.go-proxy >>|https://proxy.golang.org,direct'" >> "$BASH_ENV"
 
-  # Keeps the Go build cache in S3 with go-cache-plugin (GOCACHEPROG), signed in as the dev role
-  # with the job's OIDC token. Without a token, e.g. on a PR from a fork, the job builds with its
-  # local cache only. The token and the role session last an hour: a longer step drops the cache.
+  # Keeps the Go build cache in S3 with go-cache-plugin (GOCACHEPROG). The self-hosted runners give
+  # the job pod the bucket, next to them, and its prefix (GOCACHE_S3_BUCKET, GOCACHE_S3_REGION,
+  # GOCACHE_KEY_PREFIX) and the credentials, through EKS Pod Identity. Elsewhere the job builds
+  # with its local cache only.
   go_cache:
     description: Keep the Go build cache in S3.
     steps:
       - run:
           name: Set up the Go build cache
           command: |
-            if [ -z "${CIRCLE_OIDC_TOKEN_V2:-}" ]; then
-              echo "No OIDC token, building without the S3 cache"
+            if [ -z "${GOCACHE_S3_BUCKET:-}" ]; then
+              echo "No Go build cache on this runner, building with the local cache only"
               exit 0
             fi
             command -v go-cache-plugin >/dev/null || { echo "go-cache-plugin is missing from the image" >&2; exit 1; }
-            mkdir -p /tmp/go-cache-plugin
-            printf '%s' "${CIRCLE_OIDC_TOKEN_V2}" > /tmp/go-cache-plugin/token
             {
-              echo "export AWS_ROLE_ARN=<< pipeline.parameters.dev-role >>"
-              echo "export AWS_ROLE_SESSION_NAME=go-cache-${CIRCLE_BUILD_NUM}"
-              echo "export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/go-cache-plugin/token"
-              echo "export AWS_REGION=<< pipeline.parameters.aws-region >>"
               echo "export GOCACHE_DIR=/tmp/go-cache-plugin/cache"
-              echo "export GOCACHE_S3_BUCKET=<< pipeline.parameters.go-cache-bucket >>"
-              echo "export GOCACHE_S3_REGION=<< pipeline.parameters.aws-region >>"
-              echo "export GOCACHE_KEY_PREFIX=<< pipeline.parameters.go-cache-prefix >>"
               echo "export GOCACHE_METRICS=true"
               echo "export GOCACHEPROG=go-cache-plugin"
             } >> "$BASH_ENV"
-            # Shows who the cache signs in as and whether it may write; never fails the job.
-            (
-              . "$BASH_ENV"
-              aws sts get-caller-identity --query Arn --output text &&
-                echo "probe" | aws s3 cp - "s3://${GOCACHE_S3_BUCKET}/${GOCACHE_KEY_PREFIX}/probe/${CIRCLE_JOB}" &&
-                echo "The S3 build cache is writable"
-            ) || echo "The S3 build cache check failed, see above"
 
   setup_docker:
     description: Start a local dockerd on the self-hosted privileged runner.
@@ -751,8 +729,7 @@ jobs:
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             # May run past the hour of the cache's credentials: local cache only.
-             GOCACHEPROG= make vulncheck-optional
+             make vulncheck-optional
 
   dependency-cve-scan:
     executor: golang-executor
