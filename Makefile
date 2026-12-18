@@ -64,6 +64,11 @@ GOVERSION ?= $(GOBASEVERSION)-alpine3.24
 DISTRIBUTION ?= alpine:3.15
 GOCOMPAT := $(shell sed -En 's/^go (.*)$$/\1/p' go.mod)
 
+# Pinned by tag, not by GitHub release: golang/vuln stopped publishing releases at
+# v1.1.4 while continuing to tag, so anything resolving "latest" from the releases
+# API reports v1.1.4. Check the tag list or the module proxy when bumping.
+GOVULNCHECK_VERSION := v1.11.0
+
 GOBUILDTAGS :=
 
 ifeq ($(TEST_BUILD),1)
@@ -881,8 +886,8 @@ tools-protolint:
 
 .PHONY: tools-govulncheck
 tools-govulncheck:
-	@echo ">> Fetching govulncheck"
-	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+	@echo ">> Fetching govulncheck $(GOVULNCHECK_VERSION)"
+	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 .PHONY: tools
 tools: tools-min tools-govulncheck
