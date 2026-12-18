@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Fix CVEs: bump Go to 1.27.5, klauspost/compress to 1.20.2 and OpenTelemetry to 1.47.0, and apply the base image package updates in every image build
 - (Maintenance) Take the Go toolchain from the toolchain line of go.mod, in the Makefile and in every go command
 - (Maintenance) Keep the Go build cache in S3 in CI with go-cache-plugin, running the Go jobs on the framework runner
 - (Maintenance) Take the Go modules through the Athens module proxy in CI

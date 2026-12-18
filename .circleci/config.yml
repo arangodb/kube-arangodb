@@ -376,14 +376,12 @@ jobs:
           name: Build and push operator image (linux/amd64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-amd64"
-            # A release takes the base image's updates, as a dev build does not.
-            SKIP_UPDATE=true
-            if [ -n "${CIRCLE_TAG:-}" ]; then SKIP_UPDATE=false; fi
+            # Every build takes the base image's package updates, as a release does, so the scanned dev
+            # images carry the same OS fixes.
             docker build --platform linux/amd64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
               --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
-              --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -406,14 +404,12 @@ jobs:
           name: Build and push operator image (linux/arm64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-arm64"
-            # A release takes the base image's updates, as a dev build does not.
-            SKIP_UPDATE=true
-            if [ -n "${CIRCLE_TAG:-}" ]; then SKIP_UPDATE=false; fi
+            # Every build takes the base image's package updates, as a release does, so the scanned dev
+            # images carry the same OS fixes.
             docker build --platform linux/arm64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
               --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
-              --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
