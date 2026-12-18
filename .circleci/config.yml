@@ -175,8 +175,16 @@ commands:
               echo "export GOCACHE_S3_BUCKET=<< pipeline.parameters.go-cache-bucket >>"
               echo "export GOCACHE_S3_REGION=<< pipeline.parameters.aws-region >>"
               echo "export GOCACHE_KEY_PREFIX=<< pipeline.parameters.go-cache-prefix >>"
+              echo "export GOCACHE_METRICS=true"
               echo "export GOCACHEPROG=go-cache-plugin"
             } >> "$BASH_ENV"
+            # Shows who the cache signs in as and whether it may write; never fails the job.
+            (
+              . "$BASH_ENV"
+              aws sts get-caller-identity --query Arn --output text &&
+                echo "probe" | aws s3 cp - "s3://${GOCACHE_S3_BUCKET}/${GOCACHE_KEY_PREFIX}/probe/${CIRCLE_JOB}" &&
+                echo "The S3 build cache is writable"
+            ) || echo "The S3 build cache check failed, see above"
 
   setup_docker:
     description: Start a local dockerd on the self-hosted privileged runner.
