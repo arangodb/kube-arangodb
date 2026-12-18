@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Keep the Go build cache in S3 in CI with go-cache-plugin, running the Go jobs on the framework runner
 - (Maintenance) Take the Go modules through the Athens module proxy in CI
 - (Maintenance) Bump govulncheck to v1.11.0
 - (Maintenance) Release the images and files of a preview in CI: the git tag x.y.z is set on the commit of its x.y.z-preview-n, whose VERSION is x.y.z, and builds nothing
