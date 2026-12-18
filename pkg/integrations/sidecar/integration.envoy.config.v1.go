@@ -22,6 +22,7 @@ package sidecar
 
 import (
 	"fmt"
+	"path/filepath"
 
 	core "k8s.io/api/core/v1"
 
@@ -66,20 +67,50 @@ func (i IntegrationEnvoyConfigV1) Envs() ([]core.EnvVar, error) {
 	// gRPC listener on the sidecar's gRPC container port.
 	c := &Core{Internal: &t, External: &t}
 
-	return c.Envs(i,
-		core.EnvVar{
+	envs := []core.EnvVar{
+		{
 			Name:  "INTEGRATION_ENVOY_CONFIG_V1",
 			Value: "true",
 		},
-		core.EnvVar{
+		{
 			Name:  "SERVICES_EXTERNAL_ENABLED",
 			Value: "true",
 		},
-		core.EnvVar{
+		{
 			Name:  "SERVICES_EXTERNAL_ADDRESS",
 			Value: fmt.Sprintf("0.0.0.0:%d", shared.InternalSidecarContainerPortGRPC),
 		},
-	), nil
+	}
+
+	// Authenticate the control channel with the cluster JWT so the Push/Activity superuser gate is actually
+	// enforced: only a superuser (server) token is accepted, a named user or anonymous caller is rejected.
+	// The external listener binds 0.0.0.0, so without this it would accept any in-cluster caller. The cluster
+	// JWT secret is mounted by the always-present authentication integration. When the deployment is not
+	// authenticated there is no secret (and no identity boundary), so the listener is left open.
+	if i.Spec.IsAuthenticated() {
+		envs = append(envs,
+			core.EnvVar{
+				Name:  "SERVICES_EXTERNAL_AUTH_TYPE",
+				Value: "jwt",
+			},
+			core.EnvVar{
+				Name:  "SERVICES_EXTERNAL_AUTH_SECRET",
+				Value: shared.ClusterJWTSecretVolumeMountDir,
+			},
+		)
+	}
+
+	// Serve the control channel over TLS when the deployment is secured, using the gateway member's TLS
+	// keyfile (mounted below). The operator sends its superuser token on this channel, so on a TLS
+	// deployment it must not travel in cleartext over the Pod network.
+	if i.Spec.TLS.IsSecure() {
+		envs = append(envs, core.EnvVar{
+			Name:  "SERVICES_EXTERNAL_TLS_KEYFILE",
+			Value: filepath.Join(shared.TLSKeyfileVolumeMountDir, utilConstants.SecretTLSKeyfile),
+		})
+	}
+
+	return c.Envs(i, envs...), nil
 }
 
 func (i IntegrationEnvoyConfigV1) GlobalEnvs() ([]core.EnvVar, error) {
@@ -89,33 +120,45 @@ func (i IntegrationEnvoyConfigV1) GlobalEnvs() ([]core.EnvVar, error) {
 func (i IntegrationEnvoyConfigV1) Volumes() ([]core.Volume, []core.VolumeMount, error) {
 	// Mount the gateway CDS/LDS ConfigMaps read-only so the sidecar can seed its initial ADS snapshot from
 	// the last-known-good local config on startup (matching the paths the sidecar reads).
-	return []core.Volume{
-			{
-				Name: gatewayPushCDSVolumeName,
-				VolumeSource: core.VolumeSource{
-					ConfigMap: &core.ConfigMapVolumeSource{
-						LocalObjectReference: core.LocalObjectReference{Name: i.CDSConfigMapName},
-					},
+	volumes, mounts := []core.Volume{
+		{
+			Name: gatewayPushCDSVolumeName,
+			VolumeSource: core.VolumeSource{
+				ConfigMap: &core.ConfigMapVolumeSource{
+					LocalObjectReference: core.LocalObjectReference{Name: i.CDSConfigMapName},
 				},
 			},
-			{
-				Name: gatewayPushLDSVolumeName,
-				VolumeSource: core.VolumeSource{
-					ConfigMap: &core.ConfigMapVolumeSource{
-						LocalObjectReference: core.LocalObjectReference{Name: i.LDSConfigMapName},
-					},
+		},
+		{
+			Name: gatewayPushLDSVolumeName,
+			VolumeSource: core.VolumeSource{
+				ConfigMap: &core.ConfigMapVolumeSource{
+					LocalObjectReference: core.LocalObjectReference{Name: i.LDSConfigMapName},
 				},
 			},
-		}, []core.VolumeMount{
-			{
-				Name:      gatewayPushCDSVolumeName,
-				ReadOnly:  true,
-				MountPath: utilConstants.GatewayCDSVolumeMountDir,
-			},
-			{
-				Name:      gatewayPushLDSVolumeName,
-				ReadOnly:  true,
-				MountPath: utilConstants.GatewayLDSVolumeMountDir,
-			},
-		}, nil
+		},
+	}, []core.VolumeMount{
+		{
+			Name:      gatewayPushCDSVolumeName,
+			ReadOnly:  true,
+			MountPath: utilConstants.GatewayCDSVolumeMountDir,
+		},
+		{
+			Name:      gatewayPushLDSVolumeName,
+			ReadOnly:  true,
+			MountPath: utilConstants.GatewayLDSVolumeMountDir,
+		},
+	}
+
+	// The gateway member Pod already carries its TLS keyfile volume (it serves the gateway listener); mount
+	// it into the sidecar too so the control channel can be served over TLS.
+	if i.Spec.TLS.IsSecure() {
+		mounts = append(mounts, core.VolumeMount{
+			Name:      shared.TlsKeyfileVolumeName,
+			ReadOnly:  true,
+			MountPath: shared.TLSKeyfileVolumeMountDir,
+		})
+	}
+
+	return volumes, mounts, nil
 }

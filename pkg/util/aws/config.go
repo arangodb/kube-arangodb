@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -77,13 +77,21 @@ func (c Config) GetAWSSession() (client.ConfigProvider, error) {
 		return nil, errors.Wrapf(err, "Unable to create HTTP Client")
 	}
 
+	cfg := aws.Config{
+		Endpoint:         util.NewType(c.Endpoint),
+		S3ForcePathStyle: util.NewType(true),
+		DisableSSL:       util.NewType(c.DisableSSL),
+		HTTPClient:       cl,
+	}
+
+	// When no explicit provider is configured (e.g. ProviderTypeDefault), leave Credentials unset so
+	// the session resolves them through the SDK default credential chain: environment variables, EKS
+	// Pod Identity, IRSA web identity and instance role.
+	if prov != nil {
+		cfg.Credentials = credentials.NewCredentials(prov)
+	}
+
 	return session.NewSessionWithOptions(session.Options{
-		Config: aws.Config{
-			Credentials:      credentials.NewCredentials(prov),
-			Endpoint:         util.NewType(c.Endpoint),
-			S3ForcePathStyle: util.NewType(true),
-			DisableSSL:       util.NewType(c.DisableSSL),
-			HTTPClient:       cl,
-		},
+		Config: cfg,
 	})
 }

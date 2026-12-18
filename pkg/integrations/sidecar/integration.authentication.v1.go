@@ -27,6 +27,7 @@ import (
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 )
 
 type IntegrationAuthenticationV1 struct {
@@ -60,6 +61,20 @@ func (i IntegrationAuthenticationV1) Envs() ([]core.EnvVar, error) {
 		},
 	}
 
+	if i.Spec.IsAuthenticated() {
+		// Point the integration's client-connection authenticator at the cluster JWT secret this
+		// integration mounts (see Volumes), so it can sign a local superuser token for the central
+		// authorization service. It is set here, gated on the same condition as the mount and scoped to
+		// this integration's profile, rather than on the shared integration container: otherwise the env
+		// would still be present when this local integration is dropped in favour of the central service
+		// (and the folder is not mounted), making every proxied call fail with Unauthenticated. With no
+		// token source the client simply forwards without authentication.
+		envs = append(envs, core.EnvVar{
+			Name:  utilConstants.INTEGRATION_ARANGO_JWT_FOLDER.String(),
+			Value: shared.ClusterJWTSecretVolumeMountDir,
+		})
+	}
+
 	return i.Core.Envs(i, envs...), nil
 }
 
@@ -70,21 +85,21 @@ func (i IntegrationAuthenticationV1) GlobalEnvs() ([]core.EnvVar, error) {
 func (i IntegrationAuthenticationV1) Volumes() ([]core.Volume, []core.VolumeMount, error) {
 	if i.Spec.IsAuthenticated() {
 		return []core.Volume{
-				{
-					Name: shared.ClusterJWTSecretVolumeName,
-					VolumeSource: core.VolumeSource{
-						Secret: &core.SecretVolumeSource{
-							SecretName: pod.JWTSecretFolder(i.DeploymentName),
-						},
+			{
+				Name: shared.ClusterJWTSecretVolumeName,
+				VolumeSource: core.VolumeSource{
+					Secret: &core.SecretVolumeSource{
+						SecretName: pod.JWTSecretFolder(i.DeploymentName),
 					},
 				},
-			}, []core.VolumeMount{
-				{
-					Name:      shared.ClusterJWTSecretVolumeName,
-					ReadOnly:  true,
-					MountPath: shared.ClusterJWTSecretVolumeMountDir,
-				},
-			}, nil
+			},
+		}, []core.VolumeMount{
+			{
+				Name:      shared.ClusterJWTSecretVolumeName,
+				ReadOnly:  true,
+				MountPath: shared.ClusterJWTSecretVolumeMountDir,
+			},
+		}, nil
 	}
 
 	return nil, nil, nil

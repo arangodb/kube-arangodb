@@ -60,7 +60,8 @@ func ManagedPredefinedRoleName(name string) string {
 // IsReservedRoleName reports whether an authorization role name is reserved and must not be
 // referenced by customer-created bindings. The predefined super-admin role is reserved: it grants
 // full access and the operator binds it to the deployment root user automatically, so allowing a
-// customer to assign it would be a privilege escalation.
+// customer to assign it would be a privilege escalation. The system roles are reserved too: the
+// operator binds them itself.
 func IsReservedRoleName(name string) bool {
-	return name == ManagedPredefinedRoleName(PredefinedRoleSuperAdmin)
+	return name == ManagedPredefinedRoleName(PredefinedRoleSuperAdmin) || IsSystemRoleName(name)
 }

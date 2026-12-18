@@ -249,6 +249,10 @@ func New(config Config, deps Dependencies, apiObject *api.ArangoDeployment) (*De
 		return nil, errors.WithStack(err)
 	}
 
+	if err := validateSpecFeatures(&apiObject.Spec); err != nil {
+		return nil, errors.WithStack(err)
+	}
+
 	i := inspector.NewInspector(inspector.NewDefaultThrottle(), deps.Client, apiObject.GetNamespace(), apiObject.GetName())
 
 	d := &Deployment{
@@ -461,6 +465,11 @@ func (d *Deployment) acceptNewSpec(ctx context.Context, depl *api.ArangoDeployme
 			return false, false, err
 		}
 
+		if err := validateSpecFeatures(spec); err != nil {
+			d.metrics.Errors.DeploymentValidationErrors++
+			return false, false, err
+		}
+
 		// Update accepted spec
 		if err := d.patchAcceptedSpec(ctx, spec, origChecksum); err != nil {
 			return false, false, err
@@ -495,6 +504,13 @@ func (d *Deployment) acceptNewSpec(ctx context.Context, depl *api.ArangoDeployme
 
 			// We have immutable fields, throw an error and proceed
 			return true, false, errors.Errorf("Immutable fields cannot be changed: %s", goStrings.Join(fields, ", "))
+		}
+
+		// The rules which depend on the features of the Operator are checked for a changed spec as well: a
+		// spec which breaks them is not accepted and the deployment keeps running with the accepted one
+		if err := validateSpecFeatures(spec); err != nil {
+			d.metrics.Errors.DeploymentValidationErrors++
+			return true, false, err
 		}
 
 		// Update accepted spec

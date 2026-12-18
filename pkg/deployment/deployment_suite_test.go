@@ -888,21 +888,36 @@ func (testCase *testCaseStruct) createTestEnvVariables(deployment *Deployment, g
 	if group == api.ServerGroupSyncMasters || group == api.ServerGroupSyncWorkers {
 
 	} else {
+		// The feature ConfigMap is mounted into every container (see mountFeaturesConfigMap), not only the
+		// server container. Deduplicated and idempotent, since this helper runs once per iteration.
+		for i := range testCase.ExpectedPod.Spec.Containers {
+			c := &testCase.ExpectedPod.Spec.Containers[i]
+
+			var has bool
+			for _, e := range c.EnvFrom {
+				if e.ConfigMapRef != nil && e.ConfigMapRef.Name == features.ConfigMapName() {
+					has = true
+					break
+				}
+			}
+			if has {
+				continue
+			}
+
+			c.EnvFrom = append(c.EnvFrom, core.EnvFromSource{
+				ConfigMapRef: &core.ConfigMapEnvSource{
+					LocalObjectReference: core.LocalObjectReference{
+						Name: features.ConfigMapName(),
+					},
+					Optional: util.NewType[bool](true),
+				},
+			})
+		}
+
 		// Set up environment variables.
 		for i, container := range testCase.ExpectedPod.Spec.Containers {
 			if container.Name != api.ServerGroupReservedContainerNameServer {
 				continue
-			}
-
-			testCase.ExpectedPod.Spec.Containers[i].EnvFrom = []core.EnvFromSource{
-				{
-					ConfigMapRef: &core.ConfigMapEnvSource{
-						LocalObjectReference: core.LocalObjectReference{
-							Name: features.ConfigMapName(),
-						},
-						Optional: util.NewType[bool](true),
-					},
-				},
 			}
 
 			var version, enterprise string

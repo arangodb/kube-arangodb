@@ -73,6 +73,7 @@ This release declares no container images.
 |-----|------|----------|-------------|
 | `deployment` | string | yes | Name of the `ArangoDeployment` to target. Must be non-empty. |
 | `charts.<chart>` | object | no | Value overrides for a bundled chart. |
+| `services.<service>.enabled` | bool | no | Whether the service is installed. Defaults to `true`; set to `false` to skip creating its `ArangoPlatformService`. |
 | `services.<service>.values` | object | no | Value overrides for a service. |
 
 Overrides are merged on top of the values each chart was packaged with, so only the keys you want
@@ -92,6 +93,7 @@ charts:
 services:
 {{- range $key, $value := .Services }}
   {{ $value.Name }}:
+    enabled: true
     values: {}
 {{- end }}
 {{- end }}
@@ -159,9 +161,13 @@ full list, for example:
 services:
 {{- range $key, $value := .Services }}
   {{ $value.Name }}:
+    enabled: true
     values: {}
 {{- end }}
 ```
+
+A service is installed by default. Set `services.<service>.enabled: false` to skip creating its
+`ArangoPlatformService` while keeping the rest of the release.
 {{ else }}
 This release bundles no services.
 {{ end }}

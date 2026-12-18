@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,6 +29,12 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	kresources "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/resources"
 )
+
+// IsNativeSidecar reports whether the container is marked as a Kubernetes native sidecar (Core.RestartPolicy
+// set to Always), i.e. it must be rendered as an init container with the Always restart policy.
+func (c Container) IsNativeSidecar() bool {
+	return c.Core != nil && c.Core.RestartPolicy != nil && *c.Core.RestartPolicy == core.ContainerRestartPolicyAlways
+}
 
 type Containers map[string]Container
 
@@ -60,6 +66,15 @@ func (c Containers) Apply(template *core.PodTemplateSpec) error {
 	}
 
 	for k, v := range c {
+		// A native sidecar is routed to the init containers during placement (RestartPolicy=Always); apply its
+		// spec in place there rather than creating a duplicate regular container.
+		if id := kresources.GetContainerIDByName(template.Spec.InitContainers, k); id >= 0 {
+			if err := v.Apply(template, &template.Spec.InitContainers[id]); err != nil {
+				return err
+			}
+			continue
+		}
+
 		if id := kresources.GetContainerIDByName(template.Spec.Containers, k); id >= 0 {
 			if err := v.Apply(template, &template.Spec.Containers[id]); err != nil {
 				return err

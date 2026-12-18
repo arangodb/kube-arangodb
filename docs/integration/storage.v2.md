@@ -9,7 +9,7 @@ parent: Integration Sidecars
 
 Definitions:
 
-- [Service](https://github.com/arangodb/kube-arangodb/blob/1.4.7/integrations/storage/v2/definition/storage.proto)
+- [Service](https://github.com/arangodb/kube-arangodb/blob/1.4.8/integrations/storage/v2/definition/storage.proto)
 
 ## Configuration
 
@@ -43,3 +43,8 @@ statements:
     resources:
       - "reports/*"
 ```
+
+The permission is evaluated on the path exactly as the caller sends it. A path with a `..` or `.` element
+is rejected (`InvalidArgument`), so a grant for `reports/*` cannot be used to reach `reports/../other`.
+`reports/x` and `/reports/x` name the same object but are different resources: write a policy - a `Deny`
+in particular - for the spelling your clients use, or for both.

@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	pbHealth "google.golang.org/grpc/health/grpc_health_v1"
 
 	pbPongV1 "github.com/arangodb/kube-arangodb/integrations/pong/v1/definition"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
@@ -654,4 +655,33 @@ func Test_Auth_ECDSA(t *testing.T) {
 				tgrpc.NewExecutor(t, pong.Ping, &pbSharedV1.Empty{}).Code(t, codes.Unauthenticated)
 			})
 	})
+}
+
+// Test_Health_ServesOnlyHealth asserts the health listener serves nothing but the gRPC health service. It
+// binds a routable address without authentication or TLS (the kubelet probes it over the Pod IP), so a
+// service handler registered there would be reachable by any in-cluster caller as superuser.
+func Test_Health_ServesOnlyHealth(t *testing.T) {
+	runSidecar(t).
+		addArgs("--sidecar.unix.enabled=false").
+		run("Health listener", func(t *testing.T) {
+			tests.WaitForAddress(t, "127.0.0.1", 8107)
+
+			c, err := grpc.NewClient("127.0.0.1:8107", grpc.WithTransportCredentials(insecure.NewCredentials()))
+			require.NoError(t, err)
+			defer c.Close()
+
+			// The health service itself answers.
+			_, err = pbHealth.NewHealthClient(c).Check(t.Context(), &pbHealth.HealthCheckRequest{})
+			require.NoError(t, err)
+
+			// A service handler (served on the main listener) is not registered on the health listener.
+			tgrpc.NewExecutor(t, pbPongV1.NewPongV1Client(c).Ping, &pbSharedV1.Empty{}).Code(t, codes.Unimplemented)
+		}).
+		run("Main listener", func(t *testing.T) {
+			c, err := grpc.NewClient("127.0.0.1:8109", grpc.WithTransportCredentials(insecure.NewCredentials()))
+			require.NoError(t, err)
+			defer c.Close()
+
+			tgrpc.NewExecutor(t, pbPongV1.NewPongV1Client(c).Ping, &pbSharedV1.Empty{}).Get(t)
+		})
 }

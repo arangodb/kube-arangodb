@@ -22,7 +22,6 @@ package authorization
 
 import (
 	"context"
-	"fmt"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -35,12 +34,7 @@ import (
 
 // groupRoleBindingKey returns the storage key for a group-role binding.
 func groupRoleBindingKey(group, role string) string {
-	return fmt.Sprintf("%s:%s", group, role)
-}
-
-// groupRoleBindingPrefix returns the prefix for all bindings of a group.
-func groupRoleBindingPrefix(group string) string {
-	return group + ":"
+	return sidecarSvcAuthzTypes.RoleBindingKey(group, role)
 }
 
 func (a *implementation) APIListGroupRoleBindings(ctx context.Context, request *sidecarSvcAuthzDefinition.AuthorizationAPIGroupRequest) (*sidecarSvcAuthzDefinition.AuthorizationAPIGroupRoleBindingListResponse, error) {
@@ -48,7 +42,7 @@ func (a *implementation) APIListGroupRoleBindings(ctx context.Context, request *
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ListGroupRoleBinding", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:ListGroupRoleBinding", request.GetGroup()); err != nil {
 		return nil, err
 	}
 
@@ -60,13 +54,15 @@ func (a *implementation) APIListGroupRoleBindings(ctx context.Context, request *
 		return nil, status.Error(codes.InvalidArgument, "Group cannot be empty")
 	}
 
-	prefix := groupRoleBindingPrefix(request.GetGroup())
 	allItems := a.groupRoleBindings.Items()
 
 	var bindings []*sidecarSvcAuthzTypes.UserRoleBinding
 	for _, name := range allItems {
-		if len(name) > len(prefix) && name[:len(prefix)] == prefix {
-			if binding, _, ok := a.groupRoleBindings.Item(name); ok && binding != nil {
+		if binding, _, ok := a.groupRoleBindings.Item(name); ok && binding != nil {
+			// Match on the exact (group, role) key rather than a "group:" prefix: role names may contain
+			// ':', so a prefix scan would also return bindings of a different group whose name is a prefix
+			// of this key.
+			if name == groupRoleBindingKey(request.GetGroup(), binding.GetRole()) {
 				bindings = append(bindings, binding)
 			}
 		}
@@ -82,7 +78,7 @@ func (a *implementation) APIAssignGroupRole(ctx context.Context, request *sideca
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:AssignGroupRole", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:AssignGroupRole", request.GetGroup()); err != nil {
 		return nil, err
 	}
 
@@ -133,7 +129,7 @@ func (a *implementation) APIRemoveGroupRole(ctx context.Context, request *sideca
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:RemoveGroupRole", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:RemoveGroupRole", request.GetGroup()); err != nil {
 		return nil, err
 	}
 
@@ -170,7 +166,7 @@ func (a *implementation) APIReplaceGroupRoleScope(ctx context.Context, request *
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ReplaceGroupRoleScope", request.GetGroup()); err != nil {
+	if err := a.authorize(ctx, "rbac:ReplaceGroupRoleScope", request.GetGroup()); err != nil {
 		return nil, err
 	}
 

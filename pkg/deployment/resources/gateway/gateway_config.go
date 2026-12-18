@@ -25,12 +25,14 @@ import (
 	"sort"
 	"time"
 
+	pbEnvoyAccessLogV3 "github.com/envoyproxy/go-control-plane/envoy/config/accesslog/v3"
 	pbEnvoyBootstrapV3 "github.com/envoyproxy/go-control-plane/envoy/config/bootstrap/v3"
 	pbEnvoyClusterV3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	pbEnvoyCoreV3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	pbEnvoyEndpointV3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	pbEnvoyListenerV3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	pbEnvoyRouteV3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
+	streamAccessLogApi "github.com/envoyproxy/go-control-plane/envoy/extensions/access_loggers/stream/v3"
 	httpFilterAuthzApi "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_authz/v3"
 	routerAPI "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/router/v3"
 	tlsInspectorApi "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/listener/tls_inspector/v3"
@@ -53,7 +55,64 @@ const (
 	// whenever the config uses SDS; the values only need to be non-empty.
 	NodeCluster = "arangodb"
 	NodeID      = "arangodb"
+
+	// adminHost and adminPort are the loopback endpoint Envoy binds its admin interface to in every
+	// gateway bootstrap (both filesystem and ADS/push). The integration sidecar's activity collector
+	// scrapes this endpoint for per-route upstream stats, so both bootstraps must expose it.
+	adminHost = "127.0.0.1"
+	adminPort = 9901
+
+	// listenerAddressIPv6 and listenerAddressIPv4 are the wildcard addresses the downstream listener
+	// binds: the IPv6 one (with IPv4 compatibility) by default, the IPv4 one when IPv6 is disabled.
+	listenerAddressIPv6 = "::"
+	listenerAddressIPv4 = "0.0.0.0"
 )
+
+// RenderAccessLog returns the access loggers of the downstream HTTP connection manager: a single logger
+// writing one line per handled request, in the configured format, to the standard output of the gateway.
+func (c Config) RenderAccessLog() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
+	cfg, err := anypb.New(&streamAccessLogApi.StdoutAccessLog{
+		AccessLogFormat: &streamAccessLogApi.StdoutAccessLog_LogFormat{
+			LogFormat: &pbEnvoyCoreV3.SubstitutionFormatString{
+				Format: &pbEnvoyCoreV3.SubstitutionFormatString_TextFormatSource{
+					TextFormatSource: &pbEnvoyCoreV3.DataSource{
+						Specifier: &pbEnvoyCoreV3.DataSource_InlineString{
+							InlineString: c.Options.GetAccessLogFormat(),
+						},
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		return nil, errors.Wrapf(err, "Unable to create access log configuration")
+	}
+
+	return []*pbEnvoyAccessLogV3.AccessLog{
+		{
+			Name: "envoy.access_loggers.stdout",
+			ConfigType: &pbEnvoyAccessLogV3.AccessLog_TypedConfig{
+				TypedConfig: cfg,
+			},
+		},
+	}, nil
+}
+
+// adminInterface returns the Envoy admin configuration bound to the loopback admin endpoint. Both the
+// static (filesystem) and ADS (push) bootstraps include it so the co-located activity collector can scrape
+// per-route upstream stats; without it the collector has nothing to read.
+func adminInterface() *pbEnvoyBootstrapV3.Admin {
+	return &pbEnvoyBootstrapV3.Admin{
+		Address: &pbEnvoyCoreV3.Address{
+			Address: &pbEnvoyCoreV3.Address_SocketAddress{
+				SocketAddress: &pbEnvoyCoreV3.SocketAddress{
+					Address:       adminHost,
+					PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: adminPort},
+				},
+			},
+		},
+	}
+}
 
 type Config struct {
 	DefaultDestination ConfigDestination `json:"defaultDestination,omitempty"`
@@ -167,16 +226,7 @@ func (c Config) Render() (*pbEnvoyBootstrapV3.Bootstrap, error) {
 			Id:      NodeID,
 			Cluster: NodeCluster,
 		},
-		Admin: &pbEnvoyBootstrapV3.Admin{
-			Address: &pbEnvoyCoreV3.Address{
-				Address: &pbEnvoyCoreV3.Address_SocketAddress{
-					SocketAddress: &pbEnvoyCoreV3.SocketAddress{
-						Address:       "127.0.0.1",
-						PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: 9901},
-					},
-				},
-			},
-		},
+		Admin: adminInterface(),
 		StaticResources: &pbEnvoyBootstrapV3.Bootstrap_StaticResources{
 			Listeners: []*pbEnvoyListenerV3.Listener{
 				listener,
@@ -187,7 +237,7 @@ func (c Config) Render() (*pbEnvoyBootstrapV3.Bootstrap, error) {
 }
 
 func (c Config) RenderClusters() ([]*pbEnvoyClusterV3.Cluster, error) {
-	def, err := c.DefaultDestination.RenderCluster("default")
+	def, err := c.DefaultDestination.RenderCluster("default", c.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -237,9 +287,11 @@ func (c Config) RenderClusters() ([]*pbEnvoyClusterV3.Cluster, error) {
 		clusters = append(clusters, cluster)
 	}
 
+	options := c.Options
+
 	for k, v := range c.Destinations {
 		name := fmt.Sprintf("cluster_%s", util.SHA256FromString(k))
-		c, err := v.RenderCluster(name)
+		c, err := v.RenderCluster(name, options)
 		if err != nil {
 			return nil, err
 		}
@@ -403,6 +455,15 @@ func (c Config) RenderFilters() ([]*pbEnvoyListenerV3.Filter, error) {
 		),
 	}
 
+	if c.Options.GetAccessLog() {
+		accessLog, err := c.RenderAccessLog()
+		if err != nil {
+			return nil, err
+		}
+
+		httpConnectionManager.AccessLog = accessLog
+	}
+
 	// Enable RFC 8441 Extended CONNECT on the downstream listener only when the WebSockets-over-HTTP/2
 	// option is on (gated by the hidden gateway-websockets feature) and a destination allows a
 	// websocket upgrade to an HTTP/2 upstream. HTTP/1 upstreams keep the classic HTTP/1 Upgrade path.
@@ -539,6 +600,30 @@ func (c Config) HttpToHttpsChain() (*pbEnvoyListenerV3.FilterChain, error) {
 	}, nil
 }
 
+// listenerAddress returns the address the downstream listener binds. By default it is the IPv6 wildcard
+// address with IPv4 compatibility: a single dual-stack socket which accepts IPv6 connections and IPv4
+// ones, so the gateway is reachable in IPv4, IPv6 and dual-stack clusters. Envoy reports the IPv4 peers
+// of such a socket as plain IPv4 addresses. With DisableIPv6 set the listener binds the IPv4 wildcard
+// address only, for nodes without IPv6 support where an IPv6 socket cannot be created.
+func (c Config) listenerAddress() *pbEnvoyCoreV3.Address {
+	socket := &pbEnvoyCoreV3.SocketAddress{
+		Address:       listenerAddressIPv6,
+		Ipv4Compat:    true,
+		PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: shared.ArangoPort},
+	}
+
+	if c.Options.GetDisableIPv6() {
+		socket.Address = listenerAddressIPv4
+		socket.Ipv4Compat = false
+	}
+
+	return &pbEnvoyCoreV3.Address{
+		Address: &pbEnvoyCoreV3.Address_SocketAddress{
+			SocketAddress: socket,
+		},
+	}
+}
+
 func (c Config) RenderListener() (*pbEnvoyListenerV3.Listener, error) {
 	filterChains, err := c.RenderSecondaryFilterChains()
 	if err != nil {
@@ -567,15 +652,8 @@ func (c Config) RenderListener() (*pbEnvoyListenerV3.Listener, error) {
 	}
 
 	return &pbEnvoyListenerV3.Listener{
-		Name: "default",
-		Address: &pbEnvoyCoreV3.Address{
-			Address: &pbEnvoyCoreV3.Address_SocketAddress{
-				SocketAddress: &pbEnvoyCoreV3.SocketAddress{
-					Address:       "0.0.0.0",
-					PortSpecifier: &pbEnvoyCoreV3.SocketAddress_PortValue{PortValue: shared.ArangoPort},
-				},
-			},
-		},
+		Name:               "default",
+		Address:            c.listenerAddress(),
 		FilterChains:       filterChains,
 		ListenerFilters:    listenerFilters,
 		DefaultFilterChain: defaultFilterChain,

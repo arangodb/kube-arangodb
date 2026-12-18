@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -59,12 +59,27 @@ func (i *ios) clean(key string) string {
 func (i *ios) Write(ctx context.Context, key string) (pbImplStorageV2Shared.Writer, error) {
 	w := newWriter(i)
 
-	w.start(ctx, &s3manager.UploadInput{
-		Bucket: util.NewType(i.config.BucketName),
-		Key:    util.NewType(i.key(key)),
-	})
+	w.start(ctx, i.uploadInput(ctx, key))
 
 	return w, nil
+}
+
+// uploadInput builds the S3 upload request for key, recording the authenticated caller (when present) as
+// object user-metadata (x-amz-meta-arangodb-user) so a written object carries a durable mark of which
+// internal user created it.
+func (i *ios) uploadInput(ctx context.Context, key string) *s3manager.UploadInput {
+	input := &s3manager.UploadInput{
+		Bucket: util.NewType(i.config.BucketName),
+		Key:    util.NewType(i.key(key)),
+	}
+
+	if user, ok := callerIdentity(ctx); ok {
+		input.Metadata = map[string]*string{
+			callerMetadataKey: util.NewType(user),
+		}
+	}
+
+	return input
 }
 
 func (i *ios) Read(ctx context.Context, key string) (pbImplStorageV2Shared.Reader, error) {

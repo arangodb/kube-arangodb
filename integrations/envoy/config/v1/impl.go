@@ -37,6 +37,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pbEnvoyConfigV1 "github.com/arangodb/kube-arangodb/integrations/envoy/config/v1/definition"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
@@ -64,15 +65,31 @@ func (constHash) ID(_ *pbEnvoyCoreV3.Node) string { return nodeKey }
 // and, because the snapshot version equals the ConfigMap checksum, the operator skips a redundant push when
 // the config is unchanged. If the local config cannot be read (files missing or unparsable), the server
 // starts with an empty snapshot and relies on the operator control channel to push the config via Push.
-func New(cdsFile, ldsFile, versionFile string) (svc.Handler, error) {
+func New(cdsFile, ldsFile, versionFile string) (Interface, error) {
 	cache := cachev3.NewSnapshotCache(true, constHash{}, gcpLogger{})
 
 	i := &impl{
-		ctx:   context.Background(),
-		cache: cache,
+		ctx:      context.Background(),
+		cache:    cache,
+		activity: newActivityCollector(defaultEnvoyAdminAddress),
 	}
 
-	i.server = serverv3.NewServer(i.ctx, cache, nil)
+	// The config stream is served on the same listeners as the control channel, including the external
+	// network one. Envoy reads it over the trusted unix socket; on the network only the operator (a
+	// superuser/server identity) may open it, so an ordinary authenticated user cannot dump the gateway
+	// routing config.
+	i.server = serverv3.NewServer(i.ctx, cache, serverv3.CallbackFuncs{
+		StreamOpenFunc: func(ctx context.Context, _ int64, _ string) error {
+			return requireSuperuser(ctx)
+		},
+		DeltaStreamOpenFunc: func(ctx context.Context, _ int64, _ string) error {
+			return requireSuperuser(ctx)
+		},
+	})
+
+	// Continuously sample the co-located Envoy admin stats so the operator can pull a digested, per-route
+	// activity signal via the Activity RPC without reaching into the gateway pod itself.
+	go i.activity.run(i.ctx)
 
 	version, resources, err := loadLocalSnapshot(cdsFile, ldsFile, versionFile)
 	if err != nil {
@@ -90,15 +107,15 @@ func New(cdsFile, ldsFile, versionFile string) (svc.Handler, error) {
 	return i, nil
 }
 
-var _ svc.Handler = &impl{}
-var _ pbEnvoyConfigV1.EnvoyConfigV1Server = &impl{}
+var _ Interface = &impl{}
 
 type impl struct {
 	pbEnvoyConfigV1.UnsafeEnvoyConfigV1Server
 
-	ctx    context.Context
-	cache  cachev3.SnapshotCache
-	server serverv3.Server
+	ctx      context.Context
+	cache    cachev3.SnapshotCache
+	server   serverv3.Server
+	activity *activityCollector
 
 	lock    sync.Mutex
 	version string
@@ -156,13 +173,45 @@ func (i *impl) Push(ctx context.Context, request *pbEnvoyConfigV1.EnvoyConfigV1P
 	}, nil
 }
 
-// Status returns the version of the snapshot currently served, so the operator can push only on change.
+// Status returns the version of the snapshot currently served, so the operator can push only on change. Like
+// the rest of the control channel it requires a superuser (server) identity.
 func (i *impl) Status(ctx context.Context, _ *pbSharedV1.Empty) (*pbEnvoyConfigV1.EnvoyConfigV1StatusResponse, error) {
+	if err := requireSuperuser(ctx); err != nil {
+		return nil, err
+	}
+
 	i.lock.Lock()
 	defer i.lock.Unlock()
 
 	return &pbEnvoyConfigV1.EnvoyConfigV1StatusResponse{
 		Version: i.version,
+	}, nil
+}
+
+// Activity returns the per-route upstream activity the sidecar has observed on the local Envoy, keyed by the
+// route namespace/name (the cluster alt_stat_name). It requires a superuser (server) identity: the control
+// channel is exposed on the external network listener and only the operator consumes this signal.
+func (i *impl) Activity(ctx context.Context, _ *pbSharedV1.Empty) (*pbEnvoyConfigV1.EnvoyConfigV1ActivityResponse, error) {
+	if err := requireSuperuser(ctx); err != nil {
+		return nil, err
+	}
+
+	snapshot := i.activity.snapshot()
+
+	routes := make(map[string]*pbEnvoyConfigV1.EnvoyConfigV1RouteActivity, len(snapshot))
+	for key, r := range snapshot {
+		a := &pbEnvoyConfigV1.EnvoyConfigV1RouteActivity{
+			Requests: r.requests,
+			Active:   r.active,
+		}
+		if !r.lastRequestAt.IsZero() {
+			a.LastRequest = timestamppb.New(r.lastRequestAt)
+		}
+		routes[key] = a
+	}
+
+	return &pbEnvoyConfigV1.EnvoyConfigV1ActivityResponse{
+		Routes: routes,
 	}, nil
 }
 

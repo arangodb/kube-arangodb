@@ -1,3 +1,9 @@
+---
+layout: page
+title: "Configuration & secrets"
+parent: Design overview
+---
+
 # Configuration & secrets
 
 An ArangoDB cluster has lots of configuration options.

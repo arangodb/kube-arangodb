@@ -13,8 +13,8 @@ is authorized to perform an action on a resource.
 
 ## Service Definition
 
-- [Proto](https://github.com/arangodb/kube-arangodb/blob/1.4.7/integrations/authorization/v1/definition/definition.proto)
-- [Request Messages](https://github.com/arangodb/kube-arangodb/blob/1.4.7/integrations/authorization/v1/definition/request.proto)
+- [Proto](https://github.com/arangodb/kube-arangodb/blob/1.4.8/integrations/authorization/v1/definition/definition.proto)
+- [Request Messages](https://github.com/arangodb/kube-arangodb/blob/1.4.8/integrations/authorization/v1/definition/request.proto)
 
 ## Endpoints
 
@@ -80,7 +80,15 @@ state. Each management call is itself authorized: the caller's token must be gra
 | `rbac:ListRole`, `rbac:GetRole`, `rbac:CreateRole`, `rbac:UpdateRole`, `rbac:DeleteRole` | the role name (empty for List) |
 | `rbac:ListPolicy`, `rbac:GetPolicy`, `rbac:CreatePolicy`, `rbac:UpdatePolicy`, `rbac:DeletePolicy` | the policy name (empty for List) |
 | `rbac:ListUserRoleBinding`, `rbac:AssignUserRole`, `rbac:RemoveUserRole`, `rbac:ReplaceUserRoleScope` | the target user |
-| `rbac:PoolRole`, `rbac:PoolPolicy`, `rbac:PoolUserRoleBinding` | *(empty)* — the streaming pool sidecars use to sync RBAC state |
+| `rbac:ListGroupRoleBinding`, `rbac:AssignGroupRole`, `rbac:RemoveGroupRole`, `rbac:ReplaceGroupRoleScope` | the target group |
+| `rbac:Refresh` | *(empty)* — reloading the RBAC state from the store |
+| `rbac:PoolRole`, `rbac:PoolPolicy`, `rbac:PoolUserRoleBinding`, `rbac:PoolGroupRoleBinding` | *(empty)* — the streaming pool sidecars use to sync RBAC state |
+
+Each pool action covers both streams of its kind of object: the snapshot of the current state and the
+stream of its changes. A workload needs all four to evaluate permissions through its own authorization
+integration; the operator grants them to every
+[`ArangoPermissionToken`](../platform/rbac/tokens.md) through the `managed:system:rbac-sync` role, so they
+do not have to be added to a token's policy.
 
 The `Evaluate` / `EvaluateToken` endpoints above are **not** gated by an `rbac:*` action — they are the
 enforcement primitive other services call to authorize their own operations.

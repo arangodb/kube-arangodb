@@ -30,6 +30,7 @@ deployment: ""
 {{ end }}
 {{ if .Services }}services:
 {{ range $key, $value := .Services }}  {{ $value.Name }}:
+    enabled: true
 {{ if $value.Values }}    values:
 {{ $value.Values | toYaml | indent 6 }}
 {{ else }}    values: {}

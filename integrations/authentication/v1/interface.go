@@ -18,21 +18,16 @@
 // Copyright holder is ArangoDB GmbH, Cologne, Germany
 //
 
-package features
+package v1
 
-func init() {
-	registerFeature(sidecarDebug)
-}
+import (
+	pbAuthenticationV1 "github.com/arangodb/kube-arangodb/integrations/authentication/v1/definition"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+)
 
-var sidecarDebug = &feature{
-	name:             "sidecar-debug",
-	description:      "Run the serving member's authorization/integration sidecar at debug log level (diagnostics only)",
-	enabledByDefault: false,
-	hidden:           true,
-}
+// Interface is the AuthenticationV1 integration service: its gRPC server and the svc.Handler lifecycle.
+type Interface interface {
+	pbAuthenticationV1.AuthenticationV1Server
 
-// SidecarDebug reports whether the internal (authorization/integration) sidecar should run at debug log
-// level. Off by default; intended for diagnostics.
-func SidecarDebug() Feature {
-	return sidecarDebug
+	svc.Handler
 }

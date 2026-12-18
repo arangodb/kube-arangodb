@@ -29,6 +29,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/engine"
 	"sigs.k8s.io/yaml"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
@@ -255,6 +258,28 @@ func Test_generateValuesSchema_UsesChartSchema(t *testing.T) {
 	require.Equal(t, true, noSchema["additionalProperties"], "charts without a schema stay permissive")
 }
 
+// Test_generateValuesSchema_ServiceEnabled ensures the service schema exposes an `enabled`
+// boolean defaulting to true, while still rejecting unknown service keys.
+func Test_generateValuesSchema_ServiceEnabled(t *testing.T) {
+	input := packageChartRenderInput{
+		Name: "r", Version: "1",
+		Services: map[string]packageChartRenderInputService{"gral": {Name: "gral", ChartRef: "c"}},
+	}
+
+	var out map[string]interface{}
+	require.NoError(t, json.Unmarshal(generateValuesSchema(input), &out))
+
+	svc := out["properties"].(map[string]interface{})["services"].(map[string]interface{})["properties"].(map[string]interface{})["gral"].(map[string]interface{})
+	require.Equal(t, false, svc["additionalProperties"], "unknown service keys must stay rejected")
+
+	props := svc["properties"].(map[string]interface{})
+	require.Contains(t, props, "values")
+
+	enabled := props["enabled"].(map[string]interface{})
+	require.Equal(t, "boolean", enabled["type"])
+	require.Equal(t, true, enabled["default"])
+}
+
 // Test_documentedValues covers the per-chart value documentation: flattening to full
 // override paths, descriptions pulled from the chart schema, and stable order.
 func Test_documentedValues(t *testing.T) {
@@ -395,6 +420,7 @@ func Test_packageChartTemplateReadme(t *testing.T) {
 		require.Contains(t, example, "gral: {}")
 		require.Contains(t, example, "no-schem: {}")
 		require.Contains(t, example, "services:")
+		require.Contains(t, example, "enabled: true")
 		require.Contains(t, example, "values: {}")
 		require.Equal(t, 1, goStrings.Count(readme, "A complete `values.yaml`"), "exactly one example block")
 	})
@@ -433,6 +459,90 @@ func readmeExample(t *testing.T, readme string) string {
 	require.True(t, found, "example block must be closed")
 
 	return example
+}
+
+// renderServiceTemplate renders the service resource template end to end: first the Go template
+// into the packaged helm template, then that helm template with the given release values. It
+// returns the rendered manifest for templates/services/<name>.yaml.
+func renderServiceTemplate(t *testing.T, svc packageChartRenderInputServiceTemplate, values map[string]interface{}) string {
+	t.Helper()
+
+	tmpl, err := packageChartTemplateResourceService.RenderBytes(svc)
+	require.NoError(t, err)
+
+	const chartName = "arango-platform-release"
+	manifestPath := "templates/services/" + svc.Name + ".yaml"
+
+	chrt := &chart.Chart{
+		Metadata:  &chart.Metadata{APIVersion: "v2", Name: chartName, Version: "1.0.0"},
+		Templates: []*chart.File{{Name: manifestPath, Data: tmpl}},
+	}
+
+	rv, err := chartutil.ToRenderValues(chrt, values, chartutil.ReleaseOptions{
+		Name:      "rel",
+		Namespace: "ns",
+		IsInstall: true,
+	}, chartutil.DefaultCapabilities)
+	require.NoError(t, err)
+
+	out, err := engine.Render(chrt, rv)
+	require.NoError(t, err)
+
+	return out[chartName+"/"+manifestPath]
+}
+
+// Test_resourceService_EnabledGate ensures a service is rendered by default and whenever
+// services.<name>.enabled is anything but false, and is skipped entirely when it is false.
+func Test_resourceService_EnabledGate(t *testing.T) {
+	svc := packageChartRenderInputServiceTemplate{Name: "gral", ChartRef: "arangodb-gral"}
+
+	withService := func(entry map[string]interface{}) map[string]interface{} {
+		return map[string]interface{}{
+			"deployment": "d",
+			"services":   map[string]interface{}{"gral": entry},
+		}
+	}
+
+	t.Run("enabled true renders the service", func(t *testing.T) {
+		out := renderServiceTemplate(t, svc, withService(map[string]interface{}{"enabled": true}))
+		require.Contains(t, out, "kind: ArangoPlatformService")
+		require.Contains(t, out, "name: arangodb-gral", "chart binding must be rendered")
+	})
+
+	t.Run("enabled absent defaults to rendered", func(t *testing.T) {
+		out := renderServiceTemplate(t, svc, withService(map[string]interface{}{}))
+		require.Contains(t, out, "kind: ArangoPlatformService")
+	})
+
+	t.Run("service entry missing defaults to rendered", func(t *testing.T) {
+		out := renderServiceTemplate(t, svc, map[string]interface{}{
+			"deployment": "d",
+			"services":   map[string]interface{}{},
+		})
+		require.Contains(t, out, "kind: ArangoPlatformService")
+	})
+
+	t.Run("enabled false skips the service", func(t *testing.T) {
+		out := renderServiceTemplate(t, svc, withService(map[string]interface{}{"enabled": false}))
+		// Only the license comment header survives the gate; Helm treats a comment-only
+		// document as empty and creates no resource.
+		require.NotContains(t, out, "kind: ArangoPlatformService")
+		require.NotContains(t, out, "apiVersion:")
+		for _, line := range goStrings.Split(out, "\n") {
+			if l := goStrings.TrimSpace(line); l != "" {
+				require.True(t, goStrings.HasPrefix(l, "#"), "a disabled service must render only comments, got: %q", l)
+			}
+		}
+	})
+
+	t.Run("values are still rendered when enabled", func(t *testing.T) {
+		out := renderServiceTemplate(t, svc, withService(map[string]interface{}{
+			"enabled": true,
+			"values":  map[string]interface{}{"foo": "bar"},
+		}))
+		require.Contains(t, out, "kind: ArangoPlatformService")
+		require.Contains(t, out, "foo: bar", "service value overrides must survive the enabled gate")
+	})
 }
 
 // Test_packageChartTemplateValues_EmptySections ensures a release with no charts or no
@@ -756,11 +866,13 @@ func Test_packageChartTemplateValues_Overrides(t *testing.T) {
 	services := doc["services"].(map[string]interface{})
 
 	withValues := services["withValues"].(map[string]interface{})
+	require.Equal(t, true, withValues["enabled"], "service must default to enabled")
 	vals := withValues["values"].(map[string]interface{})
 	require.EqualValues(t, "bar", vals["foo"], "service override must be rendered, not dropped")
 	require.EqualValues(t, float64(1), vals["nested"].(map[string]interface{})["x"])
 
 	empty := services["empty"].(map[string]interface{})
+	require.Equal(t, true, empty["enabled"], "service must default to enabled")
 	require.NotNil(t, empty["values"], "service without overrides keeps an empty-object values")
 	require.Empty(t, empty["values"], "service without overrides renders {}")
 }

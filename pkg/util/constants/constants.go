@@ -50,6 +50,18 @@ const (
 	PathMountServiceAccount          = "/var/run/secrets/kubernetes.io/serviceaccount"
 	PathMountServiceAccountNamespace = PathMountServiceAccount + "/namespace"
 
+	// SafeToEvictAnnotation is the cluster-autoscaler convention annotation; a pod carrying it with the
+	// value "false" opts out of voluntary eviction.
+	SafeToEvictAnnotation      = "cluster-autoscaler.kubernetes.io/safe-to-evict"
+	SafeToEvictAnnotationFalse = "false"
+
+	// KarpenterDoNotDisruptAnnotation is Karpenter's current opt-out annotation and
+	// KarpenterDoNotEvictAnnotation its deprecated predecessor; a pod carrying either with the value
+	// "true" opts out of voluntary disruption/eviction.
+	KarpenterDoNotDisruptAnnotation = "karpenter.sh/do-not-disrupt"
+	KarpenterDoNotEvictAnnotation   = "karpenter.sh/do-not-evict"
+	DoNotEvictAnnotationTrue        = "true"
+
 	EnvArangoLicenseKey          = "ARANGO_LICENSE_KEY"          // Contains the License Key for the Docker Image
 	EnvArangoSyncMonitoringToken = "ARANGOSYNC_MONITORING_TOKEN" // Constains monitoring token for ArangoSync servers
 
@@ -70,6 +82,11 @@ const (
 
 	SecretCredentialsAccessKey = "accessKey" // Key in Secret used to store an S3 API access key
 	SecretCredentialsSecretKey = "secretKey" // Key in Secret used to store an S3 API secret key
+	// SecretCredentialsS3EnvAuth, when present in the S3 credentials Secret with a truthy value, makes the
+	// platform storage S3 backend resolve credentials through the AWS SDK default chain (environment
+	// variables, EKS Pod Identity, IRSA web identity, instance role) instead of the accessKey/secretKey
+	// pair. It is a Secret-data flag, so enabling it requires no ArangoPlatformStorage API change.
+	SecretCredentialsS3EnvAuth = "AWS_ENV_AUTH"
 
 	SecretCredentialsServiceAccount = "serviceAccount" // Key in Secret used to store an GCS ServiceAccount File
 

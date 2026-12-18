@@ -46,6 +46,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	operatorHTTP "github.com/arangodb/kube-arangodb/pkg/util/http"
 )
 
 func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuration) (pbImplEnvoyAuthV3Shared.AuthHandler, bool, error) {
@@ -145,6 +146,7 @@ func (i *impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, 
 
 	if requestUrl.Path == platformAuthenticationApi.OpenIDRedirectURL {
 		// We got a response, auth flow initiated
+		//nolint:staticcheck // handleOpenIDResponse returns a DeniedResponse (redirect) as a non-nil error carrier by design
 		if err := i.handleOpenIDResponse(ctx, request, requestUrl, cfg, file); err != nil {
 			return err
 		}
@@ -168,6 +170,8 @@ func (i *impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, 
 }
 
 func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID) error {
+	secure := operatorHTTP.CookieSecure(request.GetAttributes().GetRequest().GetHttp().GetScheme())
+
 	var state string
 	if ocfg.Features.GetStateMaxAge() > 0 {
 		stateBytes := make([]byte, 32)
@@ -204,8 +208,9 @@ func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Co
 			Value: (&goHttp.Cookie{
 				Name:     platformAuthenticationApi.OpenIDJWTRedirect,
 				Value:    request.GetAttributes().GetRequest().GetHttp().GetPath(),
-				Secure:   true,
-				SameSite: goHttp.SameSiteNoneMode,
+				Secure:   secure,
+				SameSite: goHttp.SameSiteLaxMode,
+				HttpOnly: true,
 				MaxAge:   60,
 				Path:     "/",
 			}).String(),
@@ -220,8 +225,8 @@ func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Co
 				Value: (&goHttp.Cookie{
 					Name:     platformAuthenticationApi.OpenIDJWTState,
 					Value:    state,
-					Secure:   true,
-					SameSite: goHttp.SameSiteNoneMode,
+					Secure:   secure,
+					SameSite: goHttp.SameSiteLaxMode,
 					HttpOnly: true,
 					MaxAge:   ocfg.Features.GetStateMaxAge(),
 					Path:     "/",
@@ -262,7 +267,10 @@ func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Co
 	})
 }
 
+//nolint:staticcheck // always returns a DeniedResponse (redirect) as a non-nil error carrier by design
 func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, requestUrl *url.URL, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID) error {
+	secure := operatorHTTP.CookieSecure(request.GetAttributes().GetRequest().GetHttp().GetScheme())
+
 	// Validate state parameter against stored cookie for CSRF protection
 	if ocfg.Features.GetStateMaxAge() > 0 {
 		responseState := requestUrl.Query().Get("state")
@@ -311,8 +319,9 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 
 	cookie := goHttp.Cookie{
 		Name:     platformAuthenticationApi.OpenIDJWTSessionID,
-		Secure:   true,
-		SameSite: goHttp.SameSiteNoneMode,
+		Secure:   secure,
+		SameSite: goHttp.SameSiteLaxMode,
+		HttpOnly: true,
 		Expires:  session.Expires(),
 		Path:     "/",
 	}
@@ -356,8 +365,8 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 				Value: (&goHttp.Cookie{
 					Name:     platformAuthenticationApi.OpenIDJWTState,
 					MaxAge:   -1,
-					Secure:   true,
-					SameSite: goHttp.SameSiteNoneMode,
+					Secure:   secure,
+					SameSite: goHttp.SameSiteLaxMode,
 					HttpOnly: true,
 					Path:     "/",
 				}).String(),
@@ -382,6 +391,8 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 }
 
 func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, current *pbImplEnvoyAuthV3Shared.Response, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID) error {
+	secure := operatorHTTP.CookieSecure(request.GetAttributes().GetRequest().GetHttp().GetScheme())
+
 	for _, cookie := range pbImplEnvoyAuthV3Shared.ExtractRequestCookies(request).Filter(func(in *goHttp.Cookie) bool {
 		return in.Name == platformAuthenticationApi.OpenIDJWTSessionID
 	}).Get() {
@@ -416,8 +427,8 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 			// Override the cookie
 			cookie.MaxAge = -1
 			cookie.Path = "/"
-			cookie.SameSite = goHttp.SameSiteNoneMode
-			cookie.Secure = true
+			cookie.SameSite = goHttp.SameSiteLaxMode
+			cookie.Secure = secure
 
 			current.ResponseHeaders = append(current.ResponseHeaders, &pbEnvoyCoreV3.HeaderValueOption{
 				Header: &pbEnvoyCoreV3.HeaderValue{
@@ -433,8 +444,8 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 			// Override the cookie
 			cookie.MaxAge = -1
 			cookie.Path = "/"
-			cookie.SameSite = goHttp.SameSiteNoneMode
-			cookie.Secure = true
+			cookie.SameSite = goHttp.SameSiteLaxMode
+			cookie.Secure = secure
 
 			current.ResponseHeaders = append(current.ResponseHeaders, &pbEnvoyCoreV3.HeaderValueOption{
 				Header: &pbEnvoyCoreV3.HeaderValue{
@@ -452,7 +463,7 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 				continue
 			}
 
-			session, cookie, err := i.handleOpenIDRefresh(ctx, cfg, ocfg, session)
+			session, cookie, err := i.handleOpenIDRefresh(ctx, cfg, ocfg, session, secure)
 			if err != nil {
 				return err
 			}
@@ -475,7 +486,7 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 	return nil
 }
 
-func (i *impl) handleOpenIDRefresh(ctx context.Context, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID, session *Session) (*Session, *goHttp.Cookie, error) {
+func (i *impl) handleOpenIDRefresh(ctx context.Context, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID, session *Session, secure bool) (*Session, *goHttp.Cookie, error) {
 	// Check refresh
 	token, err := cfg.TokenSource(ctx, &session.Token).Token()
 	if err != nil {
@@ -485,8 +496,9 @@ func (i *impl) handleOpenIDRefresh(ctx context.Context, cfg oauth2.Config, ocfg 
 
 	cookie := goHttp.Cookie{
 		Name:     platformAuthenticationApi.OpenIDJWTSessionID,
-		Secure:   true,
-		SameSite: goHttp.SameSiteNoneMode,
+		Secure:   secure,
+		SameSite: goHttp.SameSiteLaxMode,
+		HttpOnly: true,
 		Expires:  token.Expiry.Add(24 * time.Hour),
 		Path:     "/",
 	}

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,10 +25,18 @@ import (
 	"fmt"
 )
 
+// MD5FromString returns the hex MD5 checksum of data.
+//
+// MD5 is not FIPS-approved and panics under GODEBUG=fips140=only. Use it only through the FIPS-gated
+// Checksum helper, which selects SHA-224 when running in FIPS mode.
 func MD5FromString(data string) string {
 	return MD5([]byte(data))
 }
 
+// MD5 returns the hex MD5 checksum of data.
+//
+// MD5 is not FIPS-approved and panics under GODEBUG=fips140=only. Use it only through the FIPS-gated
+// Checksum helper, which selects SHA-224 when running in FIPS mode.
 func MD5(data []byte) string {
 	return fmt.Sprintf("%0x", md5.Sum(data))
 }

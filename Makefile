@@ -36,7 +36,7 @@ else
 	GOBUILDDIR := $(GOPATH)
 endif
 
-GOTOOLCHAIN := auto
+GOTOOLCHAIN := go1.27.4
 export GOTOOLCHAIN
 
 SRCDIR := $(SCRIPTDIR)
@@ -58,8 +58,8 @@ K3D_CLUSTER ?= $(REPONAME)
 
 TEST_BUILD ?= 0
 GOBUILDARGS ?=
-GOBASEVERSION := 1.26.10
-GOVERSION ?= $(GOBASEVERSION)-alpine3.18
+GOBASEVERSION := 1.27.4
+GOVERSION ?= $(GOBASEVERSION)-alpine3.24
 DISTRIBUTION ?= alpine:3.15
 GOCOMPAT := $(shell sed -En 's/^go (.*)$$/\1/p' go.mod)
 
@@ -248,6 +248,7 @@ $$(VBIN_OPERATOR_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main
 
 bin-all: $$(VBIN_OPERATOR_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_OPERATOR_$(_OS)_$(_ARCH))
 endef
 
 define binary_int
@@ -263,6 +264,7 @@ $$(VBIN_INT_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main-int
 
 bin-all: $$(VBIN_INT_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_INT_$(_OS)_$(_ARCH))
 endef
 
 define binary_ops
@@ -278,6 +280,7 @@ $$(VBIN_OPS_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main-ops
 
 bin-all: $$(VBIN_OPS_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_OPS_$(_OS)_$(_ARCH))
 endef
 
 define binary_platform
@@ -293,6 +296,7 @@ $$(VBIN_PLATFORM_$(_OS)_$(_ARCH)): $$(SOURCES) VERSION
 	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build $${GOBUILDARGS} --tags "$$(GOBUILDTAGS)" $$(COMPILE_DEBUG_FLAGS) -installsuffix netgo -gcflags=all="$$(GOBUILDGCFLAGS)" -ldflags "$$(GOBUILDLDFLAGS)" -o $$@ ./cmd/main-platform
 
 bin-all: $$(VBIN_PLATFORM_$(_OS)_$(_ARCH))
+bin-$1-$2: $$(VBIN_PLATFORM_$(_OS)_$(_ARCH))
 endef
 
 $(eval $(call binary,linux,amd64))
@@ -497,11 +501,8 @@ $(BIN): $(VBIN_OPERATOR_LINUX_AMD64) $(VBIN_OPS_LINUX_AMD64) $(VBIN_INT_LINUX_AM
 	@cp "$(VBIN_OPERATOR_LINUX_AMD64)" "$(BIN)"
 	@cp "$(VBIN_OPS_LINUX_AMD64)" "$(BIN_OPS)"
 
-.PHONY: operator-binary-linux-amd64
-operator-binary-linux-amd64: $(VBIN_OPERATOR_LINUX_AMD64)
-
-.PHONY: operator-binary-linux-arm64
-operator-binary-linux-arm64: $(VBIN_OPERATOR_LINUX_ARM64)
+# bin-<os>-<arch> builds every binary released for the platform, see the binary definitions above
+.PHONY: bin-linux-amd64 bin-linux-arm64 bin-darwin-amd64 bin-darwin-arm64 bin-windows-amd64 bin-windows-arm64
 
 .PHONY: docker
 docker: clean check-vars $(VBIN_OPERATOR_LINUX_AMD64) $(VBIN_OPERATOR_LINUX_ARM64)
@@ -531,6 +532,11 @@ endif
 
 # Manifests
 
+# The managed-by label stays Tiller, which the manifests had from helm 2: it is part of the
+# selector of the operator Deployment, which is immutable, so another value would break applying
+# the manifests over an installed version.
+MANIFEST_LABELS_CMD = sed -i 's|app.kubernetes.io/managed-by: Helm$$|app.kubernetes.io/managed-by: Tiller|'
+
 define manifest-generator
 $(eval _TARGET:=$(call LOWER,$1))
 $(eval _ENV:=$(call UPPER_ENV,$1))
@@ -540,6 +546,7 @@ manifests-$(_TARGET)-file: export NAME := $(_TARGET)
 manifests-$(_TARGET)-file: helm
 	@echo Building manifests for $(_ENV) - $$(MANIFESTPATH$(_ENV))
 	@$$(HELM_CMD) $3 > "$$(MANIFESTPATH$(_ENV))"
+	@$$(MANIFEST_LABELS_CMD) "$$(MANIFESTPATH$(_ENV))"
 manifests: manifests-$(_TARGET)-file
 
 .PHONY: manifests-$(_TARGET)-kustomize
@@ -548,6 +555,7 @@ manifests-$(_TARGET)-kustomize: export NAME := $(_TARGET)
 manifests-$(_TARGET)-kustomize: helm
 	@echo Building kustomize manifests for $(_ENV) - $$(KUSTOMIZEPATH$(_ENV))
 	@$$(HELM_CMD) $3 > "$$(KUSTOMIZEPATH$(_ENV))"
+	@$$(MANIFEST_LABELS_CMD) "$$(KUSTOMIZEPATH$(_ENV))"
 manifests: manifests-$(_TARGET)-kustomize
 endef
 
@@ -700,6 +708,13 @@ chart-platform-storage: helm
 
 manifests: chart-platform-storage
 
+# Generates the manifests and the helm charts (bin/charts) as they are released.
+.PHONY: manifests-release
+manifests-release:
+	@MANIFESTSUFFIX=- $(MAKE) manifests HELM="$(GOPATH)/bin/helm" \
+		DOCKERNAMESPACE=arangodb OPERATORIMAGENAME=kube-arangodb-enterprise IMAGETAG=$(VERSION_MAJOR_MINOR_PATCH)
+	@$(MAKE) yamlfmt
+
 .PHONY: manifests-verify
 manifests-verify:
 	$(MAKE) manifest-verify-plain-ce
@@ -833,20 +848,24 @@ deps-reload: tidy init
 .PHONY: init
 init: vendor tools update-generated $(BIN)
 
+# Tools manifests-release needs
+.PHONY: tools-manifests
+tools-manifests:
+	@echo ">> Fetching yamlfmt"
+	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
+	@echo ">> Fetching helm"
+	@GOBIN=$(GOPATH)/bin go install helm.sh/helm/v3/cmd/helm@v3.13.0
+
 .PHONY: tools-min
-tools-min: update-vendor
+tools-min: update-vendor tools-manifests
 	@echo ">> Fetching golangci-lint linter"
-	@GOBIN=$(GOPATH)/bin go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
+	@GOBIN=$(GOPATH)/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 	@echo ">> Fetching goimports"
 	@GOBIN=$(GOPATH)/bin go install golang.org/x/tools/cmd/goimports@v0.38.0
 	@echo ">> Fetching license check"
 	@GOBIN=$(GOPATH)/bin go install github.com/google/addlicense@v1.2.0
-	@echo ">> Fetching yamlfmt"
-	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
 	@echo ">> Fetching protolinter"
 	@GOBIN=$(GOPATH)/bin go install github.com/yoheimuta/protolint/cmd/protolint@v0.56.4
-	@echo ">> Fetching helm"
-	@GOBIN=$(GOPATH)/bin go install helm.sh/helm/v3/cmd/helm@v3.13.0
 
 .PHONY: tools
 tools: tools-min

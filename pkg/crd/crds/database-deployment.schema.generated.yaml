@@ -7107,9 +7107,69 @@ v1:
                   Image is the image to use for the gateway.
                   By default, the image is determined by the operator.
                 type: string
+              logs:
+                description: Logs defines the logging of the gateway
+                properties:
+                  access:
+                    description: Access defines the access log of the gateway
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled setting enables/disables the access log of the gateway.
+                          When enabled, the gateway writes one line per handled request to its standard output.
+                        type: boolean
+                      format:
+                        description: |-
+                          Format defines the format of the access log line, using the Envoy access log command operators.
+                          A new line is added at the end when it is missing.
+                          The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
+                          a running gateway keeps serving its previous configuration, a starting one does not come up.
+                        type: string
+                    type: object
+                type: object
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string
+              upstream:
+                description: Upstream defines how the gateway connects to its destinations
+                properties:
+                  tls:
+                    description: |-
+                      TLS defines the TLS parameters the gateway uses as a client when it connects to a `https` destination.
+                      It applies to every `https` destination of the gateway, the ArangoDB servers included.
+                    properties:
+                      curves:
+                        description: |-
+                          Curves defines the elliptic curves the gateway offers to a `https` destination for the key exchange, in
+                          the order of preference. With TLS 1.2 a destination with an ECDSA certificate is accepted only when the
+                          curve of its key is one of them.
+                          Possible values are:
+                          - `X25519`: Curve25519, not a NIST curve.
+                          - `P-256`: NIST curve P-256 (secp256r1).
+                          - `P-384`: NIST curve P-384 (secp384r1).
+                          - `P-521`: NIST curve P-521 (secp521r1).
+                          When not set, the gateway offers `X25519`, `P-256`, `P-384` and `P-521`. In FIPS 140 mode (the `fips140`
+                          feature of the Operator) it offers the NIST curves `P-256`, `P-384` and `P-521` only, and a list with
+                          any other curve is not accepted.
+                        items:
+                          type: string
+                        type: array
+                      maxVersion:
+                        description: |-
+                          MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+                          It cannot be lower than MinVersion.
+                        enum:
+                          - TLSv1.3
+                          - TLSv1.2
+                        type: string
+                      minVersion:
+                        description: MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+                        enum:
+                          - TLSv1.2
+                          - TLSv1.3
+                        type: string
+                    type: object
+                type: object
             type: object
           gateways:
             description: Gateways contain specification for Gateway pods running in deployment mode `Single` or `Cluster`.
@@ -9401,6 +9461,13 @@ v1:
                   type: object
                 type: array
             type: object
+          hibernate:
+            description: |-
+              Hibernate, when set to true, requests the whole deployment to be hibernated: maintenance mode is
+              enabled, all members are shut down group by group into the Hibernated phase (keeping their volumes),
+              and the deployment's platform Services & Workflows are forced into their hibernated form.
+              Set back to false to wake the deployment up again.
+            type: boolean
           id:
             description: ServerIDGroupSpec contains the specification for Image Discovery image.
             properties:
@@ -10267,6 +10334,8 @@ v1:
                           x-kubernetes-int-or-string: true
                         type: object
                     type: object
+                  restartPolicy:
+                    type: string
                   securityContext:
                     properties:
                       allowPrivilegeEscalation:
@@ -24914,9 +24983,69 @@ v2alpha1:
                   Image is the image to use for the gateway.
                   By default, the image is determined by the operator.
                 type: string
+              logs:
+                description: Logs defines the logging of the gateway
+                properties:
+                  access:
+                    description: Access defines the access log of the gateway
+                    properties:
+                      enabled:
+                        description: |-
+                          Enabled setting enables/disables the access log of the gateway.
+                          When enabled, the gateway writes one line per handled request to its standard output.
+                        type: boolean
+                      format:
+                        description: |-
+                          Format defines the format of the access log line, using the Envoy access log command operators.
+                          A new line is added at the end when it is missing.
+                          The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
+                          a running gateway keeps serving its previous configuration, a starting one does not come up.
+                        type: string
+                    type: object
+                type: object
               timeout:
                 description: Timeout defines default timeout for the upstream actions (if not overridden)
                 type: string
+              upstream:
+                description: Upstream defines how the gateway connects to its destinations
+                properties:
+                  tls:
+                    description: |-
+                      TLS defines the TLS parameters the gateway uses as a client when it connects to a `https` destination.
+                      It applies to every `https` destination of the gateway, the ArangoDB servers included.
+                    properties:
+                      curves:
+                        description: |-
+                          Curves defines the elliptic curves the gateway offers to a `https` destination for the key exchange, in
+                          the order of preference. With TLS 1.2 a destination with an ECDSA certificate is accepted only when the
+                          curve of its key is one of them.
+                          Possible values are:
+                          - `X25519`: Curve25519, not a NIST curve.
+                          - `P-256`: NIST curve P-256 (secp256r1).
+                          - `P-384`: NIST curve P-384 (secp384r1).
+                          - `P-521`: NIST curve P-521 (secp521r1).
+                          When not set, the gateway offers `X25519`, `P-256`, `P-384` and `P-521`. In FIPS 140 mode (the `fips140`
+                          feature of the Operator) it offers the NIST curves `P-256`, `P-384` and `P-521` only, and a list with
+                          any other curve is not accepted.
+                        items:
+                          type: string
+                        type: array
+                      maxVersion:
+                        description: |-
+                          MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+                          It cannot be lower than MinVersion.
+                        enum:
+                          - TLSv1.3
+                          - TLSv1.2
+                        type: string
+                      minVersion:
+                        description: MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+                        enum:
+                          - TLSv1.2
+                          - TLSv1.3
+                        type: string
+                    type: object
+                type: object
             type: object
           gateways:
             description: Gateways contain specification for Gateway pods running in deployment mode `Single` or `Cluster`.
@@ -27208,6 +27337,13 @@ v2alpha1:
                   type: object
                 type: array
             type: object
+          hibernate:
+            description: |-
+              Hibernate, when set to true, requests the whole deployment to be hibernated: maintenance mode is
+              enabled, all members are shut down group by group into the Hibernated phase (keeping their volumes),
+              and the deployment's platform Services & Workflows are forced into their hibernated form.
+              Set back to false to wake the deployment up again.
+            type: boolean
           id:
             description: ServerIDGroupSpec contains the specification for Image Discovery image.
             properties:
@@ -28074,6 +28210,8 @@ v2alpha1:
                           x-kubernetes-int-or-string: true
                         type: object
                     type: object
+                  restartPolicy:
+                    type: string
                   securityContext:
                     properties:
                       allowPrivilegeEscalation:

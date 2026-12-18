@@ -22,6 +22,7 @@ package v1
 
 import (
 	"context"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -33,8 +34,13 @@ import (
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
+
+	"github.com/arangodb/kube-arangodb/pkg/util"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
 // Test_XDS_FastReload proves that a config change propagates to a connected Envoy (ADS client) near
@@ -46,20 +52,12 @@ func Test_XDS_FastReload(t *testing.T) {
 	require.NoError(t, err)
 	i := h.(*impl)
 
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	srv := grpc.NewServer()
-	i.Register(srv)
-	go func() { _ = srv.Serve(lis) }()
-	defer srv.Stop()
+	// Served like the sidecar's trusted unix listener, which is how Envoy reaches the ADS server: every
+	// caller is the local superuser identity.
+	conn := serveADS(t, i, nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	require.NoError(t, err)
-	defer conn.Close()
 
 	stream, err := discoveryservice.NewAggregatedDiscoveryServiceClient(conn).StreamAggregatedResources(ctx)
 	require.NoError(t, err)
@@ -104,4 +102,72 @@ func Test_XDS_FastReload(t *testing.T) {
 	require.Less(t, elapsed, 2*time.Second, "ADS push propagation took too long: %s", elapsed)
 
 	t.Logf("ADS config push propagated to the client in %s", elapsed)
+}
+
+// serveADS serves the integration on a loopback listener guarded by the given authenticator (nil is the
+// trusted, always-superuser authenticator of the unix listener) and returns a client connection to it.
+func serveADS(t *testing.T, i *impl, auth authenticator.Authenticator) *grpc.ClientConn {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	srv := grpc.NewServer(authenticator.NewInterceptorOptions(auth)...)
+	i.Register(srv)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	return conn
+}
+
+// namedUserAuthenticator authenticates every caller as an ordinary named user.
+type namedUserAuthenticator struct{}
+
+func (namedUserAuthenticator) ValidateGRPC(ctx context.Context) (*authenticator.Identity, error) {
+	return &authenticator.Identity{User: util.NewType("alice")}, nil
+}
+
+// requireSentOrClosed accepts the outcome of sending on a stream the server rejects as soon as it is opened:
+// the request is either sent, or finds the stream already closed by the server - which a send reports as
+// io.EOF, the status itself being delivered by the next receive.
+func requireSentOrClosed(t *testing.T, err error) {
+	if err != nil {
+		require.ErrorIs(t, err, io.EOF)
+	}
+}
+
+// Test_XDS_Stream_RequiresSuperuser asserts the gateway config stream cannot be opened by an ordinary
+// authenticated user: on the network listener only the operator (a superuser/server identity) may read it.
+func Test_XDS_Stream_RequiresSuperuser(t *testing.T) {
+	h, err := New("", "", "")
+	require.NoError(t, err)
+
+	conn := serveADS(t, h.(*impl), namedUserAuthenticator{})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	t.Run("State of the world stream", func(t *testing.T) {
+		stream, err := discoveryservice.NewAggregatedDiscoveryServiceClient(conn).StreamAggregatedResources(ctx)
+		require.NoError(t, err)
+
+		requireSentOrClosed(t, stream.Send(&discoveryservice.DiscoveryRequest{Node: &pbEnvoyCoreV3.Node{Id: "intruder"}, TypeUrl: resourcev3.ClusterType}))
+
+		_, err = stream.Recv()
+		require.Error(t, err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+	})
+
+	t.Run("Delta stream", func(t *testing.T) {
+		stream, err := discoveryservice.NewAggregatedDiscoveryServiceClient(conn).DeltaAggregatedResources(ctx)
+		require.NoError(t, err)
+
+		requireSentOrClosed(t, stream.Send(&discoveryservice.DeltaDiscoveryRequest{Node: &pbEnvoyCoreV3.Node{Id: "intruder"}, TypeUrl: resourcev3.ClusterType}))
+
+		_, err = stream.Recv()
+		require.Error(t, err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+	})
 }

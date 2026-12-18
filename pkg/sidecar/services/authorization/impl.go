@@ -26,6 +26,8 @@ import (
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pbImplAuthorizationV1 "github.com/arangodb/kube-arangodb/integrations/authorization/v1"
 	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
@@ -33,11 +35,16 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/pool"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
 	"github.com/arangodb/kube-arangodb/pkg/util/arangod/db"
+	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
 type Authorizer interface {
 	Plugin() pbImplAuthorizationV1Shared.Plugin
+
+	// StrictPlugin is the evaluator for security-critical decisions; it is never permissive.
+	StrictPlugin() pbImplAuthorizationV1Shared.Plugin
 
 	svc.Handler
 }
@@ -100,6 +107,39 @@ func (a *implementation) Plugin() pbImplAuthorizationV1Shared.Plugin {
 	}
 }
 
+// StrictPlugin returns the evaluator for security-critical decisions: minting tokens and managing RBAC
+// itself. Unlike Plugin it is never permissive - in permissive mode an unauthorized (or anonymous) caller
+// is still denied here, because being allowed these would let it become any user (a token for root) or
+// rewrite the rules that are about to be enforced.
+func (a *implementation) StrictPlugin() pbImplAuthorizationV1Shared.Plugin {
+	switch a.authType {
+	case pbImplAuthorizationV1.ConfigurationTypeCentral, pbImplAuthorizationV1.ConfigurationTypeCentralPermissive:
+		return a
+	default:
+		return a.Plugin()
+	}
+}
+
+// authorize authorizes the caller for an RBAC management action with the strict evaluator. A caller without
+// a real identity - none at all, or the anonymous one permissive mode admits - is rejected as
+// Unauthenticated: managing RBAC always requires an authenticated identity.
+func (a *implementation) authorize(ctx context.Context, action, resource string) error {
+	id := authenticator.GetIdentity(ctx)
+	if id.IsAnonymous() {
+		return status.Error(codes.Unauthenticated, "Unauthenticated")
+	}
+
+	return id.EvaluatePermission(ctx, a.StrictPlugin(), action, resource)
+}
+
+// authorizePool authorizes the caller for a stream of the pool service. The snapshot of one kind of RBAC
+// object and the stream of its changes hand out the same objects, so both need the rbac:Pool<Kind> action
+// of that kind. It follows the configured mode (Plugin): permissive mode logs a denial instead of enforcing
+// it, as for every action but minting tokens and managing RBAC.
+func (a *implementation) authorizePool(ctx context.Context, action string) error {
+	return authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), action, "")
+}
+
 func (a *implementation) Health(ctx context.Context) svc.HealthState {
 	if !a.roles.Ready() || !a.policies.Ready() || !a.userRoleBindings.Ready() || !a.groupRoleBindings.Ready() {
 		return svc.Unhealthy
@@ -112,11 +152,71 @@ func (a *implementation) Register(registrar *grpc.Server) {
 	sidecarSvcAuthzDefinition.RegisterAuthorizationAPIServer(registrar, a)
 }
 
+// InitService schedules a one-time migration of role-binding storage keys from the legacy
+// "<subject>:<role>" format to the current length-prefixed format. Bindings written through the API before
+// the upgrade keep the old key, which the length-prefixed lookup no longer matches, so without this they
+// would silently stop granting their role. It runs in the background once the binding pools have loaded and
+// is idempotent (keys already in the current format are untouched).
+func (a *implementation) InitService(_ svc.Service) error {
+	go a.migrateLegacyBindingKeys(shutdown.Context())
+	return nil
+}
+
+func (a *implementation) migrateLegacyBindingKeys(ctx context.Context) {
+	for !(a.userRoleBindings.Ready() && a.groupRoleBindings.Ready()) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+
+	a.rekeyLegacyBindings(ctx, a.userRoleBindings)
+	a.rekeyLegacyBindings(ctx, a.groupRoleBindings)
+}
+
+func (a *implementation) rekeyLegacyBindings(ctx context.Context, p pool.Pooler[*sidecarSvcAuthzTypes.UserRoleBinding]) {
+	for key, binding := range p.Copy() {
+		if ctx.Err() != nil {
+			return
+		}
+
+		if binding == nil {
+			continue
+		}
+
+		newKey, ok := sidecarSvcAuthzTypes.LegacyRoleBindingKey(key, binding.GetRole())
+		if !ok {
+			continue
+		}
+
+		if _, _, err := p.Create(ctx, newKey, binding); err != nil && !pool.IsPoolAlreadyExistsError(err) {
+			logger.Err(err).Str("from", key).Str("to", newKey).Warn("Unable to migrate legacy role binding key")
+			continue
+		}
+
+		if _, err := p.Delete(ctx, key); err != nil && !pool.IsPoolNotFound(err) {
+			logger.Err(err).Str("key", key).Warn("Unable to remove legacy role binding key after migration")
+			continue
+		}
+
+		logger.Str("from", key).Str("to", newKey).Info("Migrated legacy role binding key to the length-prefixed format")
+	}
+}
+
 func (a *implementation) Gateway(ctx context.Context, mux *runtime.ServeMux, conn *grpc.ClientConn) error {
 	return sidecarSvcAuthzDefinition.RegisterAuthorizationAPIHandler(ctx, mux, conn)
 }
 
 func (a *implementation) APIRefresh(ctx context.Context, _ *sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest) (*sidecarSvcAuthzDefinition.AuthorizationAPIRefreshResponse, error) {
+	if err := a.Health(ctx).Require(); err != nil {
+		return nil, err
+	}
+
+	if err := a.authorize(ctx, "rbac:Refresh", ""); err != nil {
+		return nil, err
+	}
+
 	if err := a.Refresh(ctx); err != nil {
 		return nil, err
 	}

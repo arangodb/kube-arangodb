@@ -36,6 +36,7 @@ import (
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/types"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
+	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	arangoClientSet "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned"
 	platform "github.com/arangodb/kube-arangodb/pkg/handlers/platform"
 	"github.com/arangodb/kube-arangodb/pkg/logging"
@@ -166,22 +167,83 @@ func (h *handler) Timeout() time.Duration {
 func (h *handler) handle(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformService, status *platformApi.ArangoPlatformServiceStatus) (bool, error) {
 	changed, err := operator.HandleP3WithCondition(ctx, &status.Conditions, platformApi.ReadyCondition, item, extension, status, h.HandleSpecValidity, h.HandleDeployment)
 
-	// Reflect the requested hibernation state after the reconcile chain has updated the release.
-	if updateHibernatedCondition(&status.Conditions, extension.Spec.IsHibernated()) {
+	// Reflect the hibernation state: Hibernating tracks the request, while Hibernated tracks the
+	// effective state, which honors the chart-requirement dependency order - the service does not
+	// hibernate while something still depends on it, and does not wake while something it requires is
+	// still hibernated. The Hibernated condition is what gates passing the hibernated flag to the chart.
+	// The request is the service's own spec.hibernate OR the parent deployment's spec.hibernate, so a
+	// deployment-level hibernate pulls its services down (in dependency order) and wakes them back up.
+	hibernate := extension.Spec.IsHibernated() || h.deploymentHibernate(ctx, extension)
+
+	if updateHibernatingCondition(&status.Conditions, hibernate) {
+		changed = true
+	}
+
+	if updateHibernatedCondition(&status.Conditions, h.evaluateHibernated(item, extension, status, hibernate)) {
 		changed = true
 	}
 
 	return changed, err
 }
 
-// updateHibernatedCondition reflects the requested hibernation state on the Hibernated status condition.
-func updateHibernatedCondition(conditions *api.ConditionList, hibernated bool) bool {
+// deploymentHibernate reports whether the parent ArangoDeployment requests hibernation. A
+// deployment-level spec.hibernate forces the service to hibernate regardless of its own spec.hibernate.
+// Any lookup failure (missing reference, not found) is treated as "not hibernating".
+func (h *handler) deploymentHibernate(ctx context.Context, extension *platformApi.ArangoPlatformService) bool {
+	if !features.Hibernate().Enabled() {
+		return false
+	}
+
+	if extension.Spec.Deployment == nil {
+		return false
+	}
+
+	depl, err := h.client.DatabaseV1().ArangoDeployments(extension.GetNamespace()).Get(ctx, extension.Spec.Deployment.GetName(), meta.GetOptions{})
+	if err != nil {
+		return false
+	}
+
+	return depl.Spec.IsHibernate()
+}
+
+// updateHibernatingCondition reflects the requested hibernation state on the Hibernating status condition.
+func updateHibernatingCondition(conditions *api.ConditionList, hibernating bool) bool {
 	reason, message := "Running", "Hibernation not requested"
+	if hibernating {
+		reason, message = "Hibernating", "Hibernation requested"
+	}
+
+	return conditions.Update(platformApi.HibernatingCondition, hibernating, reason, message)
+}
+
+// updateHibernatedCondition reflects whether the service has settled into its effective hibernated state on
+// the Hibernated status condition.
+func updateHibernatedCondition(conditions *api.ConditionList, hibernated bool) bool {
+	reason, message := "Running", "Not hibernated"
 	if hibernated {
-		reason, message = "Hibernated", "Hibernation requested"
+		reason, message = "Hibernated", "Hibernated"
 	}
 
 	return conditions.Update(platformApi.HibernatedCondition, hibernated, reason, message)
+}
+
+// evaluateHibernated returns the effective Hibernated state for the service, honoring the chart-requirement
+// dependency order across the services and workflows sharing the cache.
+func (h *handler) evaluateHibernated(item operation.Item, extension *platformApi.ArangoPlatformService, status *platformApi.ArangoPlatformServiceStatus, hibernate bool) bool {
+	var requirements platformApi.ChartDetailsPlatformRequirements
+	if info := status.ChartInfo; info != nil {
+		requirements = info.Details.GetPlatform().GetRequirements()
+	}
+
+	return platform.EvaluateHibernated(h.Cache, platform.HibernationSubject{
+		Kind:       item.Kind,
+		Namespace:  item.Namespace,
+		Name:       item.Name,
+		Chart:      extension.Spec.Chart.GetName(),
+		Requires:   platform.CustomRequirementCharts(requirements),
+		Hibernate:  hibernate,
+		Hibernated: status.Conditions.IsTrue(platformApi.HibernatedCondition),
+	})
 }
 
 func (h *handler) HandleSpecValidity(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformService, status *platformApi.ArangoPlatformServiceStatus) (bool, error) {
@@ -386,7 +448,9 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 			Deployment: types.ServicePlatformDeployment{
 				Name: depl.GetName(),
 			},
-			Hibernated: extension.Spec.IsHibernated(),
+			// The effective hibernated state, condition-gated and honoring chart-requirement ordering.
+			// The parent deployment's hibernate is already folded into that condition (see handle).
+			Hibernated: status.Conditions.IsTrue(platformApi.HibernatedCondition),
 		},
 	}.Values()
 	if err != nil {

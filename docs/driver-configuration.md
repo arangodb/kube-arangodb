@@ -1,3 +1,9 @@
+---
+layout: page
+title: Configuring your driver for ArangoDB access
+parent: How to ...
+---
+
 # Configuring your driver for ArangoDB access
 
 In this chapter you'll learn how to configure a driver for accessing

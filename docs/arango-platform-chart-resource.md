@@ -2,6 +2,7 @@
 layout: page
 parent: Custom resources overview
 title: ArangoPlatformChart
+grand_parent: Resources
 ---
 
 # ArangoPlatformChart Custom Resource

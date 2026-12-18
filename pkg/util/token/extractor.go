@@ -24,12 +24,42 @@ import (
 	"time"
 
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 )
+
+// ErrPathRestrictedToken is returned when a token that is limited to specific request paths (the
+// allowed_paths claim) is presented as a caller identity.
+var ErrPathRestrictedToken = errors.Errorf("path-restricted token can not be used as an identity")
+
+// IsPathRestricted reports whether the claims limit the token to specific request paths (the allowed_paths
+// claim, honoured by arangod). Such a token - e.g. the metrics exporter token or the probe tokens embedded
+// in the Pod spec - is only valid for those ArangoDB endpoints: it carries no username, so accepting it as
+// an identity elsewhere would promote it to a superuser. A claim of an unexpected type is treated as
+// restricted, so a malformed token fails closed.
+func IsPathRestricted(claims Claims) bool {
+	v, ok := claims[ClaimAllowedPaths]
+	if !ok || v == nil {
+		return false
+	}
+
+	switch o := v.(type) {
+	case []string:
+		return len(o) > 0
+	case []interface{}:
+		return len(o) > 0
+	default:
+		return true
+	}
+}
 
 func extractTokenDetails(cache Secret, t string) (*string, []string, time.Duration, error) {
 	p, err := cache.Validate(t)
 	if err != nil {
 		return nil, nil, 0, err
+	}
+
+	if IsPathRestricted(p.Claims()) {
+		return nil, nil, 0, ErrPathRestrictedToken
 	}
 
 	var user *string

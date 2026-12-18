@@ -25,6 +25,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pbImplAuthorizationV1 "github.com/arangodb/kube-arangodb/integrations/authorization/v1"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
@@ -165,5 +167,111 @@ func Test_API_RefreshesPools(t *testing.T) {
 		_, err := a.APIListGroupRoleBindings(ctx, &sidecarSvcAuthzDefinition.AuthorizationAPIGroupRequest{Group: "admins"})
 		require.NoError(t, err)
 		require.Equal(t, 1, groupRoleBindings.refreshN)
+	})
+}
+
+// Test_APIRefresh_Authorization asserts that the management refresh endpoint enforces the same
+// permission check as every other management endpoint: an unauthenticated caller is rejected and
+// no pool is refreshed, while an authorized caller refreshes all backing pools.
+func Test_APIRefresh_Authorization(t *testing.T) {
+	t.Run("Rejected without identity", func(t *testing.T) {
+		a, policies, roles, userRoleBindings, groupRoleBindings := newRefreshTestImpl()
+
+		_, err := a.APIRefresh(context.Background(), &sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest{})
+		require.Error(t, err)
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+
+		require.Equal(t, 0, policies.refreshN)
+		require.Equal(t, 0, roles.refreshN)
+		require.Equal(t, 0, userRoleBindings.refreshN)
+		require.Equal(t, 0, groupRoleBindings.refreshN)
+	})
+
+	t.Run("Refreshes all pools when authorized", func(t *testing.T) {
+		ctx := authenticator.WithIdentity(context.Background(), &authenticator.Identity{User: util.NewType("test-user")})
+
+		a, policies, roles, userRoleBindings, groupRoleBindings := newRefreshTestImpl()
+
+		_, err := a.APIRefresh(ctx, &sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest{})
+		require.NoError(t, err)
+
+		require.Equal(t, 1, policies.refreshN)
+		require.Equal(t, 1, roles.refreshN)
+		require.Equal(t, 1, userRoleBindings.refreshN)
+		require.Equal(t, 1, groupRoleBindings.refreshN)
+	})
+}
+
+// newModeTestImpl builds an implementation with empty pools running in the given mode.
+func newModeTestImpl(authType pbImplAuthorizationV1.ConfigurationType) (*implementation, *fakePooler[*sidecarSvcAuthzTypes.Policy]) {
+	a, policies, _, _, _ := newRefreshTestImpl()
+	a.authType = authType
+
+	return a, policies
+}
+
+// Test_Management_StrictInPermissiveMode asserts RBAC management is authorized strictly even while RBAC runs
+// in permissive mode: permissive mode relaxes ordinary authorization, but a caller without credentials (the
+// anonymous identity) or without an RBAC grant must not be able to read or rewrite the rules that are about
+// to be enforced.
+func Test_Management_StrictInPermissiveMode(t *testing.T) {
+	anonymous := authenticator.WithIdentity(context.Background(), &authenticator.Identity{User: util.NewType(authenticator.AnonymousUser)})
+	named := authenticator.WithIdentity(context.Background(), &authenticator.Identity{User: util.NewType("alice")})
+	superuser := authenticator.WithIdentity(context.Background(), &authenticator.Identity{})
+
+	t.Run("Anonymous caller is unauthenticated", func(t *testing.T) {
+		a, policies := newModeTestImpl(pbImplAuthorizationV1.ConfigurationTypeCentralPermissive)
+
+		_, err := a.APIRefresh(anonymous, &sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest{})
+		require.Error(t, err)
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+		require.Equal(t, 0, policies.refreshN)
+
+		_, err = a.APICreatePolicy(anonymous, &sidecarSvcAuthzDefinition.AuthorizationAPIPolicyRequest{Name: "p"})
+		require.Error(t, err)
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+	})
+
+	t.Run("Named caller without an RBAC grant is denied", func(t *testing.T) {
+		a, policies := newModeTestImpl(pbImplAuthorizationV1.ConfigurationTypeCentralPermissive)
+
+		_, err := a.APIRefresh(named, &sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest{})
+		require.Error(t, err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Equal(t, 0, policies.refreshN)
+
+		_, err = a.APICreatePolicy(named, &sidecarSvcAuthzDefinition.AuthorizationAPIPolicyRequest{Name: "p"})
+		require.Error(t, err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+	})
+
+	t.Run("Superuser is allowed", func(t *testing.T) {
+		a, policies := newModeTestImpl(pbImplAuthorizationV1.ConfigurationTypeCentralPermissive)
+
+		_, err := a.APIRefresh(superuser, &sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest{})
+		require.NoError(t, err)
+		require.Equal(t, 1, policies.refreshN)
+	})
+
+	t.Run("Ordinary authorization stays permissive", func(t *testing.T) {
+		a, _ := newModeTestImpl(pbImplAuthorizationV1.ConfigurationTypeCentralPermissive)
+
+		// The same named caller is allowed by the mode-following evaluator used for everything else.
+		require.NoError(t, authenticator.GetIdentity(named).EvaluatePermission(named, a.Plugin(), "meta:Get", "key"))
+		// ... and denied by the strict one.
+		err := authenticator.GetIdentity(named).EvaluatePermission(named, a.StrictPlugin(), "meta:Get", "key")
+		require.Error(t, err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+	})
+
+	t.Run("Enforced mode is unchanged", func(t *testing.T) {
+		a, _ := newModeTestImpl(pbImplAuthorizationV1.ConfigurationTypeCentral)
+
+		_, err := a.APIRefresh(named, &sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest{})
+		require.Error(t, err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+		_, err = a.APIRefresh(superuser, &sidecarSvcAuthzDefinition.AuthorizationAPIRefreshRequest{})
+		require.NoError(t, err)
 	})
 }

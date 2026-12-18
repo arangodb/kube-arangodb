@@ -20,6 +20,7 @@ import (
 	schedulerPodResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/pod/resources"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
+	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -137,7 +138,24 @@ func NewIntegrationEnablement(integrations ...Integration) (*schedulerApi.Profil
 	}, nil
 }
 
-func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentStatus, image *schedulerContainerResourcesApi.Image, integration *schedulerIntegrationApi.Sidecar, profiles ...*schedulerApi.ProfileTemplate) (*schedulerApi.ProfileTemplate, error) {
+// integrationContainer builds the integration sidecar container spec, merging the default template, the
+// computed spec and any user override. When native is true it marks the container as a native sidecar
+// (RestartPolicy=Always) as the final step, so the profile render routes it to the pod's init containers (and
+// the marker survives a user-supplied Core).
+func integrationContainer(image *schedulerContainerResourcesApi.Image, c, user *schedulerContainerApi.Container, native bool) schedulerContainerApi.Container {
+	m := util.TypeOrDefault(k8sutil.CreateDefaultContainerTemplate(image).With(c).With(user))
+
+	if native {
+		if m.Core == nil {
+			m.Core = &schedulerContainerResourcesApi.Core{}
+		}
+		m.Core.RestartPolicy = util.NewType(core.ContainerRestartPolicyAlways)
+	}
+
+	return m
+}
+
+func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentStatus, image *schedulerContainerResourcesApi.Image, integration *schedulerIntegrationApi.Sidecar, native bool, profiles ...*schedulerApi.ProfileTemplate) (*schedulerApi.ProfileTemplate, error) {
 	// Arguments
 
 	exePath := k8sutil.BinaryPath()
@@ -165,6 +183,16 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 		options.Add("--database.auth", shared.ClusterJWTSecretVolumeMountDir)
 	}
 	options.Add("--services.gateway.enabled", true)
+
+	// When the pass-sidecar-debug-options feature is enabled, propagate the operator's own --log.level to the
+	// injected sidecar, so a single operator-level setting (e.g. --log.level=debug, or --log.level=grpc-service=debug
+	// for just the sidecar->central proxy trace) turns on debug logging here too. Off by default - the sidecar
+	// follows its own default level, matching the internal authorization sidecar (internal_sidecar.go).
+	if features.PassSidecarDebugOptions().Enabled() {
+		for _, lvl := range logging.ConfiguredLevels() {
+			options.Add("--log.level", lvl)
+		}
+	}
 
 	// Envs
 
@@ -199,16 +227,12 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 	// integration sidecar profile.
 	envs = append(envs, securityModeEnvs(spec, status)...)
 
-	// Sign the integration's client connection to the central authorization service with a local
-	// superuser (server) token from the mounted cluster JWT (the same secret used for --database.auth),
-	// mirroring the serving member's sidecar. Without it the authz pool client falls back to empty
-	// authentication and the central service rejects it with "Unauthorized".
-	if spec.IsAuthenticated() {
-		envs = append(envs, core.EnvVar{
-			Name:  utilConstants.INTEGRATION_ARANGO_JWT_FOLDER.String(),
-			Value: shared.ClusterJWTSecretVolumeMountDir,
-		})
-	}
+	// INTEGRATION_ARANGO_JWT_FOLDER (the cluster JWT used to sign the integration's client connection to
+	// the central service) is set by the authentication v1 integration profile, co-located with the
+	// volume it depends on - not here on the shared integration container. Setting it here applied it to
+	// every integration even when the authentication integration (and its mounted cluster JWT) is absent
+	// (e.g. when the deployment is served by the central service), pointing it at an unmounted path and
+	// failing every proxied call with Unauthenticated.
 
 	c := schedulerContainerApi.Container{
 		Core: &schedulerContainerResourcesApi.Core{
@@ -280,7 +304,7 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 				},
 			},
 			Containers: map[string]schedulerContainerApi.Container{
-				ContainerName: util.TypeOrDefault(k8sutil.CreateDefaultContainerTemplate(image).With(&c).With(integration.GetContainer())),
+				ContainerName: integrationContainer(image, &c, integration.GetContainer(), native),
 			},
 		},
 		Pod: &schedulerPodApi.Pod{

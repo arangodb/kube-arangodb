@@ -2,8 +2,9 @@
 layout: page
 has_children: true
 title: Custom resources overview
-nav_order: 4
+nav_order: 1
 has_toc: false
+parent: Resources
 ---
 
 # Custom resources overview

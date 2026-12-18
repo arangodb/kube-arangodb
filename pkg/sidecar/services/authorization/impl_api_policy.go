@@ -37,7 +37,7 @@ func (a *implementation) APIListPolicy(ctx context.Context, request *pbSharedV1.
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ListPolicy", ""); err != nil {
+	if err := a.authorize(ctx, "rbac:ListPolicy", ""); err != nil {
 		return nil, err
 	}
 
@@ -58,7 +58,7 @@ func (a *implementation) APIGetPolicy(ctx context.Context, request *sidecarSvcAu
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:GetPolicy", request.GetName()); err != nil {
+	if err := a.authorize(ctx, "rbac:GetPolicy", request.GetName()); err != nil {
 		return nil, err
 	}
 
@@ -83,7 +83,7 @@ func (a *implementation) APIDeletePolicy(ctx context.Context, request *sidecarSv
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:DeletePolicy", request.GetName()); err != nil {
+	if err := a.authorize(ctx, "rbac:DeletePolicy", request.GetName()); err != nil {
 		return nil, err
 	}
 
@@ -112,7 +112,7 @@ func (a *implementation) APICreatePolicy(ctx context.Context, request *sidecarSv
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:CreatePolicy", request.GetName()); err != nil {
+	if err := a.authorize(ctx, "rbac:CreatePolicy", request.GetName()); err != nil {
 		return nil, err
 	}
 
@@ -150,7 +150,7 @@ func (a *implementation) APIUpdatePolicy(ctx context.Context, request *sidecarSv
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:UpdatePolicy", request.GetName()); err != nil {
+	if err := a.authorize(ctx, "rbac:UpdatePolicy", request.GetName()); err != nil {
 		return nil, err
 	}
 

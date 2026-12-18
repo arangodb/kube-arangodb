@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,18 +18,16 @@
 // Copyright holder is ArangoDB GmbH, Cologne, Germany
 //
 
-package v1
+package v2
 
-import "time"
+import (
+	pbSchedulerV2 "github.com/arangodb/kube-arangodb/integrations/scheduler/v2/definition"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+)
 
-type Configuration struct {
-	Debug ConfigurationDebug `json:"debug,omitempty"`
-}
+// Interface is the SchedulerV2 integration service: its gRPC server and the svc.Handler lifecycle.
+type Interface interface {
+	pbSchedulerV2.SchedulerV2Server
 
-type ConfigurationDebug struct {
-	Enabled bool `json:"enabled,omitempty"`
-
-	Path string `json:"path,omitempty"`
-
-	Timeout time.Duration `json:"timeout,omitempty"`
+	svc.Handler
 }

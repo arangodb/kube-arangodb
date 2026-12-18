@@ -1,0 +1,39 @@
+---
+layout: page
+title: FIPS 140 Mode
+parent: List of all features
+nav_order: 58
+grand_parent: Resources
+---
+
+# FIPS 140 Mode
+
+## Feature Description
+
+The `fips140` feature (`--deployment.feature.fips140`) is the operator's single switch for FIPS 140 / NIST-compatible behaviour. Its default follows the Go runtime FIPS mode as reported by `crypto/fips140.Enabled()`:
+
+- When the operator binary runs with `GODEBUG=fips140=on` or `GODEBUG=fips140=only`, the feature is **enabled by default**.
+- Otherwise it is **disabled by default**.
+
+The default can be forced either way with the feature flag (`--deployment.feature.fips140=true|false`).
+
+Other compliance-sensitive behaviour can base its default on this feature, so enabling FIPS mode aligns the related NIST-compatible behaviour without having to set each flag individually.
+
+**Note on the two Go FIPS modes:** under `fips140=on` the FIPS 140-3 validated crypto module is used but non-approved algorithms (e.g. MD5, SHA-1) still function; under `fips140=only` those non-approved algorithms are refused (they error or panic). `crypto/fips140.Enabled()` — and therefore this feature's default — is true for both.
+
+**Scope:** this gate governs operator *policy* behaviour that keys off FIPS mode. It does not replace the runtime crypto-capability checks in the low-level utilities (resource-name and content checksums, encryption): those select FIPS-approved algorithms based directly on `crypto/fips140.Enabled()` so that they never diverge from what the runtime actually permits.
+
+**Benefits:**
+- One switch to align the operator's compliance-sensitive behaviour with the runtime FIPS mode.
+- Sensible default: no extra flags needed when the binary is already built/run for FIPS.
+- A single feature other NIST/FIPS-oriented features can depend on.
+
+| Property | Value |
+|:--- |:--- |
+| Operator version | `1.5.0`+ |
+| ArangoDB version | >= 3.8.0 |
+| Kubernetes | Any |
+| Edition | Community, Enterprise |
+| State | Alpha |
+| Enabled by default | Only in FIPS mode (`GODEBUG=fips140=on`/`only`) |
+| Feature flag | `--deployment.feature.fips140` |

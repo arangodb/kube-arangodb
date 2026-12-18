@@ -54,6 +54,16 @@ func (p ProfileTemplates) Merge() *ProfileTemplate {
 }
 
 func (p ProfileTemplates) RenderOnTemplate(pod *core.PodTemplateSpec) error {
+	return p.renderOnTemplate(pod, false)
+}
+
+// RenderOnTemplateWithInitContainers behaves like RenderOnTemplate but additionally applies the generic
+// (container.all) template to the pod's init containers.
+func (p ProfileTemplates) RenderOnTemplateWithInitContainers(pod *core.PodTemplateSpec) error {
+	return p.renderOnTemplate(pod, true)
+}
+
+func (p ProfileTemplates) renderOnTemplate(pod *core.PodTemplateSpec, includeInitContainers bool) error {
 	t := p.Merge()
 
 	// Apply  ArangoSchedulerPod Spec
@@ -61,9 +71,18 @@ func (p ProfileTemplates) RenderOnTemplate(pod *core.PodTemplateSpec) error {
 		return errors.Wrapf(err, "Error while rendering ArangoSchedulerPod")
 	}
 
+	// Native sidecars (containers marked with RestartPolicy=Always) are routed to the init containers, so the
+	// kubelet starts them before and tears them down after the regular containers (letting a Job's pod complete).
+	var nativeSidecars []string
+
 	if c := t.GetContainer(); c != nil {
 		for v := range c.Containers {
-			if kresources.GetContainerIDByName(pod.Spec.Containers, v) == -1 {
+			if c.Containers[v].IsNativeSidecar() {
+				if kresources.GetContainerIDByName(pod.Spec.InitContainers, v) == -1 {
+					pod.Spec.InitContainers = append(pod.Spec.InitContainers, core.Container{Name: v})
+				}
+				nativeSidecars = append(nativeSidecars, v)
+			} else if kresources.GetContainerIDByName(pod.Spec.Containers, v) == -1 {
 				pod.Spec.Containers = append(pod.Spec.Containers, core.Container{Name: v})
 			}
 		}
@@ -72,6 +91,18 @@ func (p ProfileTemplates) RenderOnTemplate(pod *core.PodTemplateSpec) error {
 	// Apply Generic Containers Spec
 	if err := t.GetContainer().ApplyGeneric(pod); err != nil {
 		return errors.Wrapf(err, "Error while rendering ArangoSchedulerPod")
+	}
+
+	// Apply Generic Spec to Init Containers (opt-in), or - when not opted in - to just the native sidecars we
+	// routed to the init containers, so they still receive the shared container.all template.
+	if includeInitContainers {
+		if err := t.GetContainer().ApplyGenericInit(pod); err != nil {
+			return errors.Wrapf(err, "Error while rendering ArangoSchedulerPod init containers")
+		}
+	} else if len(nativeSidecars) > 0 {
+		if err := t.GetContainer().ApplyGenericInitNamed(pod, nativeSidecars...); err != nil {
+			return errors.Wrapf(err, "Error while rendering ArangoSchedulerPod native sidecars")
+		}
 	}
 
 	// Apply Containers Spec

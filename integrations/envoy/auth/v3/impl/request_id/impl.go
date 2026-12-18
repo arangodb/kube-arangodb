@@ -28,25 +28,42 @@ import (
 	"k8s.io/apimachinery/pkg/util/uuid"
 
 	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
+	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 )
 
 func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuration) (pbImplEnvoyAuthV3Shared.AuthHandler, bool, error) {
-	return impl{}, true, nil
+	return impl{
+		configuration: configuration,
+	}, true, nil
 }
 
 type impl struct {
+	configuration pbImplEnvoyAuthV3Shared.Configuration
 }
 
 func (a impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, current *pbImplEnvoyAuthV3Shared.Response) error {
 	var header = pbEnvoyCoreV3.HeaderValueOption{
 		Header: &pbEnvoyCoreV3.HeaderValue{
 			Key:   utilConstants.EnvoyRequestIDHeader,
-			Value: string(uuid.NewUUID()),
+			Value: a.requestID(request),
 		},
 	}
 	current.Headers = append(current.Headers, &header)
 	current.ResponseHeaders = append(current.ResponseHeaders, &header)
 
 	return nil
+}
+
+// requestID returns the identifier to stamp on the request. When the ALB integration is active and
+// the Application Load Balancer already supplied its per-request trace id, that value is reused so the
+// platform request id lines up with the load-balancer logs; otherwise a fresh id is generated.
+func (a impl) requestID(request *pbEnvoyAuthV3.CheckRequest) string {
+	if a.configuration.Auth.Enabled && a.configuration.Auth.Type == "ALB" {
+		if trace := request.GetAttributes().GetRequest().GetHttp().GetHeaders()[platformAuthenticationApi.ALBTraceHeader]; trace != "" {
+			return trace
+		}
+	}
+
+	return string(uuid.NewUUID())
 }

@@ -2,6 +2,7 @@
 layout: page
 title: arangodb_operator_rebalancer_moves_generated
 parent: List of available metrics
+grand_parent: Resources
 ---
 
 # arangodb_operator_rebalancer_moves_generated (Counter)
