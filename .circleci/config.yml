@@ -39,6 +39,11 @@ parameters:
   role-prefix:
     type: string
     default: "arn:aws:iam::889010145541:role/circleci-project"
+  # The Go module proxy (go_proxy): Athens in the circleci namespace of the cluster the
+  # self-hosted runners are on, keeping the modules in its own S3 bucket.
+  go-proxy:
+    type: string
+    default: "http://athens-proxy.circleci.svc.cluster.local"
   image-base:
     type: string
     default: "ubuntu:24.04"
@@ -127,6 +132,15 @@ commands:
           name: Compute dev image tag
           command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)${CIRCLE_TAG:+-release}" >> "$BASH_ENV"
 
+  # Takes the Go modules, and the Go toolchain GOTOOLCHAIN downloads, through the Athens module
+  # proxy. If Athens fails, on any error, from proxy.golang.org as before.
+  go_proxy:
+    description: Take the Go modules through the Athens module proxy.
+    steps:
+      - run:
+          name: Set up the Go module proxy
+          command: echo "export GOPROXY='<< pipeline.parameters.go-proxy >>|https://proxy.golang.org,direct'" >> "$BASH_ENV"
+
   setup_docker:
     description: Start a local dockerd on the self-hosted privileged runner.
     steps:
@@ -176,6 +190,7 @@ jobs:
     steps:
       - checkout
       - check_release_tag
+      - go_proxy
       - run:
           name: Build binaries (<< parameters.os >>/<< parameters.arch >>)
           # A preview reports x.y.z, as it is the release later.
@@ -210,6 +225,7 @@ jobs:
     steps:
       - checkout
       - check_release_tag
+      - go_proxy
       - run:
           name: Install helm and yamlfmt
           command: make tools-manifests
@@ -645,6 +661,7 @@ jobs:
     steps:
       - run: apt-get update && apt-get install -y unzip
       - checkout
+      - go_proxy
       - run:
           name: Run Vendor
           command: make vendor tools-min init
