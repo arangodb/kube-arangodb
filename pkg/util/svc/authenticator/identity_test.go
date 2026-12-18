@@ -53,6 +53,22 @@ func Test_Identity_GetUser(t *testing.T) {
 	require.Equal(t, "alice", (&Identity{User: util.NewType("alice")}).GetUser())
 }
 
+func Test_Identity_IsAnonymous(t *testing.T) {
+	require.False(t, (*Identity)(nil).IsAnonymous())
+	require.False(t, (&Identity{}).IsAnonymous(), "a superuser (no username) is not anonymous")
+	require.False(t, (&Identity{User: util.NewType("root")}).IsAnonymous())
+	require.True(t, (&Identity{User: util.NewType(AnonymousUser)}).IsAnonymous())
+
+	// The identity Anonymous resolves for a caller without credentials is the anonymous one.
+	id, err := Anonymous(noIdentity{}).ValidateGRPC(context.Background())
+	require.NoError(t, err)
+	require.True(t, id.IsAnonymous())
+}
+
+type noIdentity struct{}
+
+func (noIdentity) ValidateGRPC(ctx context.Context) (*Identity, error) { return nil, nil }
+
 func Test_Identity_GetGroups(t *testing.T) {
 	var nilID *Identity
 	require.Nil(t, nilID.GetGroups(), "nil identity has no groups")

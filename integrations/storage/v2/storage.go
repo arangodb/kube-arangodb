@@ -24,6 +24,7 @@ import (
 	"context"
 	"io"
 	"os"
+	goStrings "strings"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
@@ -65,6 +66,21 @@ type implementation struct {
 	pbStorageV2.UnimplementedStorageV2Server
 }
 
+// validatePath rejects an object path with a parent ("..") or current (".") directory element. The storage
+// backends build the object key by joining the configured bucket prefix with the path and cleaning the
+// result, so such an element would address an object other than the one the path names: one outside the
+// prefix the caller is authorized for (authorization is evaluated on the path as given), or outside the
+// deployment's bucket prefix altogether.
+func validatePath(path string) error {
+	for _, element := range goStrings.Split(path, "/") {
+		if element == ".." || element == "." {
+			return status.Errorf(codes.InvalidArgument, "path must not contain '%s' elements", element)
+		}
+	}
+
+	return nil
+}
+
 func (i *implementation) Name() string {
 	return pbStorageV2.Name
 }
@@ -96,6 +112,10 @@ func (i *implementation) WriteObject(server pbStorageV2.StorageV2_WriteObjectSer
 	if path == "" {
 		log.Debug("path missing")
 		return status.Error(codes.InvalidArgument, "path missing")
+	}
+
+	if err := validatePath(path); err != nil {
+		return err
 	}
 
 	wd, err := i.io.Write(ctx, path)
@@ -156,6 +176,10 @@ func (i *implementation) ReadObject(req *pbStorageV2.StorageV2ReadObjectRequest,
 		return status.Errorf(codes.InvalidArgument, "path missing")
 	}
 
+	if err := validatePath(path); err != nil {
+		return err
+	}
+
 	rd, err := i.io.Read(ctx, path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -200,6 +224,10 @@ func (i *implementation) HeadObject(ctx context.Context, req *pbStorageV2.Storag
 		return nil, status.Error(codes.InvalidArgument, "path missing")
 	}
 
+	if err := validatePath(path); err != nil {
+		return nil, err
+	}
+
 	info, err := i.io.Head(ctx, path)
 	if err != nil {
 		log.Err(err).Debug("getObjectInfo failed")
@@ -226,6 +254,10 @@ func (i *implementation) DeleteObject(ctx context.Context, req *pbStorageV2.Stor
 		return nil, status.Error(codes.InvalidArgument, "path missing")
 	}
 
+	if err := validatePath(path); err != nil {
+		return nil, err
+	}
+
 	deleted, err := i.io.Delete(ctx, path)
 	if err != nil {
 		log.Err(err).Debug("deleteObject failed")
@@ -243,6 +275,10 @@ func (i *implementation) ListObjects(req *pbStorageV2.StorageV2ListObjectsReques
 	log := logger.Str("func", "ReadObject").Str("path", req.GetPath().GetPath())
 	ctx := server.Context()
 	path := req.GetPath().GetPath()
+
+	if err := validatePath(path); err != nil {
+		return err
+	}
 
 	lister, err := i.io.List(ctx, path)
 	if err != nil {

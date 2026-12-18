@@ -22,7 +22,6 @@ package authorization
 
 import (
 	"context"
-	"fmt"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -35,12 +34,7 @@ import (
 
 // userRoleBindingKey returns the storage key for a user-role binding.
 func userRoleBindingKey(user, role string) string {
-	return fmt.Sprintf("%s:%s", user, role)
-}
-
-// userRoleBindingPrefix returns the prefix for all bindings of a user.
-func userRoleBindingPrefix(user string) string {
-	return user + ":"
+	return sidecarSvcAuthzTypes.RoleBindingKey(user, role)
 }
 
 func (a *implementation) APIListUserRoleBindings(ctx context.Context, request *sidecarSvcAuthzDefinition.AuthorizationAPIUserRequest) (*sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingListResponse, error) {
@@ -48,7 +42,7 @@ func (a *implementation) APIListUserRoleBindings(ctx context.Context, request *s
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ListUserRoleBinding", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:ListUserRoleBinding", request.GetUser()); err != nil {
 		return nil, err
 	}
 
@@ -60,13 +54,15 @@ func (a *implementation) APIListUserRoleBindings(ctx context.Context, request *s
 		return nil, status.Error(codes.InvalidArgument, "User cannot be empty")
 	}
 
-	prefix := userRoleBindingPrefix(request.GetUser())
 	allItems := a.userRoleBindings.Items()
 
 	var bindings []*sidecarSvcAuthzTypes.UserRoleBinding
 	for _, name := range allItems {
-		if len(name) > len(prefix) && name[:len(prefix)] == prefix {
-			if binding, _, ok := a.userRoleBindings.Item(name); ok && binding != nil {
+		if binding, _, ok := a.userRoleBindings.Item(name); ok && binding != nil {
+			// Match on the exact (user, role) key rather than a "user:" prefix: role names may contain
+			// ':', so a prefix scan would also return bindings of a different user whose name is a prefix
+			// of this key (e.g. user "root:managed" picking up "root"'s bindings).
+			if name == userRoleBindingKey(request.GetUser(), binding.GetRole()) {
 				bindings = append(bindings, binding)
 			}
 		}
@@ -82,7 +78,7 @@ func (a *implementation) APIAssignUserRole(ctx context.Context, request *sidecar
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:AssignUserRole", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:AssignUserRole", request.GetUser()); err != nil {
 		return nil, err
 	}
 
@@ -133,7 +129,7 @@ func (a *implementation) APIRemoveUserRole(ctx context.Context, request *sidecar
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:RemoveUserRole", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:RemoveUserRole", request.GetUser()); err != nil {
 		return nil, err
 	}
 
@@ -170,7 +166,7 @@ func (a *implementation) APIReplaceUserRoleScope(ctx context.Context, request *s
 		return nil, err
 	}
 
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), "rbac:ReplaceUserRoleScope", request.GetUser()); err != nil {
+	if err := a.authorize(ctx, "rbac:ReplaceUserRoleScope", request.GetUser()); err != nil {
 		return nil, err
 	}
 

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -52,10 +52,16 @@ func (c *ConfigDestinationType) Get() ConfigDestinationType {
 	}
 }
 
-func (c *ConfigDestinationType) RenderUpstreamTransportSocket(protocol *ConfigDestinationProtocol, config ConfigDestinationTLS) (*pbEnvoyCoreV3.TransportSocket, error) {
+func (c *ConfigDestinationType) RenderUpstreamTransportSocket(protocol *ConfigDestinationProtocol, config ConfigDestinationTLS, options *ConfigOptionsUpstreamTLS) (*pbEnvoyCoreV3.TransportSocket, error) {
 	if c.Get() == ConfigDestinationTypeHTTPS {
+		params, err := options.Render()
+		if err != nil {
+			return nil, err
+		}
+
 		tlsConfig, err := anypb.New(&tlsApi.UpstreamTlsContext{
 			CommonTlsContext: &tlsApi.CommonTlsContext{
+				TlsParams:     params,
 				AlpnProtocols: []string{protocol.ALPN().String()},
 				ValidationContextType: &tlsApi.CommonTlsContext_ValidationContext{
 					ValidationContext: &tlsApi.CertificateValidationContext{

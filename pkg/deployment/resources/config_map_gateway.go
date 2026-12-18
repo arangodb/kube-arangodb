@@ -65,13 +65,19 @@ func (r *Resources) ensureGatewayConfig(ctx context.Context, cachedStatus inspec
 	}
 
 	if r.context.GetStatus().Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
+		// When RBAC is enforced, the management API (/_management/permissions/...) must not be reachable by
+		// unauthenticated callers through the gateway: force auth on the route so the gateway rejects anonymous
+		// requests before they reach the sidecar (the sidecar's own listeners also authenticate, as defense in
+		// depth). Outside enforced RBAC the route stays open, preserving existing behaviour.
+		mgmtAuthRequired := features.CentralServices().Enabled() && features.RBACEnforced().Enabled()
+
 		cfg.Destinations[utilConstants.ManagementDestination] = gateway.ConfigDestination{
 			Type:  util.NewType(util.BoolSwitch(r.context.GetSpec().TLS.IsSecure(), gateway.ConfigDestinationTypeHTTPS, gateway.ConfigDestinationTypeHTTP)),
 			Match: util.NewType(gateway.ConfigMatchPrefix),
 			Path:  util.NewType(utilConstants.ManagementDestination),
 			AuthExtension: &gateway.ConfigAuthZExtension{
 				AuthZExtension: map[string]string{
-					pbImplEnvoyAuthV3Shared.AuthConfigAuthRequiredKey: pbImplEnvoyAuthV3Shared.AuthConfigKeywordFalse,
+					pbImplEnvoyAuthV3Shared.AuthConfigAuthRequiredKey: util.BoolSwitch[string](mgmtAuthRequired, pbImplEnvoyAuthV3Shared.AuthConfigKeywordTrue, pbImplEnvoyAuthV3Shared.AuthConfigKeywordFalse),
 					pbImplEnvoyAuthV3Shared.AuthConfigAuthPassModeKey: string(networkingApi.ArangoRouteSpecAuthenticationPassModePass),
 				},
 			},
@@ -350,6 +356,50 @@ func (r *Resources) ensureGatewayConfigMap(ctx context.Context, cachedStatus ins
 	return nil
 }
 
+// gatewayConfigOptions returns the gateway options defined by the deployment spec.
+func gatewayConfigOptions(spec api.DeploymentSpec) (*gateway.ConfigOptions, error) {
+	options := &gateway.ConfigOptions{
+		MergeSlashes:    util.NewType(true),
+		WebSocketsHTTP2: util.NewType(features.GatewayWebSockets().Enabled()),
+		// Follow the deployment switch the ArangoDB servers use for their own listen address.
+		DisableIPv6: util.NewType(spec.IsDisableIPv6()),
+	}
+
+	// The TLS parameters towards https destinations: spec.gateway.upstream.tls.
+	upstreamTLS, err := gatewayUpstreamTLSOptions(spec.Gateway.GetUpstream().GetTLS(), features.FIPS140().Enabled())
+	if err != nil {
+		return nil, err
+	}
+	options.UpstreamTLS = upstreamTLS
+
+	// The access log is opt-in: spec.gateway.logs.access.enabled. The line format comes from the spec as
+	// well, which defines the default one.
+	if access := spec.Gateway.GetLogs().GetAccess(); access.IsEnabled() {
+		options.AccessLog = util.NewType(true)
+		options.AccessLogFormat = util.NewType(access.GetFormat())
+	}
+
+	return options, nil
+}
+
+// gatewayUpstreamTLSOptions returns the TLS parameters the gateway uses towards its https destinations:
+// TLS 1.2 up to TLS 1.3 unless the spec narrows the range, and the curves of the spec. Without curves in the
+// spec the default ones are used, which are limited to the NIST curves in FIPS 140 mode. In that mode curves
+// of the spec which are not NIST curves are refused, so they never reach the gateway.
+func gatewayUpstreamTLSOptions(spec *api.DeploymentSpecGatewayUpstreamTLS, fips140 bool) (*gateway.ConfigOptionsUpstreamTLS, error) {
+	if fips140 {
+		if err := spec.ValidateFIPS140(); err != nil {
+			return nil, errors.Wrapf(err, "spec.gateway.upstream.tls")
+		}
+	}
+
+	return &gateway.ConfigOptionsUpstreamTLS{
+		MinVersion: util.NewType(spec.GetMinVersion()),
+		MaxVersion: util.NewType(spec.GetMaxVersion()),
+		Curves:     spec.GetCurves(fips140),
+	}, nil
+}
+
 func (r *Resources) renderServingServices(cachedStatus inspectorInterface.Inspector) []string {
 	spec := r.context.GetSpec()
 
@@ -405,10 +455,11 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 	var cfg gateway.Config
 
-	cfg.Options = &gateway.ConfigOptions{
-		MergeSlashes:    util.NewType(true),
-		WebSocketsHTTP2: util.NewType(features.GatewayWebSockets().Enabled()),
+	options, err := gatewayConfigOptions(spec)
+	if err != nil {
+		return nil, gateway.Config{}, err
 	}
+	cfg.Options = options
 
 	cfg.IntegrationSidecar = gateway.ConfigDestinationTargetUnix{
 		Path: path.Join(utilConstants.SidecarUnixSocketMountPath, utilConstants.SidecarUnixSocketMountFile),
@@ -474,6 +525,12 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 		}
 	}
 
+	// When RBAC is actively enforced (the authorization sidecar runs in Central mode) every request
+	// must carry an identity to authorize, so routes reject unauthenticated callers regardless of the
+	// route's own authentication.type.
+	rbacEnforced := features.CentralServices().Enabled() && features.RBACEnforced().Enabled() &&
+		r.context.GetStatus().Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled)
+
 	// Check ArangoRoutes
 	cfg.Destinations = gateway.ConfigDestinations{}
 	if c, err := cachedStatus.ArangoRoute().V1Beta1(); err == nil {
@@ -498,6 +555,11 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 					log.Warn("ArangoRoute Route Path not defined")
 					return nil
 				}
+
+				// Emit the cluster's upstream stats under the owning ArangoRoute's namespace/name
+				// (alt_stat_name) instead of the opaque hashed cluster name, so per-route gateway
+				// traffic is attributable to the route.
+				dest.AltStatName = util.NewType(fmt.Sprintf("%s/%s", at.GetNamespace(), at.GetName()))
 
 				switch target.Type {
 				case networkingApi.ArangoRouteStatusTargetRedirectType:
@@ -552,7 +614,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 					dest.Timeout = target.Timeout.DeepCopy()
 					dest.AuthExtension = &gateway.ConfigAuthZExtension{
 						AuthZExtension: map[string]string{
-							pbImplEnvoyAuthV3Shared.AuthConfigAuthRequiredKey: util.BoolSwitch[string](target.Authentication.Type.Get() == networkingApi.ArangoRouteSpecAuthenticationTypeRequired, pbImplEnvoyAuthV3Shared.AuthConfigKeywordTrue, pbImplEnvoyAuthV3Shared.AuthConfigKeywordFalse),
+							pbImplEnvoyAuthV3Shared.AuthConfigAuthRequiredKey: util.BoolSwitch[string](gatewayRouteAuthRequired(target.Authentication.Type.Get(), rbacEnforced), pbImplEnvoyAuthV3Shared.AuthConfigKeywordTrue, pbImplEnvoyAuthV3Shared.AuthConfigKeywordFalse),
 							pbImplEnvoyAuthV3Shared.AuthConfigAuthPassModeKey: string(target.Authentication.PassMode),
 						},
 					}
@@ -623,4 +685,11 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 	}
 
 	return &inventory, cfg, nil
+}
+
+// gatewayRouteAuthRequired reports whether the gateway must reject unauthenticated requests to a user
+// route. Authentication is required when the route opted in with authentication.type=required, or when
+// RBAC is enforced - in that case every request needs an identity to authorize against.
+func gatewayRouteAuthRequired(authType networkingApi.ArangoRouteSpecAuthenticationType, rbacEnforced bool) bool {
+	return authType == networkingApi.ArangoRouteSpecAuthenticationTypeRequired || rbacEnforced
 }

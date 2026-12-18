@@ -33,6 +33,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	ugrpc "github.com/arangodb/kube-arangodb/pkg/util/grpc"
 	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
@@ -78,6 +79,13 @@ func (p *service) Dial(opts ...grpc.DialOption) (*grpc.ClientConn, error) {
 	defer p.lock.Unlock()
 	if p.starter == nil {
 		return nil, errors.Errorf("server not initialized")
+	}
+
+	// Internal service-to-service clients authenticate as the server (superuser), so they pass an
+	// auth-enforcing unix listener. The HTTP gateway uses the internal dial (below) and is not given this
+	// token, so a forwarded caller token is preserved.
+	if p.cfg.ServerToken != "" {
+		opts = append(ugrpc.TokenAuthInterceptors(p.cfg.ServerToken), opts...)
 	}
 
 	return p.dial(p.starter.Address(), p.starter.Unix(), opts...)
@@ -164,11 +172,20 @@ func newService(cfg Configuration, handlers ...Handler) (*service, error) {
 	// The network server enforces the configured authenticator.
 	q.grpc.network = grpc.NewServer(append(append([]grpc.ServerOption{}, opts...), authenticator.NewInterceptorOptions(cfg.Authenticator)...)...)
 	if unix := cfg.Unix; unix != "" {
-		// The unix socket is a trusted, local-only (filesystem-gated) transport for in-process
-		// service-to-service calls. It must not enforce the network authenticator, otherwise strict
-		// (rbac-enforced) mode rejects these internal calls (e.g. authorization.v1 -> authentication.v1
-		// Validate) with Unauthorized.
-		q.grpc.unix = grpc.NewServer(append(append([]grpc.ServerOption{}, opts...), authenticator.NewInterceptorOptions(authenticator.NewAlwaysAuthenticator())...)...)
+		// By default the unix socket is a trusted, local-only (filesystem-gated) transport for in-process
+		// service-to-service calls and must not enforce the network authenticator, otherwise strict
+		// (rbac-enforced) mode would reject these internal calls (e.g. authorization.v1 ->
+		// authentication.v1 Validate, or Envoy's ADS subscription) with Unauthorized.
+		//
+		// When AuthenticateUnix is set, the unix listener instead enforces the configured authenticator:
+		// internal clients then authenticate with cfg.ServerToken (set up by Dial), and any HTTP request
+		// forwarded onto the socket must carry a valid caller token. This closes the gap where a
+		// network-exposed HTTP gateway forwarding onto the trusted socket let every caller act as superuser.
+		unixAuth := authenticator.NewAlwaysAuthenticator()
+		if cfg.AuthenticateUnix {
+			unixAuth = cfg.Authenticator
+		}
+		q.grpc.unix = grpc.NewServer(append(append([]grpc.ServerOption{}, opts...), authenticator.NewInterceptorOptions(unixAuth)...)...)
 	}
 
 	q.handlers = handlers

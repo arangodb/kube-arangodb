@@ -25,6 +25,10 @@ import (
 	"fmt"
 	"io"
 	"path"
+	goStrings "strings"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pbLinkV1 "github.com/arangodb/kube-arangodb/integrations/link/v1/definition"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
@@ -68,11 +72,10 @@ func (i *implementation) UpdateJobStatus(ctx context.Context, req *pbLinkV1.Upda
 }
 
 func (i *implementation) UploadFile(ctx context.Context, req *pbLinkV1.UploadFileRequest) (*pbLinkV1.UploadFileResponse, error) {
-	if req.GetJobId() == "" || req.GetName() == "" {
-		return nil, fmt.Errorf("job_id and name are required")
+	filePath, err := jobFilePath(i.linkID, req.GetJobId(), req.GetName())
+	if err != nil {
+		return nil, err
 	}
-
-	filePath := path.Join(FileStorePath(i.linkID, req.GetJobId()), req.GetName())
 
 	writer, err := i.storage.WriteObject(ctx)
 	if err != nil {
@@ -135,13 +138,11 @@ func (i *implementation) BatchUploadFiles(stream pbLinkV1.LinkV1Internal_BatchUp
 				return err
 			}
 
-			jobID := req.GetJobId()
-			if jobID == "" {
-				return fmt.Errorf("job_id must be set on the first chunk of each file")
+			filePath, err := jobFilePath(i.linkID, req.GetJobId(), name)
+			if err != nil {
+				return err
 			}
 
-			filePath := path.Join(FileStorePath(i.linkID, jobID), name)
-			var err error
 			currentWriter, err = i.storage.WriteObject(stream.Context())
 			if err != nil {
 				return err
@@ -180,4 +181,28 @@ func (i *implementation) BatchUploadFiles(stream pbLinkV1.LinkV1Internal_BatchUp
 func (i *implementation) UpdateInfo(ctx context.Context, info *pbLinkV1.LinkInfo) (*pbSharedV1.Empty, error) {
 	i.info = info
 	return &pbSharedV1.Empty{}, nil
+}
+
+// jobFilePath returns the storage path of a file uploaded for a job. The job id and the file name come
+// from the caller, so both are checked to keep the result inside the job's own directory
+// (/links/<linkID>/<jobID>/): the job id must be a single path element and the cleaned path must not
+// escape that directory (e.g. through ".."), otherwise an upload could overwrite objects of another job,
+// another link or anything else in the storage bucket.
+func jobFilePath(linkID, jobID, name string) (string, error) {
+	if jobID == "" || name == "" {
+		return "", status.Error(codes.InvalidArgument, "job_id and name are required")
+	}
+
+	if jobID == "." || jobID == ".." || goStrings.ContainsAny(jobID, "/\\") {
+		return "", status.Error(codes.InvalidArgument, "job_id is not a valid job id")
+	}
+
+	base := FileStorePath(linkID, jobID)
+
+	filePath := path.Join(base, name)
+	if !goStrings.HasPrefix(filePath, base) {
+		return "", status.Error(codes.InvalidArgument, "name must stay within the job directory")
+	}
+
+	return filePath, nil
 }

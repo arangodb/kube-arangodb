@@ -127,6 +127,38 @@ var predefinedRoles = []predefinedRole{
 	},
 }
 
+// systemRole is an operator-managed role that is not part of the catalog offered to customers: the
+// operator creates it and binds it itself (see permission.ManagedSystemPrefix).
+type systemRole struct {
+	// Name is the short, hyphenated role identifier, e.g. "rbac-sync".
+	Name string
+
+	// Description is the human-readable description of the role.
+	Description string
+
+	// Statements are attached to the role through an operator-managed policy of the same name.
+	Statements []*sidecarSvcAuthzTypes.PolicyStatement
+}
+
+// systemRoles are the system roles created in every deployment's authorization sidecar.
+var systemRoles = []systemRole{
+	{
+		// The authorization integration of a Pod evaluates permissions on a copy of the RBAC state that it
+		// syncs from the pool service, which needs these actions. The ArangoPermissionToken handler binds
+		// the user of every token to this role, so a workload can evaluate permissions whatever its token
+		// is otherwise allowed to do.
+		Name:        permission.SystemRoleRBACSync,
+		Description: "Syncs the RBAC state (policies, roles and bindings) a workload needs to evaluate permissions. Bound by the operator to every permission token.",
+		Statements: []*sidecarSvcAuthzTypes.PolicyStatement{
+			{
+				Effect:    sidecarSvcAuthzTypes.Effect_Allow,
+				Actions:   permission.RBACPoolActions(),
+				Resources: []string{"*"},
+			},
+		},
+	},
+}
+
 // managedRBACClient opens an authorization sidecar client for the deployment. `enabled` is
 // false (with a nil client) when the deployment does not run the gateway/authorization
 // sidecar. The returned close function must be called when the client is no longer needed.
@@ -143,7 +175,7 @@ func managedRBACClient(kube kubernetes.Interface, depl *api.ArangoDeployment) (s
 	return sidecarSvcAuthzDefinition.NewAuthorizationAPIClient(conn), conn.Close, true, nil
 }
 
-// syncRBACPermissions ensures the operator-managed predefined roles exist in the authorization
+// syncRBACPermissions ensures the operator-managed predefined and system roles exist in the authorization
 // sidecar and match their canonical definition, merged with any policies customers have attached
 // through ArangoPermissionPolicyRoleBindings. `boundPolicies` returns the sidecar policy names
 // attached to a role by such bindings. It is idempotent - missing objects are created and
@@ -160,7 +192,31 @@ func syncRBACPermissions(ctx context.Context, conn sidecarSvcAuthzDefinition.Aut
 		}
 	}
 
+	for _, role := range systemRoles {
+		if err := ensureSystemRole(ctx, conn, role); err != nil {
+			return err
+		}
+	}
+
 	return nil
+}
+
+// ensureSystemRole ensures a system role and the policy bundled with it (both share the role name) exist
+// and match their definition.
+func ensureSystemRole(ctx context.Context, conn sidecarSvcAuthzDefinition.AuthorizationAPIClient, r systemRole) error {
+	name := permission.ManagedSystemRoleName(r.Name)
+
+	if err := ensureManagedPolicy(ctx, conn, name, &sidecarSvcAuthzTypes.Policy{
+		Description: r.Description,
+		Statements:  r.Statements,
+	}); err != nil {
+		return err
+	}
+
+	return ensureManagedRole(ctx, conn, name, &sidecarSvcAuthzTypes.Role{
+		Description: r.Description,
+		Policies:    []string{name},
+	})
 }
 
 func ensurePredefinedRole(ctx context.Context, conn sidecarSvcAuthzDefinition.AuthorizationAPIClient, r predefinedRole, boundPolicies []string) error {

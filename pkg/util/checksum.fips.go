@@ -20,7 +20,7 @@
 
 package util
 
-import "crypto/fips140"
+import "github.com/arangodb/kube-arangodb/pkg/util/fips"
 
 // Checksum returns a hex content checksum. In FIPS mode it uses SHA-224; otherwise MD5.
 //
@@ -28,7 +28,7 @@ import "crypto/fips140"
 // operators, so an upgrade does not change them and trigger a spurious re-apply, while remaining
 // FIPS-approved under GODEBUG=fips140=only, where MD5 is refused.
 func Checksum(data []byte) string {
-	if fips140.Enabled() {
+	if fips.Enabled() {
 		return SHA224(data)
 	}
 	return MD5(data)
@@ -46,7 +46,7 @@ func ChecksumFromString(data string) string {
 // upgrade does not rename existing pods and resources, while remaining FIPS-approved under
 // GODEBUG=fips140=only, where SHA-1 is refused.
 func ShortHash(data []byte) string {
-	if fips140.Enabled() {
+	if fips.Enabled() {
 		return SHA256(data)[:6]
 	}
 	return SHA1(data)[:6]

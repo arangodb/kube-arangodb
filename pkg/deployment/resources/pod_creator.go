@@ -650,10 +650,72 @@ func RenderArangoPod(ctx context.Context, cachedStatus inspectorInterface.Inspec
 		}
 	}
 
+	// Make the operator feature flags visible to every container, not just arangod: mount the feature
+	// ConfigMap as an (optional) envFrom source into all sidecars - operator-managed and profile-injected
+	// alike (e.g. the central-services integration sidecar). Runs after profile rendering so injected sidecars
+	// are already present. arangod already references it (see ArangoDContainer.GetEnvs), so it is deduplicated.
+	mountFeaturesConfigMap(&p)
+
 	return &core.Pod{
 		ObjectMeta: p.ObjectMeta,
 		Spec:       p.Spec,
 	}, nil
+}
+
+// mountFeaturesConfigMap appends the operator feature ConfigMap as an optional envFrom source to every
+// container - and every native sidecar - that does not already reference it, so all sidecars can read the
+// operator's feature flags. Native sidecars are init containers with the Always restart policy; plain init
+// containers are left untouched.
+func mountFeaturesConfigMap(p *core.PodTemplateSpec) {
+	src := core.EnvFromSource{
+		ConfigMapRef: &core.ConfigMapEnvSource{
+			LocalObjectReference: core.LocalObjectReference{
+				Name: features.ConfigMapName(),
+			},
+			// Optional: the ConfigMap may not exist yet when the operator first starts.
+			Optional: util.NewType[bool](true),
+		},
+	}
+
+	for i := range p.Spec.Containers {
+		// Skip the reserved "server" main container: it manages its own envFrom (the arangod server adds the
+		// feature ConfigMap in ArangoDContainer.GetEnvs; the image-discovery and gateway server containers
+		// keep their own). This function only augments sidecars.
+		if p.Spec.Containers[i].Name == shared.ServerContainerName {
+			continue
+		}
+		if containerHasFeaturesConfigMap(&p.Spec.Containers[i]) {
+			continue
+		}
+		p.Spec.Containers[i].EnvFrom = append(p.Spec.Containers[i].EnvFrom, src)
+	}
+
+	for i := range p.Spec.InitContainers {
+		if !isNativeSidecar(&p.Spec.InitContainers[i]) {
+			continue
+		}
+		if containerHasFeaturesConfigMap(&p.Spec.InitContainers[i]) {
+			continue
+		}
+		p.Spec.InitContainers[i].EnvFrom = append(p.Spec.InitContainers[i].EnvFrom, src)
+	}
+}
+
+// isNativeSidecar reports whether an init container is a Kubernetes native sidecar (an init container with
+// the Always restart policy, kept running for the pod lifetime), as opposed to a plain init container.
+func isNativeSidecar(c *core.Container) bool {
+	return c.RestartPolicy != nil && *c.RestartPolicy == core.ContainerRestartPolicyAlways
+}
+
+// containerHasFeaturesConfigMap reports whether the container already references the feature ConfigMap via
+// an envFrom ConfigMap source (e.g. the arangod container, which adds it directly).
+func containerHasFeaturesConfigMap(c *core.Container) bool {
+	for _, e := range c.EnvFrom {
+		if e.ConfigMapRef != nil && e.ConfigMapRef.Name == features.ConfigMapName() {
+			return true
+		}
+	}
+	return false
 }
 
 // CreateArangoPod creates a new Pod with container provided by parameter 'containerCreator'

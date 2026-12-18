@@ -435,6 +435,23 @@ features:
     releases:
       - operatorVersion: 1.5.0
         state: Production
+  - name: Native Sidecars
+    doc: docs/features/native_sidecars.md
+    enabled: false
+    flag: --deployment.feature.native-sidecars
+    remarks: Runs the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready
+    releases:
+      - operatorVersion: 1.5.0
+        kubernetesVersion: ">= 1.29.0"
+        state: Alpha
+  - name: Hibernate
+    doc: docs/features/hibernate.md
+    enabled: false
+    flag: --deployment.feature.hibernate
+    remarks: Honors spec.hibernate on an ArangoDeployment - enables maintenance mode, shuts members down group by group into the Hibernated phase, and forces the deployment's platform Services and Workflows into their hibernated form
+    releases:
+      - operatorVersion: 1.5.0
+        state: Alpha
   - name: SchedulerV2 Workflow Integration
     doc: docs/features/schedulerv2_workflow_integration.md
     enabled: false
@@ -464,6 +481,14 @@ features:
     enabled: false
     flag: --deployment.feature.apply-profile-all-to-init-containers
     remarks: Also apply the ArangoProfile container.all template to init containers, not only to regular containers
+    releases:
+      - operatorVersion: 1.5.0
+        state: Alpha
+  - name: FIPS 140 Mode
+    doc: docs/features/fips140.md
+    enabled: false
+    flag: --deployment.feature.fips140
+    remarks: "Defaults to the Go runtime FIPS mode (GODEBUG=fips140=on or only): enabled by default when the binary runs in FIPS mode, disabled otherwise; overridable with the flag"
     releases:
       - operatorVersion: 1.5.0
         state: Alpha

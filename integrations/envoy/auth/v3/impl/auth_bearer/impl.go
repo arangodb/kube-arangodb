@@ -33,6 +33,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/strings"
+	utilToken "github.com/arangodb/kube-arangodb/pkg/util/token"
 )
 
 func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuration) (pbImplEnvoyAuthV3Shared.AuthHandler, bool, error) {
@@ -68,6 +69,10 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 		}
 
 		if !resp.GetIsValid() {
+			if resp.GetMessage() == utilToken.ErrPathRestrictedToken.Error() {
+				return pbImplEnvoyAuthV3Shared.ResponseAuth{}, util.Default[time.Time](), errPathRestrictedToken
+			}
+
 			return pbImplEnvoyAuthV3Shared.ResponseAuth{}, util.Default[time.Time](), errors.Errorf("Invalid Token: %s", resp.GetMessage())
 		}
 
@@ -83,6 +88,10 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 
 	return z, true, nil
 }
+
+// errPathRestrictedToken reports a token limited to specific ArangoDB paths (the allowed_paths claim), which
+// the authentication service does not accept as an identity.
+var errPathRestrictedToken = errors.Errorf("Invalid Token: %s", utilToken.ErrPathRestrictedToken.Error())
 
 type impl struct {
 	configuration pbImplEnvoyAuthV3Shared.Configuration
@@ -104,6 +113,14 @@ func (p impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, c
 			if strings.ToLower(parts[0]) == "bearer" {
 				resp, err := p.cache.Get(ctx, pbImplEnvoyAuthV3Shared.Token(parts[1]))
 				if err != nil {
+					if errors.Is(err, errPathRestrictedToken) {
+						// Expected for the probe and metrics tokens: they are not an identity, so the request
+						// continues unauthenticated and the token is left for the upstream (ArangoDB) to
+						// check against its allowed paths. Not worth a warning on every probe.
+						logger.Err(err).Debug("Path-restricted token is not an identity")
+						return nil
+					}
+
 					logger.Err(err).Warn("Auth failure")
 					return nil
 				}

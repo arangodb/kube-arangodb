@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2023 ArangoDB GmbH, Cologne, Germany
+// Copyright 2023-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -69,4 +69,15 @@ func Test_HeadersParse(t *testing.T) {
 			require.Equal(t, "br", h.Accept("zz", "br"))
 		})
 	})
+}
+
+func Test_CookieSecure(t *testing.T) {
+	// Secure must be set over https and for an unknown/empty scheme, but never over plain http
+	// (browsers drop Secure cookies on http, which would break an insecure platform).
+	require.True(t, CookieSecure("https"))
+	require.True(t, CookieSecure("HTTPS"))
+	require.True(t, CookieSecure(""))
+	require.True(t, CookieSecure("wss"))
+	require.False(t, CookieSecure("http"))
+	require.False(t, CookieSecure("HTTP"))
 }

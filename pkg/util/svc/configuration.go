@@ -65,6 +65,19 @@ type Configuration struct {
 
 	Authenticator authenticator.Authenticator
 
+	// ServerToken, when set, is attached to internal service-to-service client connections opened via Dial
+	// (the exported method used by the in-process ServiceClients), so those calls authenticate as the
+	// server (superuser) even when the unix listener enforces authentication. It is NOT attached to the
+	// HTTP gateway's forwarding connection (which uses the internal dial), so a forwarded caller token is
+	// preserved.
+	ServerToken string
+
+	// AuthenticateUnix makes the unix socket listener enforce the configured Authenticator instead of
+	// trusting every caller as superuser (NewAlwaysAuthenticator). Internal clients must then present
+	// ServerToken. Left false, the unix socket keeps its trusted-local behaviour (e.g. Envoy's ADS
+	// subscription, which carries no token).
+	AuthenticateUnix bool
+
 	TLSOptions ktls.TLSConfigFetcher
 
 	Options []grpc.ServerOption

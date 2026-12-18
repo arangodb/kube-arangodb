@@ -103,6 +103,10 @@ grants read access to the `orders` collection.
 3. **User role bindings** in the sidecar for the created user:
    - every entry of `spec.roles`, with that entry's scope
    - the managed role (if any), with `spec.scope`
+   - the system role `managed:system:rbac-sync`, scoped to the sync actions. It lets the
+     authorization integration of the Pod carrying the token read the RBAC state it
+     evaluates permissions on, whatever the token is otherwise allowed to do. It grants
+     nothing else, and `spec.scope` does not restrict it.
 4. **A JWT** signed with the deployment's JWT secret, containing the username
    (`preferred_username`) and expiration based on `spec.ttl`. Roles are **not**
    put into the JWT. They are resolved from the user role bindings at

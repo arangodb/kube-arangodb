@@ -983,7 +983,7 @@ Links:
 
 ### .spec.allowUnsafeUpgrade
 
-Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L155)</sup>
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L162)</sup>
 
 AllowUnsafeUpgrade determines if upgrade on missing member or with not in sync shards is allowed
 
@@ -991,7 +991,7 @@ AllowUnsafeUpgrade determines if upgrade on missing member or with not in sync s
 
 ### .spec.annotations
 
-Type: `object` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L118)</sup>
+Type: `object` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L125)</sup>
 
 Annotations specifies the annotations added to all ArangoDeployment owned resources (pods, services, PVC’s, PDB’s).
 
@@ -999,7 +999,7 @@ Annotations specifies the annotations added to all ArangoDeployment owned resour
 
 ### .spec.annotationsIgnoreList
 
-Type: `array` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L121)</sup>
+Type: `array` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L128)</sup>
 
 AnnotationsIgnoreList list regexp or plain definitions which annotations should be ignored
 
@@ -1007,7 +1007,7 @@ AnnotationsIgnoreList list regexp or plain definitions which annotations should 
 
 ### .spec.annotationsMode
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L127)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L134)</sup>
 
 AnnotationsMode defines annotations mode which should be use while overriding annotations.
 
@@ -1020,7 +1020,7 @@ Possible Values:
 
 ### .spec.architecture
 
-Type: `[]string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L261)</sup>
+Type: `[]string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L268)</sup>
 
 Architecture defines the list of supported architectures.
 First element on the list is marked as default architecture.
@@ -1097,7 +1097,7 @@ KillPodProbability is the chance of a pod being killed during an event
 
 ### .spec.ClusterDomain
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L233)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L240)</sup>
 
 ClusterDomain define domain used in the kubernetes cluster.
 
@@ -1107,7 +1107,7 @@ Default Value: `cluster.local`
 
 ### .spec.communicationMethod
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L241)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L248)</sup>
 
 CommunicationMethod define communication method used in deployment
 
@@ -3308,6 +3308,33 @@ By default, the image is determined by the operator.
 
 ***
 
+### .spec.gateway.logs.access.enabled
+
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L66)</sup>
+
+Enabled setting enables/disables the access log of the gateway.
+When enabled, the gateway writes one line per handled request to its standard output.
+
+Default Value: `false`
+
+***
+
+### .spec.gateway.logs.access.format
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_logs.go#L74)</sup>
+
+Format defines the format of the access log line, using the Envoy access log command operators.
+A new line is added at the end when it is missing.
+The format is not validated by the Operator. The gateway rejects a configuration with an invalid format:
+a running gateway keeps serving its previous configuration, a starting one does not come up.
+
+Links:
+* [Envoy Access Log Command Operators](https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#command-operators)
+
+Default Value: `[%START_TIME%] access "%REQ(:METHOD)% %PATH(NQ)% %PROTOCOL%" code=%RESPONSE_CODE% flags=%RESPONSE_FLAGS% details=%RESPONSE_CODE_DETAILS% upstream_failure="%UPSTREAM_TRANSPORT_FAILURE_REASON%" termination="%CONNECTION_TERMINATION_DETAILS%" duration_ms=%DURATION% upstream_ms=%RESPONSE_DURATION% attempts=%UPSTREAM_REQUEST_ATTEMPT_COUNT% upstream_host=%UPSTREAM_HOST% upstream_cluster=%UPSTREAM_CLUSTER% authority=%REQ(:AUTHORITY)% downstream=%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%`
+
+***
+
 ### .spec.gateway.timeout
 
 Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway.go#L82)</sup>
@@ -3315,6 +3342,49 @@ Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4
 Timeout defines default timeout for the upstream actions (if not overridden)
 
 Default Value: `1m0s`
+
+***
+
+### .spec.gateway.upstream.tls.curves
+
+Type: `[]string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L174)</sup>
+
+Curves defines the elliptic curves the gateway offers to a `https` destination for the key exchange, in
+the order of preference. With TLS 1.2 a destination with an ECDSA certificate is accepted only when the
+curve of its key is one of them.
+Possible values are:
+- `X25519`: Curve25519, not a NIST curve.
+- `P-256`: NIST curve P-256 (secp256r1).
+- `P-384`: NIST curve P-384 (secp384r1).
+- `P-521`: NIST curve P-521 (secp521r1).
+When not set, the gateway offers `X25519`, `P-256`, `P-384` and `P-521`. In FIPS 140 mode (the `fips140`
+feature of the Operator) it offers the NIST curves `P-256`, `P-384` and `P-521` only, and a list with
+any other curve is not accepted.
+
+***
+
+### .spec.gateway.upstream.tls.maxVersion
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L160)</sup>
+
+MaxVersion defines the highest TLS version the gateway negotiates with a `https` destination.
+It cannot be lower than MinVersion.
+
+Possible Values: 
+* `"TLSv1.3"` (default) - TLS 1.3
+* `"TLSv1.2"` - TLS 1.2
+
+***
+
+### .spec.gateway.upstream.tls.minVersion
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec_gateway_upstream.go#L153)</sup>
+
+MinVersion defines the lowest TLS version the gateway negotiates with a `https` destination.
+
+Possible Values: 
+* `"TLSv1.2"` (default) - TLS 1.2
+* `"TLSv1.3"` - TLS 1.3
 
 ***
 
@@ -4290,6 +4360,19 @@ Links:
 
 ***
 
+### .spec.hibernate
+
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L105)</sup>
+
+Hibernate, when set to true, requests the whole deployment to be hibernated: maintenance mode is
+enabled, all members are shut down group by group into the Hibernated phase (keeping their volumes),
+and the deployment's platform Services & Workflows are forced into their hibernated form.
+Set back to false to wake the deployment up again.
+
+Default Value: `false`
+
+***
+
 ### .spec.id.affinity
 
 Type: `core.PodAffinity` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/server_id_group_spec.go#L48)</sup>
@@ -4734,6 +4817,19 @@ Links:
 
 ***
 
+### .spec.integration.sidecar.restartPolicy
+
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/scheduler/v1beta1/container/resources/core.go#L65)</sup>
+
+RestartPolicy, when set to Always, marks the container as a Kubernetes native sidecar: it is rendered as
+an init container with the Always container restart policy, so the kubelet starts it before and tears it
+down after the regular containers. Used by the native-sidecars feature; leave unset for a regular container.
+
+Possible Values: 
+* `"Always"` (default) - Marks the container as a native sidecar (init container kept running for the Pod lifetime)
+
+***
+
 ### .spec.integration.sidecar.securityContext
 
 Type: `core.SecurityContext` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/scheduler/v1beta1/container/resources/security.go#L35)</sup>
@@ -4780,7 +4876,7 @@ might be configured in the container image.
 
 ### .spec.labels
 
-Type: `object` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L130)</sup>
+Type: `object` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L137)</sup>
 
 Labels specifies the labels added to Pods in this group.
 
@@ -4788,7 +4884,7 @@ Labels specifies the labels added to Pods in this group.
 
 ### .spec.labelsIgnoreList
 
-Type: `array` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L133)</sup>
+Type: `array` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L140)</sup>
 
 LabelsIgnoreList list regexp or plain definitions which labels should be ignored
 
@@ -4796,7 +4892,7 @@ LabelsIgnoreList list regexp or plain definitions which labels should be ignored
 
 ### .spec.labelsMode
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L139)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L146)</sup>
 
 LabelsMode Define labels mode which should be use while overriding labels
 
@@ -4883,7 +4979,7 @@ Links:
 
 ### .spec.memberPropagationMode
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L217)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L224)</sup>
 
 MemberPropagationMode defines how changes to pod spec should be propogated.
 Changes to a pod’s configuration require a restart of that pod in almost all cases.
@@ -5019,7 +5115,7 @@ This field is **immutable**: Change of the ArangoDeployment Mode is not possible
 
 ### .spec.networkAttachedVolumes
 
-Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L115)</sup>
+Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L122)</sup>
 
 NetworkAttachedVolumes
 If set to `true`, a ResignLeadership operation will be triggered when a DB-Server pod is evicted (rather than a CleanOutServer operation).
@@ -5070,7 +5166,7 @@ Type: `boolean` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.
 
 ### .spec.restoreEncryptionSecret
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L152)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L159)</sup>
 
 RestoreEncryptionSecret specifies optional name of secret which contains encryption key used for restore
 
@@ -5078,7 +5174,7 @@ RestoreEncryptionSecret specifies optional name of secret which contains encrypt
 
 ### .spec.restoreFrom
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L149)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L156)</sup>
 
 RestoreFrom setting specifies a `ArangoBackup` resource name the cluster should be restored from.
 After a restore or failure to do so, the status of the deployment contains information about the restore operation in the restore key.
@@ -8304,7 +8400,7 @@ MaintenanceGracePeriod action timeout
 
 ### .spec.timezone
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L265)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.8/pkg/apis/deployment/v1/deployment_spec.go#L272)</sup>
 
 Timezone if specified, will set a timezone for deployment.
 Must be in format accepted by "tzdata", e.g. `America/New_York` or `Europe/London`

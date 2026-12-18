@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -23,13 +23,9 @@ package v1
 import "time"
 
 type Configuration struct {
-	Debug ConfigurationDebug `json:"debug,omitempty"`
-}
-
-type ConfigurationDebug struct {
-	Enabled bool `json:"enabled,omitempty"`
-
+	// Path is the debug directory uploaded to the storage-v2 integration on shutdown.
 	Path string `json:"path,omitempty"`
 
+	// Timeout bounds the shutdown upload.
 	Timeout time.Duration `json:"timeout,omitempty"`
 }

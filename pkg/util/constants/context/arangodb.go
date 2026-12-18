@@ -32,4 +32,8 @@ const (
 	ArangoDBClientCache util.ContextObject[cache.Object[adbDriverV2.Client]] = "arangodb-client-cache-object"
 
 	AuthZClientPlugin util.ContextObject[pbImplAuthorizationV1Shared.Evaluator] = "authz-client-plugin"
+
+	// AuthZClientStrictPlugin is the evaluator for security-critical decisions (e.g. minting tokens): it is
+	// never permissive, so it denies an unauthorized caller even while RBAC runs in permissive mode.
+	AuthZClientStrictPlugin util.ContextObject[pbImplAuthorizationV1Shared.Evaluator] = "authz-client-strict-plugin"
 )

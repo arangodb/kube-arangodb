@@ -28,6 +28,22 @@ parameters:
   dev-role:
     type: string
     default: "arn:aws:iam::889010145541:role/circleci-project-dev-kube-arangodb"
+  # Where images are promoted to: release/<stage>/kube-arangodb/kube-arangodb, in the private
+  # registry above and then in the public one, each with the role of its stage.
+  promote-repo:
+    type: string
+    default: "kube-arangodb/kube-arangodb"
+  public-registry:
+    type: string
+    default: "public.ecr.aws/arangodb-ci"
+  role-prefix:
+    type: string
+    default: "arn:aws:iam::889010145541:role/circleci-project"
+  # The Go module proxy (go_proxy): Athens in the circleci namespace of the cluster the
+  # self-hosted runners are on, keeping the modules in its own S3 bucket.
+  go-proxy:
+    type: string
+    default: "http://athens-proxy.circleci.svc.cluster.local"
   image-base:
     type: string
     default: "ubuntu:24.04"
@@ -39,9 +55,11 @@ parameters:
     default: "envoyproxy/envoy:v1.39.6"
 
 executors:
+  # The Go jobs run on the framework runner: it ships go-cache-plugin for the Go build cache in S3
+  # (go_cache). Its Go is older than the toolchain of go.mod, which go downloads.
   golang-executor:
     docker:
-      - image: 889010145541.dkr.ecr.us-east-1.amazonaws.com/cicd/golang:1.26.8
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/amd-2xlarge-amd64
 
   # Native-arch Go toolchain executors for the per-architecture operator binary
@@ -50,12 +68,12 @@ executors:
   # self-hosted classes.
   golang-binary-amd64:
     docker:
-      - image: 889010145541.dkr.ecr.us-east-1.amazonaws.com/cicd/golang:1.26.8
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/large-amd64
 
   golang-binary-arm64:
     docker:
-      - image: 889010145541.dkr.ecr.us-east-1.amazonaws.com/cicd/golang:1.26.8
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/large-arm64
 
   # Privileged self-hosted runners for the per-architecture image builds. The
@@ -75,10 +93,77 @@ executors:
   # so it runs on the non-privileged small class.
   manifest-runner:
     docker:
-      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.45@sha256:6f4f59e4084a249bf526acb369bb27ee267e9095374e74a0caaa21a431d09a21
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/small-amd64
 
 commands:
+  # The git tags CI takes: a preview x.y.z-preview-n and the release x.y.z. Both are set on the
+  # same commit, whose VERSION file is exactly x.y.z: the release is the image of the preview.
+  # Exports RELEASE, the git tag and the tag of the prd images, and RELEASE_VERSION, always x.y.z.
+  # Does nothing on a branch.
+  check_release_tag:
+    description: Check the git tag of a release or a preview against VERSION.
+    steps:
+      - run:
+          name: Check the release tag
+          command: |
+            if [ -z "${CIRCLE_TAG:-}" ]; then
+              echo "Not a release"
+              exit 0
+            fi
+            VERSION=$(cat VERSION)
+            XYZ='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+            if ! [[ "${CIRCLE_TAG}" =~ ^${XYZ}(-preview-[1-9][0-9]*)?$ ]]; then
+              echo "The git tag is ${CIRCLE_TAG}, neither x.y.z nor x.y.z-preview-n" >&2
+              exit 1
+            fi
+            if [ "${CIRCLE_TAG%-preview-*}" != "${VERSION}" ]; then
+              echo "The git tag is ${CIRCLE_TAG}, VERSION is ${VERSION}, expected ${CIRCLE_TAG%-preview-*}" >&2
+              exit 1
+            fi
+            echo "export RELEASE=${CIRCLE_TAG} RELEASE_VERSION=${VERSION}" >> "$BASH_ENV"
+            echo "${CIRCLE_TAG} of ${VERSION}"
+
+  # The tag of the dev and qa images: <version>-<sha>, and <version>-<sha>-release when built
+  # from a git tag. The branch pipeline may build the same commit, and the two builds must not
+  # share a tag. The release has the tag of its preview, that is how it finds the image.
+  export_dev_tag:
+    description: Export the dev image tag as DEV_TAG.
+    steps:
+      - run:
+          name: Compute dev image tag
+          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)${CIRCLE_TAG:+-release}" >> "$BASH_ENV"
+
+  # Takes the Go modules, and the Go toolchain GOTOOLCHAIN downloads, through the Athens module
+  # proxy. If Athens fails, on any error, from proxy.golang.org as before.
+  go_proxy:
+    description: Take the Go modules through the Athens module proxy.
+    steps:
+      - run:
+          name: Set up the Go module proxy
+          command: echo "export GOPROXY='<< pipeline.parameters.go-proxy >>|https://proxy.golang.org,direct'" >> "$BASH_ENV"
+
+  # Keeps the Go build cache in S3 with go-cache-plugin (GOCACHEPROG). The self-hosted runners give
+  # the job pod the bucket, next to them, and its prefix (GOCACHE_S3_BUCKET, GOCACHE_S3_REGION,
+  # GOCACHE_KEY_PREFIX) and the credentials, through EKS Pod Identity. Elsewhere the job builds
+  # with its local cache only.
+  go_cache:
+    description: Keep the Go build cache in S3.
+    steps:
+      - run:
+          name: Set up the Go build cache
+          command: |
+            if [ -z "${GOCACHE_S3_BUCKET:-}" ]; then
+              echo "No Go build cache on this runner, building with the local cache only"
+              exit 0
+            fi
+            command -v go-cache-plugin >/dev/null || { echo "go-cache-plugin is missing from the image" >&2; exit 1; }
+            {
+              echo "export GOCACHE_DIR=/tmp/go-cache-plugin/cache"
+              echo "export GOCACHE_METRICS=true"
+              echo "export GOCACHEPROG=go-cache-plugin"
+            } >> "$BASH_ENV"
+
   setup_docker:
     description: Start a local dockerd on the self-hosted privileged runner.
     steps:
@@ -112,33 +197,140 @@ commands:
             docker info || { tail -50 /tmp/dockerd.log; exit 1; }
 
 jobs:
-  # Per-architecture operator binary builds. Each binary is compiled on its own
-  # native-arch runner and persisted to the workspace; the image build and
-  # multi-arch manifest jobs (added in a follow-up) attach the workspace so the
-  # Dockerfile only has to ADD the prebuilt bin/linux/<arch>/arangodb_operator.
-  build-binary-amd64:
+  # Builds every binary released for the platform: the operator, integration, ops and platform
+  # ones for linux and darwin, the platform one for windows. Each architecture builds on its own
+  # runner; CGO is off, so the OS needs none. The images take the prebuilt linux operator from
+  # the workspace, so the Dockerfile only has to ADD bin/linux/<arch>/arangodb_operator.
+  build-binary:
+    parameters:
+      os:
+        type: enum
+        enum: [linux, darwin, windows]
+      arch:
+        type: enum
+        enum: [amd64, arm64]
+    executor: golang-binary-<< parameters.arch >>
+    steps:
+      - checkout
+      - check_release_tag
+      - go_proxy
+      - go_cache
+      - run:
+          name: Build binaries (<< parameters.os >>/<< parameters.arch >>)
+          # A preview reports x.y.z, as it is the release later.
+          command: |
+            make bin-<< parameters.os >>-<< parameters.arch >>
+            ls -l bin/<< parameters.os >>/<< parameters.arch >>
+      - when:
+          condition:
+            equal: [linux, << parameters.os >>]
+          steps:
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - bin/linux/<< parameters.arch >>/arangodb_operator
+      # A preview keeps every binary, for the files of the release.
+      - when:
+          condition:
+            matches:
+              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)-preview-[1-9]\\d*$"
+              value: << pipeline.git.tag >>
+          steps:
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - bin/<< parameters.os >>/<< parameters.arch >>
+
+  # Generates the manifests and the helm charts as the release process does. On a release the
+  # committed ones have to be these already: the manifests in everything but comments, and the
+  # charts in version and image.
+  build-manifests:
     executor: golang-binary-amd64
     steps:
       - checkout
+      - check_release_tag
+      - go_proxy
+      - go_cache
       - run:
-          name: Build operator binary (linux/amd64)
-          command: make operator-binary-linux-amd64
-      - persist_to_workspace:
-          root: .
-          paths:
-            - bin/linux/amd64/arangodb_operator
+          name: Install helm and yamlfmt
+          command: make tools-manifests
+      - run:
+          name: Build manifests and charts
+          command: |
+            make manifests-release
+            ls -l bin/charts
+      - when:
+          condition:
+            matches:
+              pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)-preview-[1-9]\\d*$"
+              value: << pipeline.git.tag >>
+          steps:
+            - run:
+                name: Check the committed manifests and charts
+                command: |
+                  make patch-chart
+                  git diff --exit-code -- chart
+                  content() { grep -vE '^[[:space:]]*(#|$)|^---$'; }
+                  FAILED=""
+                  for F in $(git diff --name-only -- manifests); do
+                    if ! diff <(git show "HEAD:${F}" | content) <(content < "${F}"); then
+                      echo "${F} is not the manifest of ${RELEASE_VERSION}" >&2
+                      FAILED=1
+                    fi
+                  done
+                  [ -z "${FAILED}" ]
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - bin/charts
+                  - manifests
+      - store_artifacts:
+          path: bin/charts
+          destination: charts
+      - store_artifacts:
+          path: manifests
+          destination: manifests
 
-  build-binary-arm64:
-    executor: golang-binary-arm64
+  # Collects the files of a GitHub release under the names they are released with: the binaries,
+  # the helm charts and SHA256SUMS. The manifests are stored beside them.
+  release-files:
+    executor: manifest-runner
     steps:
       - checkout
+      - check_release_tag
+      - attach_workspace:
+          at: .
       - run:
-          name: Build operator binary (linux/arm64)
-          command: make operator-binary-linux-arm64
-      - persist_to_workspace:
-          root: .
-          paths:
-            - bin/linux/arm64/arangodb_operator
+          name: Collect the release files
+          command: |
+            mkdir -p /tmp/release
+            for F in bin/linux/*/* bin/darwin/*/* bin/windows/*/*; do
+              IFS=/ read -r _ OS ARCH NAME \<<< "${F}"
+              EXT=""
+              case "${NAME}" in *.exe) EXT=".exe" ;; esac
+              cp "${F}" "/tmp/release/${NAME%.exe}_${OS}_${ARCH}${EXT}"
+            done
+            for C in kube-arangodb kube-arangodb-arm64 kube-arangodb-enterprise kube-arangodb-enterprise-arm64 \
+                kube-arangodb-crd arango-deployment platform-storage; do
+              cp "bin/charts/${C}-${RELEASE_VERSION:?previews only}.tgz" /tmp/release/
+            done
+            cd /tmp/release
+            # 4 binaries on 2 architectures of linux and darwin, 1 on those of windows, 7 charts.
+            COUNT=$(ls | wc -l)
+            if [ "${COUNT}" != "25" ]; then
+              ls -l
+              echo "Collected ${COUNT} files, expected 25" >&2
+              exit 1
+            fi
+            sha256sum * > /tmp/SHA256SUMS
+            mv /tmp/SHA256SUMS .
+            cat SHA256SUMS
+      - store_artifacts:
+          path: /tmp/release
+          destination: release
+      - store_artifacts:
+          path: manifests
+          destination: manifests
 
   # Per-architecture image builds. The prebuilt binary is pulled back from the
   # workspace and the default Dockerfile only ADDs it (no in-image compile), so a
@@ -147,6 +339,7 @@ jobs:
     executor: image-builder-amd64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -156,18 +349,17 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator image (linux/amd64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-amd64"
+            # Every build takes the base image's package updates, as a release does, so the scanned dev
+            # images carry the same OS fixes.
             docker build --platform linux/amd64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
-              --build-arg "BUILD_SKIP_UPDATE=true" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -175,6 +367,7 @@ jobs:
     executor: image-builder-arm64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -184,18 +377,17 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator image (linux/arm64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-arm64"
+            # Every build takes the base image's package updates, as a release does, so the scanned dev
+            # images carry the same OS fixes.
             docker build --platform linux/arm64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
-              --build-arg "BUILD_SKIP_UPDATE=true" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -212,9 +404,7 @@ jobs:
       - run:
           name: Log in to ECR (regctl)
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Merge per-architecture images into one manifest
           command: |
@@ -231,6 +421,7 @@ jobs:
     executor: image-builder-amd64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -240,9 +431,7 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator UBI image (linux/amd64)
           command: |
@@ -250,7 +439,7 @@ jobs:
             docker build --platform linux/amd64 -f Dockerfile.ubi \
               --build-arg "IMAGE=<< pipeline.parameters.ubi-base-image >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -258,6 +447,7 @@ jobs:
     executor: image-builder-arm64
     steps:
       - checkout
+      - check_release_tag
       - setup_docker
       - attach_workspace:
           at: .
@@ -267,9 +457,7 @@ jobs:
       - run:
           name: Log in to ECR
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | docker login --username AWS --password-stdin << pipeline.parameters.ecr-registry >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Build and push operator UBI image (linux/arm64)
           command: |
@@ -277,7 +465,7 @@ jobs:
             docker build --platform linux/arm64 -f Dockerfile.ubi \
               --build-arg "IMAGE=<< pipeline.parameters.ubi-base-image >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
-              --build-arg "VERSION=${DEV_TAG}" \
+              --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -291,9 +479,7 @@ jobs:
       - run:
           name: Log in to ECR (regctl)
           command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - run:
           name: Merge per-architecture UBI images into one manifest
           command: |
@@ -303,65 +489,312 @@ jobs:
               --ref "${IMAGE}:${DEV_TAG}-ubi-arm64" --platform linux/arm64
             regctl manifest get "${IMAGE}:${DEV_TAG}-ubi"
 
-  # Restored code checks, govulncheck included (both run in this one job on the
-  # 2xlarge executor so the vendor/tools setup is done once).
-  check-code:
-    executor: golang-executor
-    environment:
+  # Signs a multi-arch dev image this pipeline pushed with the dev key, by digest, and verifies
+  # the signature. The project role can only start its own signing state machine, which signs
+  # images of release/dev/kube-arangodb and nothing else.
+  sign-image:
+    executor: manifest-runner
+    parameters:
+      tag-suffix:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.dev-role >>
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - export_dev_tag
+      - run:
+          name: Sign the image and verify the signature
+          command: |
+            IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>"
+            DIGEST=$(regctl image digest "${IMAGE}:${DEV_TAG}<< parameters.tag-suffix >>")
+            framework-helper image sign --region << pipeline.parameters.aws-region >> --stage dev \
+              --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
+            framework-helper image verify --stage dev "${IMAGE}@${DIGEST}"
+
+  # Promotes a multi-arch image to the next stage: copied by digest, nothing is rebuilt, and
+  # only if the key of the stage before signed it. The copy takes the image alone; the stage
+  # signs it with its own key. qa and prd tags are immutable, so a tag that is already there has
+  # to hold this very image.
+  promote:
+    executor: manifest-runner
+    parameters:
+      stage:
+        type: enum
+        enum: [qa, prd]
+      from:
+        type: enum
+        enum: [dev, qa]
+      tag-suffix:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - check_release_tag
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.role-prefix >>-<< parameters.stage >>-kube-arangodb
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - export_dev_tag
+      - run:
+          name: Copy the image from << parameters.from >> to << parameters.stage >>
+          command: |
+            SRC="<< pipeline.parameters.ecr-registry >>/release/<< parameters.from >>/<< pipeline.parameters.promote-repo >>"
+            DST="<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>"
+            # prd images carry the release, x.y.z; every other stage keeps the dev tag.
+            TAG="${DEV_TAG}"
+            if [ "<< parameters.stage >>" = "prd" ]; then
+              TAG="${RELEASE:?prd takes releases only}"
+            fi
+            TAG="${TAG}<< parameters.tag-suffix >>"
+            DIGEST=$(regctl image digest "${SRC}:${DEV_TAG}<< parameters.tag-suffix >>")
+            framework-helper image verify --stage << parameters.from >> "${SRC}@${DIGEST}"
+            if ! regctl image digest "${DST}:${TAG}" >/dev/null 2>&1; then
+              regctl image copy "${SRC}@${DIGEST}" "${DST}:${TAG}"
+            fi
+            COPIED=$(regctl image digest "${DST}:${TAG}")
+            if [ "${COPIED}" != "${DIGEST}" ]; then
+              echo "${DST}:${TAG} is ${COPIED}, expected ${DIGEST}" >&2
+              exit 1
+            fi
+            echo "export DIGEST=${DIGEST}" >> "$BASH_ENV"
+      - run:
+          name: Sign the image in << parameters.stage >> and verify the signature
+          command: |
+            IMAGE="<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>@${DIGEST}"
+            # The image of a release was signed as the preview already, signatures are immutable.
+            if framework-helper image verify --stage << parameters.stage >> "${IMAGE}"; then
+              exit 0
+            fi
+            framework-helper image sign --region << pipeline.parameters.aws-region >> --stage << parameters.stage >> \
+              --project kube-arangodb --image kube-arangodb --digest "${DIGEST}" --out /tmp/signature.json
+            framework-helper image verify --stage << parameters.stage >> "${IMAGE}"
+
+  # A release builds nothing: its commit has to be a preview which passed QA promotion, with both
+  # images signed.
+  check-release:
+    executor: manifest-runner
+    steps:
+      - checkout
+      - check_release_tag
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.role-prefix >>-qa-kube-arangodb
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - export_dev_tag
+      - run:
+          name: Check the images of the preview
+          command: |
+            IMAGE="<< pipeline.parameters.ecr-registry >>/release/qa/<< pipeline.parameters.promote-repo >>"
+            for SUFFIX in "" "-ubi"; do
+              if ! DIGEST=$(regctl image digest "${IMAGE}:${DEV_TAG}${SUFFIX}"); then
+                echo "No QA image ${DEV_TAG}${SUFFIX}: tag ${RELEASE} on the commit of a finished ${RELEASE}-preview-n" >&2
+                exit 1
+              fi
+              framework-helper image verify --stage qa "${IMAGE}@${DIGEST}"
+              echo "${RELEASE}${SUFFIX} = ${DIGEST}"
+            done
+
+  # Pushes a promoted image to the public registry, by digest and only if the stage's key signed
+  # it, together with that signature (the cosign tag sha256-<hex>.sig). Previews go to a
+  # repository of their own, <repository>-preview, never to the one of the releases. Public tags
+  # are mutable, so one that already holds another image is refused here.
+  publish:
+    executor: manifest-runner
+    parameters:
+      stage:
+        type: enum
+        enum: [qa, prd]
+      tag-suffix:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - check_release_tag
+      - aws-cli/setup:
+          role_arn: << pipeline.parameters.role-prefix >>-<< parameters.stage >>-kube-arangodb
+          region: << pipeline.parameters.aws-region >>
+      - run:
+          name: Log in to ECR (regctl)
+          command: aws ecr get-login-password --region << pipeline.parameters.aws-region >> | regctl registry login << pipeline.parameters.ecr-registry >> --user AWS --pass-stdin
+      - run:
+          name: Log in to the public ECR (regctl)
+          # The public registry's API is served from us-east-1 only.
+          command: aws ecr-public get-login-password --region us-east-1 | regctl registry login public.ecr.aws --user AWS --pass-stdin
+      - export_dev_tag
+      - run:
+          name: Push the image and its signature to the public registry
+          command: |
+            SRC="<< pipeline.parameters.ecr-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>"
+            DST="<< pipeline.parameters.public-registry >>/release/<< parameters.stage >>/<< pipeline.parameters.promote-repo >>"
+            # prd images carry the release, x.y.z; every other stage keeps the dev tag.
+            TAG="${DEV_TAG}"
+            if [ "<< parameters.stage >>" = "prd" ]; then
+              TAG="${RELEASE:?prd takes releases only}"
+            fi
+            case "${TAG}" in
+              *-preview-*) if [ "<< parameters.stage >>" = "prd" ]; then DST="${DST}-preview"; fi ;;
+            esac
+            TAG="${TAG}<< parameters.tag-suffix >>"
+            DIGEST=$(regctl image digest "${SRC}:${TAG}")
+            framework-helper image verify --stage << parameters.stage >> "${SRC}@${DIGEST}"
+            # The signature first, so the image is never public without it.
+            SIGNATURE="${DIGEST/:/-}.sig"
+            for T in "${SIGNATURE}" "${TAG}"; do
+              WANT=$(regctl image digest "${SRC}:${T}")
+              # Only a tag the registry does not know is free; any other error is not an answer.
+              if ! HAVE=$(regctl image digest "${DST}:${T}" 2>/tmp/digest.err); then
+                if ! grep -q "not found" /tmp/digest.err; then
+                  cat /tmp/digest.err >&2
+                  exit 1
+                fi
+                regctl image copy "${SRC}@${WANT}" "${DST}:${T}"
+                # The public registry takes a moment to serve a tag it has just been given.
+                for I in $(seq 1 30); do
+                  HAVE=$(regctl image digest "${DST}:${T}" 2>/dev/null) && break
+                  sleep 10
+                done
+              fi
+              if [ "${HAVE}" != "${WANT}" ]; then
+                echo "${DST}:${T} is ${HAVE}, expected ${WANT}" >&2
+                exit 1
+              fi
+              echo "${DST}:${T} = ${WANT}"
+            done
+
+  # The code checks, one job each so that they run in parallel; the modules come from Athens and the
+  # build cache from S3, so each job sets up only what it needs. check-code, the status GitHub
+  # requires, passes when all of them pass. Some run only on a pull request.
+  check-license:
+    executor: golang-binary-amd64
+    environment: &check-env
       GOCACHE: "/tmp/go/cache"
       GOPATH: "/tmp/go/path"
-      GO111MODULES: off
       KEEP_GOPATH: 1
     steps:
-      - run: apt-get update && apt-get install -y unzip
       - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: Run Vendor
-          command: make vendor tools-min init
-      - run:
-          name: License check
+          name: Check the license headers
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make license-verify license-range-verify
-      - run: make fmt-verify
-      - run: make yamlfmt-verify
-      - run: make linter
+            make tools-addlicense
+            make license-verify license-range-verify
+
+  # Check the Go style
+  check-fmt:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: Unit tests
+          name: Check the Go style
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            make tools-addlicense tools-goimports
+            make fmt-verify
+
+  # Check the YAML style
+  check-yamlfmt:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Check the YAML style
+          command: |
+            make tools-yamlfmt
+            make yamlfmt-verify
+
+  # Run the linter
+  check-linter:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Run the linter
+          command: |
+            make tools-golangci-lint
+            make linter
+
+  # Run the unit tests
+  check-unit-tests:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Run the unit tests
+          command: |
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make run-unit-tests
+            make run-unit-tests
+
+  # Check that everything generated is committed
+  check-generated:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: make bin
+          name: Check that everything generated is committed
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make bin
-      - run:
-          name: Check that everything what should be generated is commited
-          command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
-              echo "This is not a pull request. Skipping..."
-              exit 0
-            fi
+            make vendor tools init
             make ci-check
+
+  # Check for known vulnerabilities
+  check-vulncheck:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: vulncheck
+          name: Check for known vulnerabilities
           no_output_timeout: 1.5h
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make vulncheck-optional
+            make tools-govulncheck
+            make vulncheck-optional
+
+  check-code:
+    executor: manifest-runner
+    steps:
+      - run:
+          name: All code checks passed
+          command: echo "All code checks passed"
 
   dependency-cve-scan:
     executor: golang-executor
@@ -379,21 +812,25 @@ jobs:
   # visible to the fs scan above. Scans the multi-arch dev image this pipeline
   # just built and pushed to ECR (image-src: remote, pulled straight from the
   # registry), so it runs after push-image-manifest and assumes the project OIDC
-  # role so trivy can authenticate to the private ECR repo.
+  # role so trivy can authenticate to the private ECR repo. One instance per arch:
+  # without --platform trivy resolves the multi-arch tag to linux/amd64.
   image-cve-scan:
     executor: manifest-runner
+    parameters:
+      arch:
+        type: enum
+        enum: [amd64, arm64]
     steps:
       - checkout
       - aws-cli/setup:
           role_arn: << pipeline.parameters.dev-role >>
           region: << pipeline.parameters.aws-region >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - trivy-scan/scan:
           scan-type: image
           image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}"
           image-src: remote
+          extra-args: "--platform linux/<< parameters.arch >>"
           severity: "CRITICAL,HIGH"
           fail-on-findings: false
           store-junit-results: true
@@ -405,18 +842,21 @@ jobs:
   # Same gate against the UBI9 variant built by this pipeline.
   image-cve-scan-ubi:
     executor: manifest-runner
+    parameters:
+      arch:
+        type: enum
+        enum: [amd64, arm64]
     steps:
       - checkout
       - aws-cli/setup:
           role_arn: << pipeline.parameters.dev-role >>
           region: << pipeline.parameters.aws-region >>
-      - run:
-          name: Compute dev image tag
-          command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)" >> "$BASH_ENV"
+      - export_dev_tag
       - trivy-scan/scan:
           scan-type: image
           image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-ubi"
           image-src: remote
+          extra-args: "--platform linux/<< parameters.arch >>"
           severity: "CRITICAL,HIGH"
           fail-on-findings: false
           store-junit-results: true
@@ -436,57 +876,269 @@ jobs:
 workflows:
   version: 2
 
+  # Runs on every branch, and on two git tags of the same commit, other tags run nothing:
+  # - x.y.z-preview-n builds everything and goes through every stage, dev, qa and prd.
+  # - x.y.z, the release, builds nothing. It copies the images of the preview.
   pipeline:
     jobs:
-      - check-code
-      - dependency-cve-scan
+      - check-license:
+          filters: &preview-tags
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+      - check-fmt:
+          filters: *preview-tags
+      - check-yamlfmt:
+          filters: *preview-tags
+      - check-linter:
+          filters: *preview-tags
+      - check-unit-tests:
+          filters: *preview-tags
+      - check-generated:
+          filters: *preview-tags
+      - check-vulncheck:
+          filters: *preview-tags
+      - check-code:
+          requires:
+            - check-license
+            - check-fmt
+            - check-yamlfmt
+            - check-linter
+            - check-unit-tests
+            - check-generated
+            - check-vulncheck
+          filters: *preview-tags
+      - dependency-cve-scan:
+          filters: *preview-tags
       - image-cve-scan:
+          name: image-cve-scan
+          arch: amd64
           context: aws
           requires:
             - push-image-manifest
+          filters: *preview-tags
+      - image-cve-scan:
+          name: image-cve-scan-arm64
+          arch: arm64
+          context: aws
+          requires:
+            - push-image-manifest
+          filters: *preview-tags
       - image-cve-scan-ubi:
+          name: image-cve-scan-ubi
+          arch: amd64
           context: aws
           requires:
             - push-image-ubi-manifest
-      - build-binary-amd64
-      - build-binary-arm64
+          filters: *preview-tags
+      - image-cve-scan-ubi:
+          name: image-cve-scan-ubi-arm64
+          arch: arm64
+          context: aws
+          requires:
+            - push-image-ubi-manifest
+          filters: *preview-tags
+      - build-binary:
+          name: build-binary-<< matrix.os >>-<< matrix.arch >>
+          matrix:
+            parameters:
+              os: [linux, darwin, windows]
+              arch: [amd64, arm64]
+          filters: *preview-tags
+      - build-manifests:
+          filters: *preview-tags
       - build-image-amd64:
           context: aws
           requires:
-            - build-binary-amd64
+            - build-binary-linux-amd64
+          filters: *preview-tags
       - build-image-arm64:
           context: aws
           requires:
-            - build-binary-arm64
+            - build-binary-linux-arm64
+          filters: *preview-tags
       - push-image-manifest:
           context: aws
           requires:
             - build-image-amd64
             - build-image-arm64
+          filters: *preview-tags
       - build-image-ubi-amd64:
           context: aws
           requires:
-            - build-binary-amd64
+            - build-binary-linux-amd64
+          filters: *preview-tags
       - build-image-ubi-arm64:
           context: aws
           requires:
-            - build-binary-arm64
+            - build-binary-linux-arm64
+          filters: *preview-tags
       - push-image-ubi-manifest:
           context: aws
           requires:
             - build-image-ubi-amd64
             - build-image-ubi-arm64
+          filters: *preview-tags
+      - sign-image:
+          name: sign-image
+          context: aws
+          requires:
+            - push-image-manifest
+          filters: *preview-tags
+      - sign-image:
+          name: sign-image-ubi
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - push-image-ubi-manifest
+          filters: *preview-tags
       - completed:
           requires:
             - check-code
             - dependency-cve-scan
             - image-cve-scan
+            - image-cve-scan-arm64
             - image-cve-scan-ubi
-            - build-binary-amd64
-            - build-binary-arm64
+            - image-cve-scan-ubi-arm64
+            - build-binary-linux-amd64
+            - build-binary-linux-arm64
+            - build-binary-darwin-amd64
+            - build-binary-darwin-arm64
+            - build-binary-windows-amd64
+            - build-binary-windows-arm64
+            - build-manifests
             - build-image-amd64
             - build-image-arm64
             - push-image-manifest
             - build-image-ubi-amd64
             - build-image-ubi-arm64
             - push-image-ubi-manifest
+            - sign-image
+            - sign-image-ubi
+          filters: *preview-tags
+      # QA, from master and previews, once everything above passed.
+      - promote:
+          name: promote-qa
+          stage: qa
+          from: dev
+          context: aws
+          requires:
+            - completed
+          filters: &qa-filters
+            branches:
+              only: master
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+      - promote:
+          name: promote-qa-ubi
+          stage: qa
+          from: dev
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - completed
+          filters: *qa-filters
+      - publish:
+          name: publish-qa
+          stage: qa
+          context: aws
+          requires:
+            - promote-qa
+          # Not previews: their public repository is filled from prd.
+          filters: &publish-qa-filters
+            branches:
+              only: master
+      - publish:
+          name: publish-qa-ubi
+          stage: qa
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-qa-ubi
+          filters: *publish-qa-filters
+      # The files of the GitHub release, from the preview as the images.
+      - release-files:
+          requires:
+            - completed
+          filters: &preview-filters
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+      # Production, from releases, once somebody has approved it.
+      - check-release:
+          context: aws
+          filters: &release-filters
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+      - approve-prd:
+          type: approval
+          requires:
+            - check-release
+          filters: *release-filters
+      - promote:
+          name: promote-prd
+          stage: prd
+          from: qa
+          context: aws
+          requires:
+            - approve-prd
+          filters: *release-filters
+      - promote:
+          name: promote-prd-ubi
+          stage: prd
+          from: qa
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - approve-prd
+          filters: *release-filters
+      - publish:
+          name: publish-prd
+          stage: prd
+          context: aws
+          requires:
+            - promote-prd
+          filters: *release-filters
+      - publish:
+          name: publish-prd-ubi
+          stage: prd
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-prd-ubi
+          filters: *release-filters
+      # Previews go through production without approval: they are what gets tested.
+      - promote:
+          name: promote-preview
+          stage: prd
+          from: qa
+          context: aws
+          requires:
+            - promote-qa
+          filters: *preview-filters
+      - promote:
+          name: promote-preview-ubi
+          stage: prd
+          from: qa
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-qa-ubi
+          filters: *preview-filters
+      - publish:
+          name: publish-preview
+          stage: prd
+          context: aws
+          requires:
+            - promote-preview
+          filters: *preview-filters
+      - publish:
+          name: publish-preview-ubi
+          stage: prd
+          tag-suffix: "-ubi"
+          context: aws
+          requires:
+            - promote-preview-ubi
+          filters: *preview-filters

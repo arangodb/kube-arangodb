@@ -66,8 +66,62 @@ You do **not** need to implement authentication or RBAC in your connector.
 The platform handles this:
 - The external API (AI tool facing) goes through the gateway with authentication
 - The internal API (your connector) runs on `127.0.0.1` — only accessible
-  inside the pod, no auth needed
+  inside the pod, no auth needed. It is **not** served on the pod's external
+  (network) port, so it cannot be reached from outside the pod
 - The connector uses service credentials to access external systems
+
+On an authenticated deployment the link sidecar itself **requires a valid token**
+on its external port: a caller that reaches the pod directly, bypassing the
+gateway, is rejected with `401` just like an unauthenticated request. Tokens are
+validated through the [Authentication V1](../../integration/authentication.v1.md)
+integration (the `authn: v1` label below), so the pod does not need the cluster
+JWT secret. This means the external link API always needs a token on an
+authenticated deployment, with or without RBAC. The route must therefore forward
+a token to the link: keep `authentication.passMode` at `override` (the default)
+or `pass` — `remove` strips the token and every call is rejected.
+
+By default an `ArangoRoute` uses `authentication.type: optional`, which validates
+a token when one is present but still forwards unauthenticated requests — those
+are then rejected by the link sidecar. **When RBAC is enforced** (the
+authorization sidecar runs in Central mode), the gateway automatically treats
+every route as `required` and rejects unauthenticated requests with `401` itself,
+regardless of the route's own `authentication.type`. Set
+`authentication.type: required` on the route to have the gateway reject them in
+every mode.
+
+When RBAC is enforced, each external link call is also **authorized** against the
+[Authorization V1](../../integration/authorization.v1.md) service: the authenticated
+caller's token must be granted the matching action on the link resource, via an
+[`ArangoPermissionPolicy`](../rbac/policies.md) bound to their role. A denied check
+fails the request. The resource is the link id (the `connector-id` the link runs
+with), and the actions are:
+
+| External call | Action | Resource |
+| --- | --- | --- |
+| `POST /link/<name>/job` (create job) | `link:CreateJob` | the link id |
+| `GET /link/<name>/job/{id}` (get job) | `link:GetJob` | the link id |
+| `GET /link/<name>/job` (list jobs) | `link:ListJobs` | the link id |
+| `POST /link/<name>/job/{id}/cancel` (cancel job) | `link:CancelJob` | the link id |
+| `GET /link/<name>/info` (link info) | `link:GetInfo` | the link id |
+
+Example policy statement granting full use of the link `<link-id>`:
+
+```yaml
+statements:
+  - effect: Allow
+    actions:
+      - "link:CreateJob"
+      - "link:GetJob"
+      - "link:ListJobs"
+      - "link:CancelJob"
+      - "link:GetInfo"
+    resources:
+      - "<link-id>"
+```
+
+The check is made whenever the deployment is served by the central integration
+service. While RBAC is not enforced the authorization service allows every
+authenticated caller, so no permissions are needed.
 
 ## Step 1: Create the CRD and Route
 
@@ -259,7 +313,7 @@ The `integration.profiles.arangodb.com` labels enable specific integrations:
 |-------|-------------|---------|
 | `link: v1` | Link V1 | Job queue, external API, health reporting |
 | `meta: v1` | Meta V1 | Key-value store for job persistence and handler heartbeats |
-| `authn: v1` | Authentication V1 | JWT validation (required by Meta V1) |
+| `authn: v1` | Authentication V1 | JWT validation (required by Meta V1 and by the link external API) |
 | `storage: v2` | Storage V2 | File store for result upload (`UploadFile`, `BatchUploadFiles`) |
 
 ### Connector ID Profile
