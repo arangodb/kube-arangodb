@@ -670,66 +670,148 @@ jobs:
               echo "${DST}:${T} = ${WANT}"
             done
 
-  # Restored code checks, govulncheck included (both run in this one job on the
-  # 2xlarge executor so the vendor/tools setup is done once).
-  check-code:
-    executor: golang-executor
-    environment:
+  # The code checks, one job each so that they run in parallel; the modules come from Athens and the
+  # build cache from S3, so each job sets up only what it needs. check-code, the status GitHub
+  # requires, passes when all of them pass. Some run only on a pull request.
+  check-license:
+    executor: golang-binary-amd64
+    environment: &check-env
       GOCACHE: "/tmp/go/cache"
       GOPATH: "/tmp/go/path"
-      GO111MODULES: off
       KEEP_GOPATH: 1
     steps:
       - checkout
       - go_proxy
       - go_cache
       - run:
-          name: Run Vendor
-          command: make vendor tools-min init
-      - run:
-          name: License check
+          name: Check the license headers
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make license-verify license-range-verify
-      - run: make fmt-verify
-      - run: make yamlfmt-verify
-      - run: make linter
+            make tools-addlicense
+            make license-verify license-range-verify
+
+  # Check the Go style
+  check-fmt:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: Unit tests
+          name: Check the Go style
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            make tools-addlicense tools-goimports
+            make fmt-verify
+
+  # Check the YAML style
+  check-yamlfmt:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Check the YAML style
+          command: |
+            make tools-yamlfmt
+            make yamlfmt-verify
+
+  # Run the linter
+  check-linter:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Run the linter
+          command: |
+            make tools-golangci-lint
+            make linter
+
+  # Run the unit tests
+  check-unit-tests:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Run the unit tests
+          command: |
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make run-unit-tests
+            make run-unit-tests
+
+  # Build the binaries
+  check-bin:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: make bin
+          name: Build the binaries
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make bin
+            make bin
+
+  # Check that everything generated is committed
+  check-generated:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: Check that everything what should be generated is commited
+          name: Check that everything generated is committed
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
+            make vendor tools init
             make ci-check
+
+  # Check for known vulnerabilities
+  check-vulncheck:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: vulncheck
+          name: Check for known vulnerabilities
           no_output_timeout: 1.5h
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make vulncheck-optional
+            make tools-govulncheck
+            make vulncheck-optional
+
+  check-code:
+    executor: manifest-runner
+    steps:
+      - run:
+          name: All code checks passed
+          command: echo "All code checks passed"
 
   dependency-cve-scan:
     executor: golang-executor
@@ -816,10 +898,35 @@ workflows:
   # - x.y.z, the release, builds nothing. It copies the images of the preview.
   pipeline:
     jobs:
-      - check-code:
+      - check-license:
           filters: &preview-tags
             tags:
               only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+      - check-fmt:
+          filters: *preview-tags
+      - check-yamlfmt:
+          filters: *preview-tags
+      - check-linter:
+          filters: *preview-tags
+      - check-unit-tests:
+          filters: *preview-tags
+      - check-bin:
+          filters: *preview-tags
+      - check-generated:
+          filters: *preview-tags
+      - check-vulncheck:
+          filters: *preview-tags
+      - check-code:
+          requires:
+            - check-license
+            - check-fmt
+            - check-yamlfmt
+            - check-linter
+            - check-unit-tests
+            - check-bin
+            - check-generated
+            - check-vulncheck
+          filters: *preview-tags
       - dependency-cve-scan:
           filters: *preview-tags
       - image-cve-scan:

@@ -846,25 +846,46 @@ init: vendor tools update-generated $(BIN)
 
 # Tools manifests-release needs
 .PHONY: tools-manifests
-tools-manifests:
-	@echo ">> Fetching yamlfmt"
-	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
+tools-manifests: tools-yamlfmt
 	@echo ">> Fetching helm"
 	@GOBIN=$(GOPATH)/bin go install helm.sh/helm/v3/cmd/helm@v3.13.0
 
+.PHONY: tools-yamlfmt
+tools-yamlfmt:
+	@echo ">> Fetching yamlfmt"
+	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
+
 .PHONY: tools-min
-tools-min: update-vendor tools-manifests
+tools-min: update-vendor tools-manifests tools-golangci-lint tools-goimports tools-addlicense tools-protolint
+
+# One target per tool, for the CI jobs that need only one of them.
+.PHONY: tools-golangci-lint
+tools-golangci-lint:
 	@echo ">> Fetching golangci-lint linter"
 	@GOBIN=$(GOPATH)/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+.PHONY: tools-goimports
+tools-goimports:
 	@echo ">> Fetching goimports"
 	@GOBIN=$(GOPATH)/bin go install golang.org/x/tools/cmd/goimports@v0.38.0
+
+.PHONY: tools-addlicense
+tools-addlicense:
 	@echo ">> Fetching license check"
 	@GOBIN=$(GOPATH)/bin go install github.com/google/addlicense@v1.2.0
+
+.PHONY: tools-protolint
+tools-protolint:
 	@echo ">> Fetching protolinter"
 	@GOBIN=$(GOPATH)/bin go install github.com/yoheimuta/protolint/cmd/protolint@v0.56.4
 
+.PHONY: tools-govulncheck
+tools-govulncheck:
+	@echo ">> Fetching govulncheck"
+	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
 .PHONY: tools
-tools: tools-min
+tools: tools-min tools-govulncheck
 	@echo ">> Fetching gci"
 	@GOBIN=$(GOPATH)/bin go install github.com/daixiang0/gci@v0.13.7
 	@echo ">> Downloading protobuf compiler..."
@@ -880,8 +901,6 @@ tools: tools-min
 	@GOBIN=$(GOPATH)/bin go install github.com/golang/protobuf/protoc-gen-go@v1.5.4
 	@GOBIN=$(GOPATH)/bin go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
 	@GOBIN=$(GOPATH)/bin go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.27.3
-	@echo ">> Fetching govulncheck"
-	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 .PHONY: vendor
 vendor:
