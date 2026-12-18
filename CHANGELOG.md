@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Bump govulncheck to v1.11.0
 - (Maintenance) Release the images and files of a preview in CI: the git tag x.y.z is set on the commit of its x.y.z-preview-n, whose VERSION is x.y.z, and builds nothing
 - (Maintenance) Generate the same manifests with Helm 3 as with Helm 2 in make manifests, and store them with the release files in CI
 - (Maintenance) Build all release files in CI: the binaries for linux, darwin and windows (amd64 and arm64), the manifests and the Helm charts, checked against the committed ones on a release, which now needs an approval before production
