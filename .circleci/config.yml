@@ -752,23 +752,6 @@ jobs:
             fi
             make run-unit-tests
 
-  # Build the binaries
-  check-bin:
-    executor: golang-binary-amd64
-    environment: *check-env
-    steps:
-      - checkout
-      - go_proxy
-      - go_cache
-      - run:
-          name: Build the binaries
-          command: |
-            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
-              echo "This is not a pull request. Skipping..."
-              exit 0
-            fi
-            make bin
-
   # Check that everything generated is committed
   check-generated:
     executor: golang-executor
@@ -910,8 +893,6 @@ workflows:
           filters: *preview-tags
       - check-unit-tests:
           filters: *preview-tags
-      - check-bin:
-          filters: *preview-tags
       - check-generated:
           filters: *preview-tags
       - check-vulncheck:
@@ -923,7 +904,6 @@ workflows:
             - check-yamlfmt
             - check-linter
             - check-unit-tests
-            - check-bin
             - check-generated
             - check-vulncheck
           filters: *preview-tags
