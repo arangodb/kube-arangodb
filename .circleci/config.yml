@@ -47,6 +47,11 @@ parameters:
   role-prefix:
     type: string
     default: "arn:aws:iam::889010145541:role/circleci-project"
+  # The Go module proxy (go_proxy): Athens in the circleci namespace of the cluster the
+  # self-hosted runners are on, keeping the modules in its own S3 bucket.
+  go-proxy:
+    type: string
+    default: "http://athens-proxy.circleci.svc.cluster.local"
   image-base:
     type: string
     default: "ubuntu:24.04"
@@ -81,9 +86,11 @@ parameters:
     default: "pkg/ cmd/ integrations/ internal/"
 
 executors:
+  # The Go jobs run on the framework runner: it ships go-cache-plugin for the Go build cache in S3
+  # (go_cache). Its Go is older than the toolchain of go.mod, which go downloads.
   golang-executor:
     docker:
-      - image: 889010145541.dkr.ecr.us-east-1.amazonaws.com/cicd/golang:1.26.8
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/amd-2xlarge-amd64
 
   # Native-arch Go toolchain executors for the per-architecture operator binary
@@ -92,12 +99,12 @@ executors:
   # self-hosted classes.
   golang-binary-amd64:
     docker:
-      - image: 889010145541.dkr.ecr.us-east-1.amazonaws.com/cicd/golang:1.26.8
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/large-amd64
 
   golang-binary-arm64:
     docker:
-      - image: 889010145541.dkr.ecr.us-east-1.amazonaws.com/cicd/golang:1.26.8
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/large-arm64
 
   # Privileged self-hosted runners for the per-architecture image builds. The
@@ -117,7 +124,7 @@ executors:
   # so it runs on the non-privileged small class.
   manifest-runner:
     docker:
-      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.48@sha256:dfda77d96016e7868c68cb42b342334f1bcf37ab05f1228476b9caae81282227
+      - image: public.ecr.aws/arangodb-ci/release/prd/framework/runner:v0.2.49@sha256:fd42fae24c2680926314a2581d435773ee7a80e59311f581b094c57d79fa5e97
     resource_class: arangodb/small-amd64
 
 commands:
@@ -157,6 +164,36 @@ commands:
       - run:
           name: Compute dev image tag
           command: echo "export DEV_TAG=$(cut -f1 -d'+' VERSION)-$(echo ${CIRCLE_SHA1} | cut -c -7)${CIRCLE_TAG:+-release}" >> "$BASH_ENV"
+
+  # Takes the Go modules, and the Go toolchain GOTOOLCHAIN downloads, through the Athens module
+  # proxy. If Athens fails, on any error, from proxy.golang.org as before.
+  go_proxy:
+    description: Take the Go modules through the Athens module proxy.
+    steps:
+      - run:
+          name: Set up the Go module proxy
+          command: echo "export GOPROXY='<< pipeline.parameters.go-proxy >>|https://proxy.golang.org,direct'" >> "$BASH_ENV"
+
+  # Keeps the Go build cache in S3 with go-cache-plugin (GOCACHEPROG). The self-hosted runners give
+  # the job pod the bucket, next to them, and its prefix (GOCACHE_S3_BUCKET, GOCACHE_S3_REGION,
+  # GOCACHE_KEY_PREFIX) and the credentials, through EKS Pod Identity. Elsewhere the job builds
+  # with its local cache only.
+  go_cache:
+    description: Keep the Go build cache in S3.
+    steps:
+      - run:
+          name: Set up the Go build cache
+          command: |
+            if [ -z "${GOCACHE_S3_BUCKET:-}" ]; then
+              echo "No Go build cache on this runner, building with the local cache only"
+              exit 0
+            fi
+            command -v go-cache-plugin >/dev/null || { echo "go-cache-plugin is missing from the image" >&2; exit 1; }
+            {
+              echo "export GOCACHE_DIR=/tmp/go-cache-plugin/cache"
+              echo "export GOCACHE_METRICS=true"
+              echo "export GOCACHEPROG=go-cache-plugin"
+            } >> "$BASH_ENV"
 
   setup_docker:
     description: Start a local dockerd on the self-hosted privileged runner.
@@ -215,6 +252,8 @@ jobs:
     steps:
       - checkout
       - check_release_tag
+      - go_proxy
+      - go_cache
       - run:
           name: Build binaries (<< parameters.os >>/<< parameters.arch >>)
           # A preview reports x.y.z, as it is the release later.
@@ -249,6 +288,8 @@ jobs:
     steps:
       - checkout
       - check_release_tag
+      - go_proxy
+      - go_cache
       - run:
           name: Install helm and yamlfmt
           command: make tools-manifests
@@ -352,14 +393,12 @@ jobs:
           name: Build and push operator image (linux/amd64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-amd64"
-            # A release takes the base image's updates, as a dev build does not.
-            SKIP_UPDATE=true
-            if [ -n "${CIRCLE_TAG:-}" ]; then SKIP_UPDATE=false; fi
+            # Every build takes the base image's package updates, as a release does, so the scanned dev
+            # images carry the same OS fixes.
             docker build --platform linux/amd64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
               --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
-              --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -382,14 +421,12 @@ jobs:
           name: Build and push operator image (linux/arm64)
           command: |
             IMAGE="<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-arm64"
-            # A release takes the base image's updates, as a dev build does not.
-            SKIP_UPDATE=true
-            if [ -n "${CIRCLE_TAG:-}" ]; then SKIP_UPDATE=false; fi
+            # Every build takes the base image's package updates, as a release does, so the scanned dev
+            # images carry the same OS fixes.
             docker build --platform linux/arm64 -f Dockerfile \
               --build-arg "IMAGE=<< pipeline.parameters.image-base >>" \
               --build-arg "ENVOY_IMAGE=<< pipeline.parameters.envoy-image >>" \
               --build-arg "VERSION=${RELEASE_VERSION:-${DEV_TAG}}" \
-              --build-arg "BUILD_SKIP_UPDATE=${SKIP_UPDATE}" \
               -t "${IMAGE}" .
             docker push "${IMAGE}"
 
@@ -672,56 +709,131 @@ jobs:
               echo "${DST}:${T} = ${WANT}"
             done
 
-  # Restored code checks. govulncheck runs in its own vulncheck job below, so it
-  # keeps a status context, an artifact and a nightly run of its own.
-  check-code:
-    executor: golang-executor
-    environment:
+  # The code checks, one job each so that they run in parallel; the modules come from Athens and the
+  # build cache from S3, so each job sets up only what it needs. check-code, the status GitHub
+  # requires, passes when all of them pass. Some run only on a pull request.
+  check-license:
+    executor: golang-binary-amd64
+    environment: &check-env
       GOCACHE: "/tmp/go/cache"
       GOPATH: "/tmp/go/path"
-      GO111MODULES: off
       KEEP_GOPATH: 1
     steps:
-      - run: apt-get update && apt-get install -y unzip
       - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: Run Vendor
-          command: make vendor tools-min init
-      - run:
-          name: License check
+          name: Check the license headers
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make license-verify license-range-verify
-      - run: make fmt-verify
-      - run: make yamlfmt-verify
-      - run: make linter
+            make tools-addlicense
+            make license-verify license-range-verify
+
+  # Check the Go style
+  check-fmt:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: Unit tests
+          name: Check the Go style
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            make tools-addlicense tools-goimports
+            make fmt-verify
+
+  # Check the YAML style
+  check-yamlfmt:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Check the YAML style
+          command: |
+            make tools-yamlfmt
+            make yamlfmt-verify
+
+  # Run the linter
+  check-linter:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Run the linter
+          command: |
+            make tools-golangci-lint
+            make linter
+
+  # Run the unit tests
+  check-unit-tests:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Run the unit tests
+          command: |
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make run-unit-tests
+            make run-unit-tests
+
+  # Check that everything generated is committed
+  check-generated:
+    executor: golang-executor
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
       - run:
-          name: make bin
+          name: Check that everything generated is committed
           command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-             make bin
-      - run:
-          name: Check that everything what should be generated is commited
-          command: |
-            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
-              echo "This is not a pull request. Skipping..."
-              exit 0
-            fi
+            make vendor tools init
             make ci-check
+
+  # Check for known vulnerabilities
+  check-vulncheck:
+    executor: golang-binary-amd64
+    environment: *check-env
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Check for known vulnerabilities
+          no_output_timeout: 1.5h
+          command: |
+            if [ -z "${CIRCLE_PULL_REQUEST:-}" ]; then
+              echo "This is not a pull request. Skipping..."
+              exit 0
+            fi
+            make tools-govulncheck
+            make vulncheck-optional
+
+  check-code:
+    executor: manifest-runner
+    steps:
+      - run:
+          name: All code checks passed
+          command: echo "All code checks passed"
 
   # ---- Dependency CVE tier ---------------------------------------------------
   # Orb executor, not golang-executor. supply-chain/validate-sbom parses the SBOM
@@ -995,17 +1107,19 @@ jobs:
     executor: golang-executor
     steps:
       - checkout
+      - go_proxy
+      - go_cache
       # go.sum hash verification, the half of hash-pinned installs Go gives for free and
-      # that nothing in this pipeline asserted. It runs on the toolchain the Makefile pins,
-      # because go.mod needs a newer Go than the executor image has.
+      # that nothing in this pipeline asserted. auto takes the toolchain line of go.mod,
+      # which is newer than the Go of the executor image.
       - run:
           name: Verify the module graph against go.sum
-          command: GOTOOLCHAIN="$(sed -n 's/^GOTOOLCHAIN := //p' Makefile)" go mod verify
+          command: GOTOOLCHAIN=auto go mod verify
       # The Makefile target, so the pin lives in GOVULNCHECK_VERSION only. Split out of
       # `make tools` so this job installs one binary.
       - run:
           name: Install the pinned govulncheck
-          command: make tool-govulncheck
+          command: make tools-govulncheck
       - run:
           name: govulncheck (repository Makefile target, warn-only)
           no_output_timeout: 30m
@@ -1282,13 +1396,35 @@ workflows:
     when:
       not: << pipeline.parameters.nightly >>
     jobs:
+      - check-license:
+          filters: &preview-tags
+            tags:
+              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+      - check-fmt:
+          filters: *preview-tags
+      - check-yamlfmt:
+          filters: *preview-tags
+      - check-linter:
+          filters: *preview-tags
+      - check-unit-tests:
+          filters: *preview-tags
+      - check-generated:
+          filters: *preview-tags
+      - check-vulncheck:
+          filters: *preview-tags
       # check-code carries no explicit name and appears in exactly one workflow, which
       # keeps its context at `ci/circleci: check-code`, the one string branch protection
       # requires. CircleCI appends an unpredictable instance suffix to duplicated jobs.
       - check-code:
-          filters: &preview-tags
-            tags:
-              only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
+          requires:
+            - check-license
+            - check-fmt
+            - check-yamlfmt
+            - check-linter
+            - check-unit-tests
+            - check-generated
+            - check-vulncheck
+          filters: *preview-tags
       # Explicit unique names for the same reason: a topology change must not renumber
       # the contexts branch protection requires.
       - dependency-cve-scan:

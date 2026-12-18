@@ -36,7 +36,8 @@ else
 	GOBUILDDIR := $(GOPATH)
 endif
 
-GOTOOLCHAIN := go1.27.4
+# The Go toolchain is the one of go.mod (toolchain), which any go command in the module also takes.
+GOTOOLCHAIN := $(shell sed -En 's/^toolchain (.*)$$/\1/p' $(ROOTDIR)/go.mod)
 export GOTOOLCHAIN
 
 SRCDIR := $(SCRIPTDIR)
@@ -58,7 +59,7 @@ K3D_CLUSTER ?= $(REPONAME)
 
 TEST_BUILD ?= 0
 GOBUILDARGS ?=
-GOBASEVERSION := 1.27.4
+GOBASEVERSION := $(GOTOOLCHAIN:go%=%)
 GOVERSION ?= $(GOBASEVERSION)-alpine3.24
 DISTRIBUTION ?= alpine:3.15
 GOCOMPAT := $(shell sed -En 's/^go (.*)$$/\1/p' go.mod)
@@ -66,7 +67,7 @@ GOCOMPAT := $(shell sed -En 's/^go (.*)$$/\1/p' go.mod)
 # Pinned by tag, not by GitHub release: golang/vuln stopped publishing releases at
 # v1.1.4 while continuing to tag, so anything resolving "latest" from the releases
 # API reports v1.1.4. Check the tag list or the module proxy when bumping.
-GOVULNCHECK_VERSION := v1.6.0
+GOVULNCHECK_VERSION := v1.11.0
 
 GOBUILDTAGS :=
 
@@ -850,25 +851,46 @@ init: vendor tools update-generated $(BIN)
 
 # Tools manifests-release needs
 .PHONY: tools-manifests
-tools-manifests:
-	@echo ">> Fetching yamlfmt"
-	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
+tools-manifests: tools-yamlfmt
 	@echo ">> Fetching helm"
 	@GOBIN=$(GOPATH)/bin go install helm.sh/helm/v3/cmd/helm@v3.13.0
 
+.PHONY: tools-yamlfmt
+tools-yamlfmt:
+	@echo ">> Fetching yamlfmt"
+	@GOBIN=$(GOPATH)/bin go install github.com/google/yamlfmt/cmd/yamlfmt@v0.20.0
+
 .PHONY: tools-min
-tools-min: update-vendor tools-manifests
+tools-min: update-vendor tools-manifests tools-golangci-lint tools-goimports tools-addlicense tools-protolint
+
+# One target per tool, for the CI jobs that need only one of them.
+.PHONY: tools-golangci-lint
+tools-golangci-lint:
 	@echo ">> Fetching golangci-lint linter"
 	@GOBIN=$(GOPATH)/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+.PHONY: tools-goimports
+tools-goimports:
 	@echo ">> Fetching goimports"
 	@GOBIN=$(GOPATH)/bin go install golang.org/x/tools/cmd/goimports@v0.38.0
+
+.PHONY: tools-addlicense
+tools-addlicense:
 	@echo ">> Fetching license check"
 	@GOBIN=$(GOPATH)/bin go install github.com/google/addlicense@v1.2.0
+
+.PHONY: tools-protolint
+tools-protolint:
 	@echo ">> Fetching protolinter"
 	@GOBIN=$(GOPATH)/bin go install github.com/yoheimuta/protolint/cmd/protolint@v0.56.4
 
+.PHONY: tools-govulncheck
+tools-govulncheck:
+	@echo ">> Fetching govulncheck $(GOVULNCHECK_VERSION)"
+	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+
 .PHONY: tools
-tools: tools-min
+tools: tools-min tools-govulncheck
 	@echo ">> Fetching gci"
 	@GOBIN=$(GOPATH)/bin go install github.com/daixiang0/gci@v0.13.7
 	@echo ">> Downloading protobuf compiler..."
@@ -884,14 +906,6 @@ tools: tools-min
 	@GOBIN=$(GOPATH)/bin go install github.com/golang/protobuf/protoc-gen-go@v1.5.4
 	@GOBIN=$(GOPATH)/bin go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
 	@GOBIN=$(GOPATH)/bin go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.27.3
-	@$(MAKE) tool-govulncheck
-
-# Own target so a job needing only the scanner skips the whole toolchain, and so
-# the version pin has one home.
-.PHONY: tool-govulncheck
-tool-govulncheck:
-	@echo ">> Fetching govulncheck $(GOVULNCHECK_VERSION)"
-	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 .PHONY: vendor
 vendor:

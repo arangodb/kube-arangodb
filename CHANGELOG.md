@@ -1,6 +1,12 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target
+- (Maintenance) Fix CVEs: bump Go to 1.27.5, klauspost/compress to 1.20.2 and OpenTelemetry to 1.47.0, and apply the base image package updates in every image build
+- (Maintenance) Take the Go toolchain from the toolchain line of go.mod, in the Makefile and in every go command
+- (Maintenance) Keep the Go build cache in S3 in CI with go-cache-plugin, running the Go jobs on the framework runner
+- (Maintenance) Take the Go modules through the Athens module proxy in CI
+- (Maintenance) Bump govulncheck to v1.11.0
 - (Maintenance) Release the images and files of a preview in CI: the git tag x.y.z is set on the commit of its x.y.z-preview-n, whose VERSION is x.y.z, and builds nothing
 - (Maintenance) Generate the same manifests with Helm 3 as with Helm 2 in make manifests, and store them with the release files in CI
 - (Maintenance) Build all release files in CI: the binaries for linux, darwin and windows (amd64 and arm64), the manifests and the Helm charts, checked against the committed ones on a release, which now needs an approval before production
