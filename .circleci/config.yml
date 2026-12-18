@@ -996,10 +996,11 @@ jobs:
     steps:
       - checkout
       # go.sum hash verification, the half of hash-pinned installs Go gives for free and
-      # that nothing in this pipeline asserted.
+      # that nothing in this pipeline asserted. It runs on the toolchain the Makefile pins,
+      # because go.mod needs a newer Go than the executor image has.
       - run:
           name: Verify the module graph against go.sum
-          command: go mod verify
+          command: GOTOOLCHAIN="$(sed -n 's/^GOTOOLCHAIN := //p' Makefile)" go mod verify
       # The Makefile target, so the pin lives in GOVULNCHECK_VERSION only. Split out of
       # `make tools` so this job installs one binary.
       - run:
