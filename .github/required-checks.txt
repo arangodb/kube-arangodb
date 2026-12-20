@@ -1,0 +1,30 @@
+# Required status-check contexts for master, one per line. required-checks-drift
+# compares this list with the live protection. A context listed here but not
+# required on master does not block merges, and a required context that no job
+# emits blocks every merge.
+# master uses classic branch protection. The ruleset rules that reach it, an
+# enterprise deletion rule and an organization non-fast-forward rule, cannot carry
+# status checks.
+
+# Required on master today.
+ci/circleci: check-code
+
+# Blocking gates this repository adds. Branch protection does not require them yet.
+ci/circleci: disposition-check
+ci/circleci: sast-scan-diff
+# Carries the blocking Dockerfile credential guard. The misconfig scan in the same
+# job is report-only.
+ci/circleci: misconfig-scan
+ci/circleci: dependency-cve-scan
+
+# Not required yet. SECURITY.md has the flip criteria.
+# ci/circleci: image-cve-scan, image-cve-scan-arm64, image-cve-scan-ubi and
+#     image-cve-scan-ubi-arm64
+# ci/circleci: secret-scan
+# ci/circleci: sast-scan
+# ci/circleci: required-checks-drift, last, once the lines above are live.
+# govulncheck runs in check-vulncheck, which already feeds check-code, so its flip
+# needs no context here.
+#
+# Editing this file configures nothing. An admin edits branch protection, and this
+# file is the record that required-checks-drift checks it against.
