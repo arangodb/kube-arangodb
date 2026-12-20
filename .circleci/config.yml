@@ -6,10 +6,16 @@
 # before merge.
 version: 2.1
 
+# Exact orb versions, because a float resolves at compile time and an orb publish
+# would change what runs here with no diff. trivy-scan is the exception and floats
+# on @1 (fleet decision of 2026-11-05). aws-cli 5.1.4 and slack 4.1.4 are what the
+# old @5.1 and @4.1 floats resolve to.
 orbs:
-  aws-cli: circleci/aws-cli@5.1
-  slack: circleci/slack@4.1
+  aws-cli: circleci/aws-cli@5.1.4
+  slack: circleci/slack@4.1.4
   trivy-scan: arangodb/trivy-scan@1
+  semgrep-scan: arangodb/semgrep-scan@1.0.1
+  supply-chain: arangodb/supply-chain@1.0.0
 
 parameters:
   # Dev image destination and the CircleCI OIDC role assumed to push to it, the
@@ -53,6 +59,27 @@ parameters:
   envoy-image:
     type: string
     default: "envoyproxy/envoy:v1.39.6"
+  # Set by the nightly Scheduled Pipeline (Known gaps 1 in SECURITY.md) to run the
+  # nightly workflow instead of pipeline.
+  nightly:
+    type: boolean
+    default: false
+  poam-windows:
+    type: string
+    description: "Remediation window in days per severity for dated dispositions. Same numbers as the SLA table in SECURITY.md."
+    default: "critical=30,high=30,medium=90,low=180"
+  secret-config-path:
+    type: string
+    description: "Trivy secret-scanner config. It turns off the built-in tests allow-rule, so testdata/ is scanned too."
+    default: ".circleci/trivy-secret.yaml"
+  semgrepignore-allowed:
+    type: string
+    description: "Lines a committed .semgrepignore may contain, checked by disposition-check. None is committed; this is the set the semgrep-scan orb writes at scan time. It lists ignore lines, the opposite of sast-required-paths."
+    default: ".git/ .venv/ venv/ node_modules/ __pycache__/ build/ dist/ vendor/"
+  sast-required-paths:
+    type: string
+    description: "First-party Go trees that the effective .semgrepignore must not exclude."
+    default: "pkg/ cmd/ integrations/ internal/"
 
 executors:
   # The Go jobs run on the framework runner: it ships go-cache-plugin for the Go build cache in S3
@@ -195,6 +222,14 @@ commands:
               for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
             fi
             docker info || { tail -50 /tmp/dockerd.log; exit 1; }
+
+  # The released tag comes from VERSION. kube-arangodb-enterprise:latest on Docker Hub
+  # is stale and latest-ubi does not exist.
+  resolve-image-tag:
+    steps:
+      - run:
+          name: Resolve released image tag from VERSION
+          command: echo "export OPERATOR_IMAGE_TAG=$(cut -f1 -d'+' VERSION)" >> "$BASH_ENV"
 
 jobs:
   # Builds every binary released for the platform: the operator, integration, ops and platform
@@ -803,20 +838,44 @@ jobs:
       - trivy-scan/scan:
           scan-type: fs
           scan-path: "."
+          # Committed secrets are secret-scan's job.
+          scanners: "vuln"
+          # Blocks on fixable CRITICAL,HIGH. UNKNOWN stays out because in Go advisory data
+          # it means no CVSS score was assigned. Unfixed findings are in the nightly report.
+          fail-on-findings: true
           severity: "CRITICAL,HIGH"
-          fail-on-findings: false
+          # The severity filter applies at scan time, so the wider band has to be asked for
+          # to reach the report and the SBOM.
+          report-severity: "CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN"
+          # Fails by name if go.mod is no longer scanned.
+          expect-targets: "go.mod"
+          min-targets: 1
           store-junit-results: true
+          sbom-format: both
+          sbom-output: /tmp/sbom.cdx.json
+          sbom-spdx-output: /tmp/sbom.spdx.json
+      - supply-chain/validate-sbom:
+          sbom-path: /tmp/sbom.cdx.json
+          # A floor that catches an empty or aggregate SBOM. The licence and supplier checks
+          # stay at warn because trivy emits neither for Go modules.
+          min-components: "180"
+      - store_artifacts:
+          path: /tmp/sbom.cdx.json
+          destination: sbom.cdx.json
+      - store_artifacts:
+          path: /tmp/sbom.spdx.json
+          destination: sbom.spdx.json
 
-  # Image-layer CVE gate (warn-only): the operator image bundles the base OS
-  # packages and the compiled arangodb_operator/envoy binaries, none of which are
-  # visible to the fs scan above. Scans the multi-arch dev image this pipeline
-  # just built and pushed to ECR (image-src: remote, pulled straight from the
-  # registry), so it runs after push-image-manifest and assumes the project OIDC
-  # role so trivy can authenticate to the private ECR repo. One instance per arch:
-  # without --platform trivy resolves the multi-arch tag to linux/amd64.
+  # The operator image carries the OS packages and the compiled operator and envoy
+  # binaries, which the fs scan cannot see. This reads the multi-arch dev image this
+  # pipeline pushed to ECR, one job per arch, because trivy resolves an index to
+  # linux/amd64 unless given a platform. variant picks the default or the UBI9 image.
   image-cve-scan:
     executor: manifest-runner
     parameters:
+      variant:
+        type: string
+        default: ""
       arch:
         type: enum
         enum: [amd64, arm64]
@@ -828,42 +887,377 @@ jobs:
       - export_dev_tag
       - trivy-scan/scan:
           scan-type: image
-          image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}"
+          image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}<< parameters.variant >>"
           image-src: remote
-          extra-args: "--platform linux/<< parameters.arch >>"
-          severity: "CRITICAL,HIGH"
+          platform: "linux/<< parameters.arch >>"
+          # Warn-only, as merged in #2132. SECURITY.md has the flip criterion.
           fail-on-findings: false
+          severity: "CRITICAL,HIGH"
+          report-severity: "CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN"
+          # Fails if the operator binary drops out and only the base image is scanned.
+          expect-targets: "usr/bin/arangodb_operator"
+          min-targets: 2
           store-junit-results: true
+          sbom-format: both
           sbom-output: /tmp/sbom-image.cdx.json
+          sbom-spdx-output: /tmp/sbom-image.spdx.json
+      - supply-chain/validate-sbom:
+          sbom-path: /tmp/sbom-image.cdx.json
+          # A floor that catches an empty or aggregate SBOM.
+          min-components: "60"
       - store_artifacts:
           path: /tmp/sbom-image.cdx.json
           destination: sbom-image.cdx.json
+      - store_artifacts:
+          path: /tmp/sbom-image.spdx.json
+          destination: sbom-image.spdx.json
 
-  # Same gate against the UBI9 variant built by this pipeline.
-  image-cve-scan-ubi:
-    executor: manifest-runner
+  # Report-only until the owners disposition the private keys in the agency-state
+  # fixtures under pkg/deployment/agency/state/testdata/, see SECURITY.md.
+  secret-scan:
+    executor: golang-executor
+    steps:
+      - checkout
+      - trivy-scan/scan:
+          scan-type: fs
+          scan-path: "."
+          scanners: "secret"
+          secret-config-path: << pipeline.parameters.secret-config-path >>
+          # Report-only, so the MEDIUM and LOW secret rules cost nothing to include.
+          severity: "CRITICAL,HIGH,MEDIUM,LOW"
+          fail-on-findings: false
+          store-junit-results: true
+
+  # Report-only. Most CRITICAL,HIGH findings are KSV-0056 (networking) and KSV-0114
+  # (webhook configurations) on the operator's own RBAC templates. Charts are linted
+  # by `make ci-check` in check-generated (#2156), so trivy-scan/helm-lint is not used.
+  misconfig-scan:
+    executor: golang-executor
+    steps:
+      - checkout
+      - trivy-scan/scan:
+          scan-type: fs
+          scan-path: "."
+          scanners: "misconfig"
+          severity: "CRITICAL,HIGH"
+          report-severity: "CRITICAL,HIGH,MEDIUM,LOW"
+          fail-on-findings: false
+          store-junit-results: true
+      # Blocking. Catches a build credential left in a Dockerfile's final stage, which
+      # the secret scanner does not see.
+      - trivy-scan/dockerfile-credential-guard:
+          dockerfiles: "Dockerfile Dockerfile.debug Dockerfile.test Dockerfile.ubi tools/codegen/Dockerfile"
+
+  # Semgrep CE over the whole checkout. Report-only until the pre-existing ERROR
+  # findings listed in SECURITY.md are cleared or dispositioned. strict stays false
+  # because Semgrep cannot parse the Go templates under chart/*/templates or parts of
+  # pkg/generated, and strict fails every run on that.
+  sast-scan:
     parameters:
+      prefix:
+        type: string
+        default: "semgrep"
+    executor:
+      name: semgrep-scan/default
+      resource-class: large
+    steps:
+      - checkout
+      - semgrep-scan/scan:
+          fail-on-severity: "NONE"
+          # The report floor, not the gate.
+          severity: INFO
+          # Semgrep's built-in ignore list drops test code.
+          scan-tests: true
+          semgrepignore-baseline: << pipeline.parameters.sast-required-paths >>
+          strict: false
+          sarif-output: "/tmp/<< parameters.prefix >>.sarif"
+          output-prefix: << parameters.prefix >>
+  # Blocking. Gates new code at WARNING against master, since the inherited backlog
+  # keeps the full scan report-only.
+  sast-scan-diff:
+    executor:
+      name: semgrep-scan/default
+      resource-class: large
+    steps:
+      - checkout
+      - semgrep-scan/scan:
+          baseline-commit: master
+          fail-on-severity: WARNING
+          severity: INFO
+          scan-tests: true
+          semgrepignore-baseline: << pipeline.parameters.sast-required-paths >>
+          strict: false
+          # Keeps this report apart from sast-scan's.
+          output-prefix: semgrep-diff
+
+  # Blocking. An undated or expired suppression, or a .semgrepignore that grew,
+  # weakens the other gates without turning anything red.
+  disposition-check:
+    executor: golang-executor
+    steps:
+      - checkout
+      - trivy-scan/disposition-check:
+          # None of these exists. Listed so that one added later gets date-checked.
+          ignorefiles: ".trivyignore,.trivyignore.yaml,.trivyignore.yml"
+          secret-config-path: << pipeline.parameters.secret-config-path >>
+          semgrepignore-baseline: << pipeline.parameters.semgrepignore-allowed >>
+          poam-windows: << pipeline.parameters.poam-windows >>
+          # The default globs are pathspecs from the repo root, so `Dockerfile*` alone
+          # misses tools/codegen/Dockerfile.
+          nosem-globs: "*.py *.go *.sh *.js *.ts *.yaml *.yml Dockerfile* *Dockerfile* *.dockerfile *.tf *.jsx *.tsx *.md *.proto *.tmpl *.tpl *.groovy *.aql"
+      # No validate-waivers step yet. It fails on a missing or empty waivers file, and
+      # there is no accepted risk to put in one.
+
+  # govulncheck for the nightly. Pull requests run it in check-vulncheck.
+  vulncheck:
+    executor: golang-executor
+    steps:
+      - checkout
+      - go_proxy
+      - go_cache
+      - run:
+          name: Install the pinned govulncheck
+          command: make tools-govulncheck
+      - run:
+          name: govulncheck (warn-only)
+          no_output_timeout: 30m
+          command: |
+            set -o pipefail
+            make vulncheck-optional 2>&1 | tee /tmp/govulncheck.txt
+      - store_artifacts:
+          path: /tmp/govulncheck.txt
+          destination: govulncheck.txt
+
+  # Warn-only. Compares .github/required-checks.txt with the live protection on master.
+  required-checks-drift:
+    executor: golang-executor
+    steps:
+      - checkout
+      - run:
+          name: Compare live branch protection against .github/required-checks.txt
+          command: |
+            set -eu
+            LIST=".github/required-checks.txt"
+            BRANCH="master"
+            if [ ! -s "${LIST}" ]; then
+              echo "WARNING: ${LIST} is missing or empty, so there is no committed list to compare the live protection against. Commit it." >&2
+              exit 0
+            fi
+            { grep -vE '^[[:space:]]*(#|$)' "${LIST}" || true; } | sed -e 's/[[:space:]]*$//' | sort -u > /tmp/required-expected.txt
+            echo "Committed required contexts (${LIST}):"
+            sed -e 's/^/  /' /tmp/required-expected.txt
+            if [ -z "${GITHUB_TOKEN:-}" ]; then
+              echo "WARNING: GITHUB_TOKEN is not in the environment, so the live protection could not be read and drift is UNVERIFIED on this run. Attach a context carrying a read-only token with repository administration:read." >&2
+              exit 0
+            fi
+            API="https://api.github.com/repos/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            gh_get() {
+              curl -sS -o "$2" -w '%{http_code}' --retry 3 --retry-delay 2 --max-time 60 \
+                -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "$1"
+            }
+            READ_OK=0
+            PROT_OK=0
+            : > /tmp/required-live.txt
+            # The effective rules for the branch rather than a ruleset by id, since ids change
+            # when a ruleset is recreated. grep and sed rather than a heredoc, because CircleCI
+            # reads a double angle bracket as parameter syntax. "context" appears only in
+            # required_status_checks entries, and zero matches is a valid state.
+            CODE="$(gh_get "${API}/rules/branches/${BRANCH}" /tmp/rules.json)" || CODE="000"
+            if [ "${CODE}" = "200" ]; then
+              READ_OK=1
+              { grep -oE '"context":[[:space:]]*"[^"]*"' /tmp/rules.json || true; } | sed -e 's/.*"\([^"]*\)"$/\1/' >> /tmp/required-live.txt
+            else
+              echo "WARNING: reading the rules that apply to ${BRANCH} returned ${CODE}." >&2
+            fi
+            # Classic branch protection, not covered above, and where this repo's one required
+            # context lives. 404 means no protection object, 403 means the token lacks
+            # administration:read.
+            CODE="$(gh_get "${API}/branches/${BRANCH}/protection/required_status_checks" /tmp/protection.json)" || CODE="000"
+            case "${CODE}" in
+              200)
+                READ_OK=1
+                PROT_OK=1
+                { grep -oE '"context":[[:space:]]*"[^"]*"' /tmp/protection.json || true; } | sed -e 's/.*"\([^"]*\)"$/\1/' >> /tmp/required-live.txt
+                ;;
+              404)
+                READ_OK=1
+                PROT_OK=1
+                echo "No classic branch protection on ${BRANCH}."
+                ;;
+              *)
+                echo "NOTE: reading classic branch protection returned ${CODE}. A 403 means the token has no repository administration:read." >&2
+                ;;
+            esac
+            if [ "${READ_OK}" = "0" ]; then
+              echo "WARNING: neither protection source could be read, so drift is UNVERIFIED on this run." >&2
+              exit 0
+            fi
+            sort -u /tmp/required-live.txt > /tmp/required-live.sorted
+            mv /tmp/required-live.sorted /tmp/required-live.txt
+            echo "Live required contexts on ${BRANCH}:"
+            if [ -s /tmp/required-live.txt ]; then
+              sed -e 's/^/  /' /tmp/required-live.txt
+            else
+              echo "  (none)"
+            fi
+            MISSING="$(comm -23 /tmp/required-expected.txt /tmp/required-live.txt)"
+            EXTRA="$(comm -13 /tmp/required-expected.txt /tmp/required-live.txt)"
+            PARTIAL=0
+            if [ "${PROT_OK}" = "0" ] && [ -n "${MISSING}" ]; then
+              # Only classic protection can prove a context is absent. The rules
+              # endpoint alone is a partial view.
+              echo "NOTICE: classic protection was unreadable, so it is unknown whether these committed contexts are live:" >&2
+              printf '%s\n' "${MISSING}" | sed -e 's/^/  /' >&2
+              MISSING=""
+              PARTIAL=1
+            fi
+            if [ -z "${MISSING}" ] && [ -z "${EXTRA}" ]; then
+              if [ "${PARTIAL}" = "0" ]; then
+                echo "The live protection matches the committed list."
+              fi
+              exit 0
+            fi
+            if [ -n "${MISSING}" ]; then
+              echo "DRIFT: committed but NOT required by the live protection, so these gates do not block a merge:" >&2
+              printf '%s\n' "${MISSING}" | sed -e 's/^/  /' >&2
+            fi
+            if [ -n "${EXTRA}" ]; then
+              echo "DRIFT: required by the live protection but NOT committed. A required context no job emits is fail-closed and blocks every merge; one that matches the wrong job silently drops the intended gate:" >&2
+              printf '%s\n' "${EXTRA}" | sed -e 's/^/  /' >&2
+            fi
+            # Becomes exit 1 in the change that puts these contexts on the live protection.
+            echo "WARN-ONLY until ${BRANCH} requires these contexts." >&2
+            exit 0
+
+  # Positive control. If this passes against a known-vulnerable image, every other scan
+  # in the nightly passed vacuously.
+  nightly-self-test:
+    executor: golang-executor
+    steps:
+      - trivy-scan/scan:
+          # Pinned by digest so the fixture cannot drift. Not an EOL distro, since those stop
+          # publishing fixes and ignore-unfixed would then leave almost nothing to detect.
+          image-ref: "python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b"
+          image-src: remote
+          scanners: "vuln"
+          # Same band and ignore-unfixed as the gates, so this proves their settings.
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          # The assertion below owns the verdict, because the orb has no expect-failure mode.
+          fail-on-findings: false
+          output-prefix: "selftest-"
+          store-junit-results: false
+      - run:
+          name: Assert the positive control detected findings
+          command: |
+            set -eu
+            REPORT="/tmp/selftest-trivy-results.json"
+            FLOOR=5
+            if [ ! -s "${REPORT}" ]; then
+              echo "ERROR: the positive control produced no report at ${REPORT}, so the scan machinery did not run. This is a broken gate, not a clean image." >&2
+              exit 1
+            fi
+            COUNT="$({ grep -oE '"VulnerabilityID":[[:space:]]*"[^"]+"' "${REPORT}" || true; } | sort -u | wc -l | tr -d ' ')"
+            echo "Positive control: ${COUNT} unique fixable CRITICAL/HIGH id(s) in the pinned fixture image (floor ${FLOOR})."
+            if [ "${COUNT}" -lt "${FLOOR}" ]; then
+              echo "ERROR: the pinned known-vulnerable fixture came back with ${COUNT} findings, below the floor of ${FLOOR}. The vulnerability database, the scanner install or the severity filter is broken, so every OTHER gate in this pipeline is currently passing vacuously. Do not disposition this; fix the scanner." >&2
+              exit 1
+            fi
+            echo "Detection is proven for this configuration on this run."
+      - store_artifacts:
+          path: /tmp/selftest-trivy-results.json
+          destination: selftest-trivy-results.json
+  # Report-only. Every severity, unfixed findings and licences, which the dependency
+  # gate leaves out.
+  nightly-dependency-report:
+    executor: trivy-scan/default
+    steps:
+      - checkout
+      - trivy-scan/scan:
+          scan-type: fs
+          scan-path: "."
+          scanners: "vuln,license"
+          severity: "CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN"
+          ignore-unfixed: false
+          fail-on-findings: false
+          license-full: true
+          # Empty until there is a licence baseline to decide what belongs here.
+          ignored-licenses: ""
+          expect-targets: "go.mod"
+          min-targets: 1
+          store-junit-results: true
+          sbom-format: both
+          sbom-output: /tmp/sbom-full.cdx.json
+          sbom-spdx-output: /tmp/sbom-full.spdx.json
+          output-prefix: "depreport-"
+      - supply-chain/validate-sbom:
+          sbom-path: /tmp/sbom-full.cdx.json
+          min-components: "180"
+      - store_artifacts:
+          path: /tmp/sbom-full.cdx.json
+          destination: sbom-full.cdx.json
+      - store_artifacts:
+          path: /tmp/sbom-full.spdx.json
+          destination: sbom-full.spdx.json
+      # Flags a finding on the CISA KEV list whatever its severity. Threshold 1.0, so
+      # EPSS alone flags nothing.
+      - trivy-scan/kev-epss-check:
+          report-path: /tmp/depreport-trivy-results.json
+          epss-threshold: "1.0"
+          fail-on-match: false
+
+  # Rescans the released enterprise image on Docker Hub, which this pipeline does not
+  # publish. The image does not change between releases, the advisory data does.
+  # variant picks the default or the UBI9 image and arch the half of the index.
+  # large because an image scan is disk and network bound.
+  published-image-cve-scan:
+    executor:
+      name: trivy-scan/default
+      resource-class: large
+    parameters:
+      variant:
+        type: string
+        default: ""
       arch:
         type: enum
         enum: [amd64, arm64]
     steps:
       - checkout
-      - aws-cli/setup:
-          role_arn: << pipeline.parameters.dev-role >>
-          region: << pipeline.parameters.aws-region >>
-      - export_dev_tag
+      - resolve-image-tag
       - trivy-scan/scan:
           scan-type: image
-          image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-ubi"
+          image-ref: "arangodb/kube-arangodb-enterprise:${OPERATOR_IMAGE_TAG}<< parameters.variant >>"
           image-src: remote
-          extra-args: "--platform linux/<< parameters.arch >>"
-          severity: "CRITICAL,HIGH"
+          platform: "linux/<< parameters.arch >>"
           fail-on-findings: false
+          severity: "CRITICAL,HIGH"
+          report-severity: "CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN"
+          # Unfixed findings included, so the KEV check below sees them too.
+          ignore-unfixed: false
+          expect-targets: "usr/bin/arangodb_operator"
+          min-targets: 2
           store-junit-results: true
+          sbom-format: both
           sbom-output: /tmp/sbom-image.cdx.json
+          sbom-spdx-output: /tmp/sbom-image.spdx.json
+      - supply-chain/validate-sbom:
+          sbom-path: /tmp/sbom-image.cdx.json
+          min-components: "60"
       - store_artifacts:
           path: /tmp/sbom-image.cdx.json
           destination: sbom-image.cdx.json
+      - store_artifacts:
+          path: /tmp/sbom-image.spdx.json
+          destination: sbom-image.spdx.json
+      # Flags a finding on the CISA KEV list whatever its severity. Threshold 1.0, so
+      # EPSS alone flags nothing. Report-only, since only a release clears these.
+      - trivy-scan/kev-epss-check:
+          report-path: /tmp/trivy-results.json
+          epss-threshold: "1.0"
+          fail-on-match: false
 
   # Fan-in gate: succeeds only once every other job in the pipeline has.
   completed:
@@ -880,6 +1274,8 @@ workflows:
   # - x.y.z-preview-n builds everything and goes through every stage, dev, qa and prd.
   # - x.y.z, the release, builds nothing. It copies the images of the preview.
   pipeline:
+    when:
+      not: << pipeline.parameters.nightly >>
     jobs:
       - check-license:
           filters: &preview-tags
@@ -907,10 +1303,13 @@ workflows:
             - check-generated
             - check-vulncheck
           filters: *preview-tags
+      # Explicit names pin the status contexts that .github/required-checks.txt lists.
       - dependency-cve-scan:
+          name: dependency-cve-scan
           filters: *preview-tags
       - image-cve-scan:
           name: image-cve-scan
+          variant: ""
           arch: amd64
           context: aws
           requires:
@@ -918,24 +1317,45 @@ workflows:
           filters: *preview-tags
       - image-cve-scan:
           name: image-cve-scan-arm64
+          variant: ""
           arch: arm64
           context: aws
           requires:
             - push-image-manifest
           filters: *preview-tags
-      - image-cve-scan-ubi:
+      - image-cve-scan:
           name: image-cve-scan-ubi
+          variant: "-ubi"
           arch: amd64
           context: aws
           requires:
             - push-image-ubi-manifest
           filters: *preview-tags
-      - image-cve-scan-ubi:
+      - image-cve-scan:
           name: image-cve-scan-ubi-arm64
+          variant: "-ubi"
           arch: arm64
           context: aws
           requires:
             - push-image-ubi-manifest
+          filters: *preview-tags
+      - secret-scan:
+          name: secret-scan
+          filters: *preview-tags
+      - misconfig-scan:
+          name: misconfig-scan
+          filters: *preview-tags
+      - sast-scan:
+          name: sast-scan
+          filters: *preview-tags
+      - sast-scan-diff:
+          name: sast-scan-diff
+          filters: *preview-tags
+      - disposition-check:
+          name: disposition-check
+          filters: *preview-tags
+      - required-checks-drift:
+          name: required-checks-drift
           filters: *preview-tags
       - build-binary:
           name: build-binary-<< matrix.os >>-<< matrix.arch >>
@@ -999,6 +1419,12 @@ workflows:
             - image-cve-scan-arm64
             - image-cve-scan-ubi
             - image-cve-scan-ubi-arm64
+            - secret-scan
+            - misconfig-scan
+            - sast-scan
+            - sast-scan-diff
+            - disposition-check
+            - required-checks-drift
             - build-binary-linux-amd64
             - build-binary-linux-arm64
             - build-binary-darwin-amd64
@@ -1142,3 +1568,39 @@ workflows:
           requires:
             - promote-preview-ubi
           filters: *preview-filters
+
+  nightly:
+    when: << pipeline.parameters.nightly >>
+    jobs:
+      # Precondition for reading anything else here.
+      - nightly-self-test:
+          name: nightly-self-test
+      - nightly-dependency-report:
+          name: nightly-dependency-report
+      - published-image-cve-scan:
+          name: image-cve-scan-nightly
+          variant: ""
+          arch: amd64
+      - published-image-cve-scan:
+          name: image-cve-scan-arm64-nightly
+          variant: ""
+          arch: arm64
+      - published-image-cve-scan:
+          name: image-cve-scan-ubi-nightly
+          variant: "-ubi"
+          arch: amd64
+      - published-image-cve-scan:
+          name: image-cve-scan-ubi-arm64-nightly
+          variant: "-ubi"
+          arch: arm64
+      # Dispositions expire on a calendar, not on a push.
+      - disposition-check:
+          name: disposition-check-nightly
+      # New registry rules, advisories and trivy checks reach an unchanged tree.
+      - sast-scan:
+          name: sast-report-nightly
+          prefix: semgrep-report
+      - vulncheck:
+          name: vulncheck-nightly
+      - misconfig-scan:
+          name: misconfig-report-nightly

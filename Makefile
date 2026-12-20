@@ -64,6 +64,11 @@ GOVERSION ?= $(GOBASEVERSION)-alpine3.24
 DISTRIBUTION ?= alpine:3.15
 GOCOMPAT := $(shell sed -En 's/^go (.*)$$/\1/p' go.mod)
 
+# Pinned by tag. golang/vuln stopped publishing GitHub releases at v1.1.4 but kept
+# tagging, so a "latest release" lookup reports v1.1.4. Check the tags or the module
+# proxy when bumping.
+GOVULNCHECK_VERSION := v1.11.0
+
 GOBUILDTAGS :=
 
 ifeq ($(TEST_BUILD),1)
@@ -412,14 +417,17 @@ protolint:
 protolint-fix:
 	@$(GOPATH)/bin/protolint lint --fix $(PROTOSOURCES)
 
+# govulncheck asks the go on PATH for the standard library's language version with
+# GO111MODULE=off, which skips the toolchain switch, and the runner image sets GOROOT.
+# Both have to point at the go.mod toolchain, or its standard library fails to type-check.
 .PHONY: vulncheck vulncheck-optional
 vulncheck:
 	@echo ">> Checking for known vulnerabilities (required)"
-	$(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	export GOROOT="$$(go env GOROOT)" && PATH="$$GOROOT/bin:$$PATH" $(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
 
 vulncheck-optional:
 	@echo ">> Checking for known vulnerabilities (optional)"
-	-$(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	-export GOROOT="$$(go env GOROOT)" && PATH="$$GOROOT/bin:$$PATH" $(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
 
 .PHONY: build
 build: docker manifests
@@ -881,8 +889,8 @@ tools-protolint:
 
 .PHONY: tools-govulncheck
 tools-govulncheck:
-	@echo ">> Fetching govulncheck"
-	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+	@echo ">> Fetching govulncheck $(GOVULNCHECK_VERSION)"
+	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 .PHONY: tools
 tools: tools-min tools-govulncheck
