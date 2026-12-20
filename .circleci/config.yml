@@ -6,16 +6,16 @@
 # before merge.
 version: 2.1
 
-# Exact orb versions, because a float resolves at compile time and an orb publish
-# would change what runs here with no diff. trivy-scan is the exception and floats
-# on @1 (fleet decision of 2026-11-05). aws-cli 5.1.4 and slack 4.1.4 are what the
-# old @5.1 and @4.1 floats resolve to.
+# The arangodb orbs float on @1, so an orb fix reaches every repository without a
+# bump PR. CircleCI's orbs stay on exact versions, because a float resolves at
+# compile time and aws-cli runs in the jobs that sign and publish the images.
+# aws-cli 5.1.4 and slack 4.1.4 are what the old @5.1 and @4.1 floats resolve to.
 orbs:
   aws-cli: circleci/aws-cli@5.1.4
   slack: circleci/slack@4.1.4
   trivy-scan: arangodb/trivy-scan@1
-  semgrep-scan: arangodb/semgrep-scan@1.0.1
-  supply-chain: arangodb/supply-chain@1.0.0
+  semgrep-scan: arangodb/semgrep-scan@1
+  supply-chain: arangodb/supply-chain@1
 
 parameters:
   # Dev image destination and the CircleCI OIDC role assumed to push to it, the

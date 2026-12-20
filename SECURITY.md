@@ -32,10 +32,11 @@ and the safe harbour.
 
 ## What is scanned automatically
 
-The scans run on in-house orbs. `arangodb/semgrep-scan` and `arangodb/supply-chain`
-are pinned to exact versions, because a float resolves at config-compile time and
-an orb publish would change what runs here with no diff. `arangodb/trivy-scan`
-floats on `@1` since 2026-11-05.
+The scans run on in-house orbs, which float on `@1` (`arangodb/trivy-scan` since
+2026-11-05, `arangodb/semgrep-scan` and `arangodb/supply-chain` since this change),
+so an orb fix applies here without a bump PR. CircleCI's own orbs, `circleci/aws-cli`
+and `circleci/slack`, stay on exact versions, because a float resolves at
+config-compile time and `aws-cli` runs in the jobs that sign and publish the images.
 
 | Job | What it scans | Verdict |
 | --- | --- | --- |
@@ -252,8 +253,8 @@ yet.
 | Component | Pin | Notes |
 | --- | --- | --- |
 | `arangodb/trivy-scan` | `@1`, 1.8.1 today | carries the Trivy pin (v0.77.0), `disposition-check`, `dockerfile-credential-guard` and `kev-epss-check` |
-| `arangodb/semgrep-scan` | 1.0.1 | carries the Semgrep pin (1.168.0) and the org rules |
-| `arangodb/supply-chain` | 1.0.0 | SBOM validation (`validate-sbom`) only |
+| `arangodb/semgrep-scan` | `@1`, 1.0.1 today | carries the Semgrep pin (1.168.0) and the org rules |
+| `arangodb/supply-chain` | `@1`, 1.0.0 today | SBOM validation (`validate-sbom`) only |
 | `circleci/slack` | 4.1.4 | what `@4.1` resolves to, no job uses it yet |
 | `circleci/aws-cli` | 5.1.4 | what `@5.1` resolves to |
 | `golang.org/x/vuln` (govulncheck) | v1.11.0, `GOVULNCHECK_VERSION` in the Makefile | pinned by tag. golang/vuln stopped publishing GitHub Releases at v1.1.4 but kept tagging, so a "latest release" lookup reports v1.1.4. |
