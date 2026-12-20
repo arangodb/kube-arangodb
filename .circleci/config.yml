@@ -857,7 +857,7 @@ jobs:
       - supply-chain/validate-sbom:
           sbom-path: /tmp/sbom.cdx.json
           # A floor that catches an empty or aggregate SBOM. The licence and supplier checks
-          # stay at warn because trivy emits neither for Go modules.
+          # stay at warn, since trivy fills them in for few or no Go modules.
           min-components: "180"
       - store_artifacts:
           path: /tmp/sbom.cdx.json
