@@ -252,7 +252,7 @@ yet.
 
 | Component | Pin | Notes |
 | --- | --- | --- |
-| `arangodb/trivy-scan` | `@1`, 1.8.1 today | carries the Trivy pin (v0.77.0), `disposition-check`, `dockerfile-credential-guard` and `kev-epss-check` |
+| `arangodb/trivy-scan` | `@1`, 1.9.0 today | carries the Trivy pin (v0.77.0), `disposition-check`, `dockerfile-credential-guard` and `kev-epss-check` |
 | `arangodb/semgrep-scan` | `@1`, 1.0.1 today | carries the Semgrep pin (1.168.0) and the org rules |
 | `arangodb/supply-chain` | `@1`, 1.0.0 today | SBOM validation (`validate-sbom`) only |
 | `circleci/slack` | 4.1.4 | what `@4.1` resolves to, no job uses it yet |
