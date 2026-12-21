@@ -11,4 +11,4 @@ parent: Integration Sidecars
 
 Definitions:
 
-- [Service](https://github.com/arangodb/kube-arangodb/blob/1.4.9/integrations/events/v1/definition/definition.proto)
+- [Service](https://github.com/arangodb/kube-arangodb/blob/1.4.8/integrations/events/v1/definition/definition.proto)
