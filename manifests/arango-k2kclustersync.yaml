@@ -6,7 +6,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -20,7 +20,7 @@ metadata:
   name: arango-k2kclustersync-operator-rbac-crd
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -33,7 +33,7 @@ metadata:
   name: arango-k2kclustersync-operator-rbac-k2kclustersync
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -54,7 +54,7 @@ metadata:
   name: arango-k2kclustersync-operator-rbac-webhook
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -77,7 +77,7 @@ metadata:
   name: arango-k2kclustersync-operator-rbac-crd
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -97,7 +97,7 @@ metadata:
   name: arango-k2kclustersync-operator-rbac-k2kclustersync
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -117,7 +117,7 @@ metadata:
   name: arango-k2kclustersync-operator-rbac-webhook
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -138,7 +138,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -201,7 +201,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -222,7 +222,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -256,7 +256,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: k2kclustersync
     release: k2kclustersync
@@ -274,7 +274,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: kube-arangodb
-        helm.sh/chart: kube-arangodb-1.4.8
+        helm.sh/chart: kube-arangodb-1.4.9
         app.kubernetes.io/managed-by: Tiller
         app.kubernetes.io/instance: k2kclustersync
         release: k2kclustersync
@@ -322,7 +322,7 @@ spec:
       containers:
         - name: operator
           imagePullPolicy: Always
-          image: arangodb/kube-arangodb:1.4.8
+          image: arangodb/kube-arangodb-enterprise:1.4.9
           args:
             - --threads=8
             - --api.secondary-name=arango-k2kclustersync-operator
@@ -381,163 +381,3 @@ spec:
         - key: "kubernetes.io/arch"
           operator: "Exists"
           effect: "NoSchedule"
-
-# Source: kube-arangodb/templates/backup-operator/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/backup-operator/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/backup-operator/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/backup-operator/role.yaml
----
-
-
-# Source: kube-arangodb/templates/certificates/ca.yaml
----
-
-
-# Source: kube-arangodb/templates/certificates/certificate.yaml
----
-
-
-# Source: kube-arangodb/templates/certificates/issuer.ca.yaml
----
-
-
-# Source: kube-arangodb/templates/certificates/issuer.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/role.yaml
----
-
-
-# Source: kube-arangodb/templates/deployment-operator/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/deployment-operator/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/deployment-operator/default-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/deployment-operator/default-role.yaml
----
-
-
-# Source: kube-arangodb/templates/deployment-operator/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/deployment-operator/role.yaml
----
-
-
-# Source: kube-arangodb/templates/networking-operator/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/networking-operator/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/networking-operator/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/networking-operator/role.yaml
----
-
-
-# Source: kube-arangodb/templates/platform-operator/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/platform-operator/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/platform-operator/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/platform-operator/role.yaml
----
-
-
-# Source: kube-arangodb/templates/pod-disruption-budget.yaml
----
-
-
-# Source: kube-arangodb/templates/scheduler-operator/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/scheduler-operator/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/scheduler-operator/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/scheduler-operator/role.yaml
----
-
-
-# Source: kube-arangodb/templates/service-webhooks.yaml
----
-
-
-# Source: kube-arangodb/templates/storage-operator/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/storage-operator/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/storage-operator/crd.yaml
----
-
-
-# Source: kube-arangodb/templates/storage-operator/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/storage-operator/role.yaml
----
-
-
-# Source: kube-arangodb/templates/webhook/certificate.yaml
----
-
-
-# Source: kube-arangodb/templates/webhook/mutation.yaml
----
-
-
-# Source: kube-arangodb/templates/webhook/validation.yaml
----
-

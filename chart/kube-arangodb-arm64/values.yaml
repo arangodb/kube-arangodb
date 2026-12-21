@@ -1,5 +1,5 @@
 operator:
-  image: arangodb/kube-arangodb:1.4.8
+  image: arangodb/kube-arangodb:1.4.9
   imagePullPolicy: IfNotPresent
   imagePullSecrets: []
   scope: legacy
