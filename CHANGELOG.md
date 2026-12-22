@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Bugfix) Never show environment values as CLI flag defaults, so credentials such as the LicenseManager client ID and secret do not appear in the help or in the generated docs
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target
