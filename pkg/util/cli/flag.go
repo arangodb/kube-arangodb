@@ -70,6 +70,8 @@ type Flag[T any] struct {
 	Description string
 	Default     T
 
+	// EnvEnabled reads the value from the environment when the flag is not set. The environment value is never
+	// used as the flag default, so it does not show up in the help or in generated docs (it may hold a credential)
 	EnvEnabled bool
 
 	Persistent bool
@@ -93,11 +95,19 @@ func (f Flag[T]) Validate(cmd *cobra.Command) error {
 }
 
 func (f Flag[T]) Get(cmd *cobra.Command) (T, error) {
-	if cmd.Flags().Lookup(f.Name) == nil {
+	flag := cmd.Flags().Lookup(f.Name)
+	if flag == nil {
 		return util.Default[T](), nil
 	}
 
-	v, err := f.get(cmd)
+	var v T
+	var err error
+
+	if !flag.Changed {
+		v, err = f.GetFromEnv()
+	} else {
+		v, err = f.get(cmd)
+	}
 	if err != nil {
 		return util.Default[T](), err
 	}
@@ -127,12 +137,7 @@ func (f Flag[T]) Register(cmd *cobra.Command) error {
 		desc = fmt.Sprintf("%s (ENV: %s)", f.Description, f.Env())
 	}
 
-	p, err := f.GetFromEnv()
-	if err != nil {
-		return err
-	}
-
-	z := any(p)
+	z := any(f.Default)
 
 	if v == util.TypeOf[string]() {
 		v := z.(string)
