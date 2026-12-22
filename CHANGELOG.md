@@ -1,6 +1,8 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+
+## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target
 - (Maintenance) Fix CVEs: bump Go to 1.27.5, klauspost/compress to 1.20.2 and OpenTelemetry to 1.47.0, and apply the base image package updates in every image build
 - (Maintenance) Take the Go toolchain from the toolchain line of go.mod, in the Makefile and in every go command
