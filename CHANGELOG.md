@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Maintenance) Pass the Go and proto source lists of the license and style make targets through xargs, so they no longer fail with "Argument list too long" once the file list exceeds the 128 KiB argument limit
 - (Maintenance) Print the ci-check diff without a pager so a mismatch in CI fails at once instead of hanging until the no-output timeout
 - (Bugfix) Never show environment values as CLI flag defaults, so credentials such as the LicenseManager client ID and secret do not appear in the help or in the generated docs
 - (Bugfix) Bind the ArangoPermissionToken spec.roles to the token user (they were never resolved into status.roles) and apply a changed scope (spec.roles[].scope, spec.scope) to the existing user role binding
