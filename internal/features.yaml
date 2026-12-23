@@ -292,6 +292,16 @@ features:
         state: Alpha
       - operatorVersion: 1.2.49
         state: Beta
+  - name: ArangoProfile
+    doc: docs/arango-profile-resource.md
+    remarks: ArangoProfile templates injected into pods (scheduler.arangodb.com/v1)
+    releases:
+      - operatorVersion: 1.2.40
+        state: Alpha
+      - operatorVersion: 1.2.41
+        state: Beta
+      - operatorVersion: 1.5.0
+        state: Production
   - name: ArangoPlatform OpenID SSO
     doc: docs/features/arangoplatform_openid_sso.md
     remarks: Support for ArangoPlatform SSO with OpenID

@@ -9,6 +9,10 @@ grand_parent: Resources
 
 [Full CustomResourceDefinition reference ->](./api/ArangoProfile.V1.md)
 
+ArangoProfile is Production ready since 1.5.0, served as `scheduler.arangodb.com/v1`. The `v1alpha1` and `v1beta1`
+versions are deprecated: they are still served, but every request to them returns a deprecation warning, so move
+your manifests to `apiVersion: scheduler.arangodb.com/v1`.
+
 # Integration
 
 ## Enablement
