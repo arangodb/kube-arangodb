@@ -44,8 +44,8 @@ the UserRoleBinding API (`HandleUserGroupBindings`):
 | `managed:system:rbac-sync` (every token) | Only the `rbac:Pool*` actions |
 
 Missing bindings are created and bindings that are no longer desired are
-removed. A binding that already exists is left as it is: a changed scope of an
-existing `spec.roles` entry or of `spec.scope` is **not** applied to it. An entry
+removed. When the scope of an existing `spec.roles` entry or of `spec.scope`
+changes, the scope of the existing binding is replaced with it. An entry
 without a scope is bound with an empty scope, which grants nothing. Evaluation
 then resolves the bindings of the token's user like those of any other user (see
 [Evaluation](evaluation.md)).
@@ -125,10 +125,16 @@ The handler runs three sequential chains via `HandleP4`:
    the sidecar (`managed:operator:<uid>`) that references the managed policy,
    and records it in `status.role`. Otherwise removes it.
 
-6. **HandleUserGroupBindings** — Binds the resolved `spec.roles`, the managed
+6. **HandleTokenRoles** — Resolves `spec.roles` into `status.roles`: a `direct`
+   reference as-is, an `ArangoPermissionRole` to its sidecar role (named after
+   the CRD) once it is ready. A missing or not ready role stops the chain, so the
+   token is not ready until every referenced role is.
+
+7. **HandleUserGroupBindings** — Binds the resolved `spec.roles`, the managed
    role and `managed:system:rbac-sync` to the token's user with their scopes
    (see [Roles, Bindings and the JWT](#roles-bindings-and-the-jwt)), and removes
-   bindings that are no longer desired. Existing bindings are not updated.
+   bindings that are no longer desired. The scope of an existing binding is
+   replaced when it differs from the desired one.
 
 ## JWT Regeneration
 

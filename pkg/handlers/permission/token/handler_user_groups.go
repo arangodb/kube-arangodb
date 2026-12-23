@@ -25,6 +25,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/permission"
@@ -48,10 +49,27 @@ func rbacSyncScope() *sidecarSvcAuthzTypes.Policy {
 	}
 }
 
+// bindingScopeHash returns the hash of a binding scope as the sidecar stores it: a missing scope is bound as an
+// empty one, and the pool cleans (sorts and de-duplicates the actions and resources of) every scope it writes.
+// Comparing these hashes avoids replacing a scope that only differs in the order or duplication of entries.
+func bindingScopeHash(scope *sidecarSvcAuthzTypes.Policy) (string, error) {
+	if scope == nil {
+		scope = &sidecarSvcAuthzTypes.Policy{}
+	}
+
+	c := proto.Clone(scope).(*sidecarSvcAuthzTypes.Policy)
+	if err := c.Clean(); err != nil {
+		return "", err
+	}
+
+	return c.Hash(), nil
+}
+
 // HandleUserGroupBindings attaches/detaches groups to the user via the sidecar
 // UserRoleBinding API. Groups come from resolved spec.roles (external roles)
 // and the managed group (from spec.policy). Each group is bound to the user
-// with its scope from the token spec.
+// with its scope from the token spec; the scope of an existing binding is
+// replaced when it differs from the desired one.
 func (h *handler) HandleUserGroupBindings(ctx context.Context, item operation.Item, extension *permissionApi.ArangoPermissionToken, st *permissionApi.ArangoPermissionTokenStatus, depl *api.ArangoDeployment, conn sidecarSvcAuthzDefinition.AuthorizationAPIClient) (bool, error) {
 	if st.User == nil {
 		return false, nil
@@ -104,10 +122,10 @@ func (h *handler) HandleUserGroupBindings(ctx context.Context, item operation.It
 		}
 	}
 
-	current := make(map[string]bool)
+	current := make(map[string]*sidecarSvcAuthzTypes.Policy)
 	if currentBindings != nil {
 		for _, b := range currentBindings.GetBindings() {
-			current[b.GetRole()] = true
+			current[b.GetRole()] = b.GetScope()
 		}
 	}
 
@@ -115,7 +133,40 @@ func (h *handler) HandleUserGroupBindings(ctx context.Context, item operation.It
 
 	// Attach missing groups
 	for groupName, scope := range desired {
-		if current[groupName] {
+		if currentScope, ok := current[groupName]; ok {
+			// Already bound: replace the scope if it changed
+			desiredHash, err := bindingScopeHash(scope)
+			if err != nil {
+				return false, err
+			}
+
+			currentHash, err := bindingScopeHash(currentScope)
+			if err != nil {
+				return false, err
+			}
+
+			if desiredHash == currentHash {
+				continue
+			}
+
+			if scope == nil {
+				scope = &sidecarSvcAuthzTypes.Policy{}
+			}
+
+			logger.Str("user", userName).Str("group", groupName).Info("Replacing group scope of user")
+
+			if _, err := conn.APIReplaceUserRoleScope(ctx, &sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingRequest{
+				User:  userName,
+				Role:  groupName,
+				Scope: scope,
+			}); err != nil {
+				if status.Code(err) != codes.NotFound {
+					logger.Err(err).Str("group", groupName).Warn("Failed to replace group scope of user")
+					return false, err
+				}
+			}
+
+			changed = true
 			continue
 		}
 

@@ -362,7 +362,7 @@ func (h *handler) HandleDeploymentSidecarConnection(ctx context.Context, item op
 		return true, operator.Reconcile("Conditions updated")
 	}
 
-	return operator.HandleP5(ctx, item, extension, status, depl, sidecarSvcAuthzDefinition.NewAuthorizationAPIClient(conn), h.HandleManagedPolicy, h.HandleArangoDBRole, h.HandleUserGroupBindings)
+	return operator.HandleP5(ctx, item, extension, status, depl, sidecarSvcAuthzDefinition.NewAuthorizationAPIClient(conn), h.HandleManagedPolicy, h.HandleArangoDBRole, h.HandleTokenRoles, h.HandleUserGroupBindings)
 
 }
 
