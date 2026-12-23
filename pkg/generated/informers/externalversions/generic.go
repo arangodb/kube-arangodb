@@ -38,7 +38,6 @@ import (
 	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	v1alpha "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	cache "k8s.io/client-go/tools/cache"
 )
@@ -172,10 +171,6 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Scheduler().V1beta1().ArangoSchedulerDeployments().Informer()}, nil
 	case schedulerv1beta1.SchemeGroupVersion.WithResource("arangoschedulerpods"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Scheduler().V1beta1().ArangoSchedulerPods().Informer()}, nil
-
-		// Group=storage.arangodb.com, Version=v1alpha
-	case v1alpha.SchemeGroupVersion.WithResource("arangolocalstorages"):
-		return &genericInformer{resource: resource.GroupResource(), informer: f.Storage().V1alpha().ArangoLocalStorages().Informer()}, nil
 
 	}
 

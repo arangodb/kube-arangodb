@@ -115,7 +115,6 @@ var (
 	}
 	operatorOptions struct {
 		enableDeployment     bool // Run deployment operator
-		enableStorage        bool // Run local-storage operator
 		enableBackup         bool // Run backup operator
 		enableNetworking     bool // Run networking operator
 		enablePlatform       bool // Run platform operator
@@ -180,7 +179,6 @@ var (
 	}
 	livenessProbe       probe.LivenessProbe
 	deploymentProbe     probe.ReadyProbe
-	storageProbe        probe.ReadyProbe
 	backupProbe         probe.ReadyProbe
 	networkingProbe     probe.ReadyProbe
 	platformProbe       probe.ReadyProbe
@@ -218,7 +216,7 @@ func initE() error {
 	f.String("api.jwt-key-secret-name", "", "Name of secret containing key used to sign JWT. If there is no such secret present, value will be saved here")
 	f.BoolVar(&operatorOptions.enableDeployment, "operator.deployment", false, "Enable to run the ArangoDeployment operator")
 	f.Bool("operator.deployment-replication", false, "Deprecated: Replication operator has been removed")
-	f.BoolVar(&operatorOptions.enableStorage, "operator.storage", false, "Enable to run the ArangoLocalStorage operator")
+	f.Bool("operator.storage", false, "Deprecated: ArangoLocalStorage operator has been removed")
 	f.BoolVar(&operatorOptions.enableBackup, "operator.backup", false, "Enable to run the ArangoBackup operator")
 	f.Bool("operator.apps", false, "Deprecated: Apps operator has been removed")
 	f.Bool("operator.ml", false, "Deprecated: ArangoML operator has been removed")
@@ -274,6 +272,7 @@ func initE() error {
 		f.MarkDeprecated("operator.apps", "Apps operator has been removed"),
 		f.MarkDeprecated("operator.ml", "ArangoML operator has been removed"),
 		f.MarkDeprecated("operator.analytics", "Analytics operator has been removed"),
+		f.MarkDeprecated("operator.storage", "ArangoLocalStorage operator has been removed"),
 		f.MarkDeprecated("operator.k2k-cluster-sync", "Enabled within deployment operator"),
 		f.MarkDeprecated("operator.alpine-image", "Value is not used anymore"),
 		f.MarkDeprecated("operator.metrics-exporter-image", "Value is not used anymore"),
@@ -397,17 +396,16 @@ func executeMain(cmd *cobra.Command, args []string) {
 
 	// Check operating mode
 	if !operatorOptions.enableDeployment &&
-		!operatorOptions.enableStorage &&
 		!operatorOptions.enableBackup &&
 		!operatorOptions.enableK2KClusterSync &&
 		!operatorOptions.enableNetworking &&
 		!operatorOptions.enableScheduler &&
 		!operatorOptions.enablePlatform {
 		if !operatorOptions.versionOnly {
-			logger.Fatal("Turn on --operator.deployment, --operator.storage, --operator.backup, --operator.k2k-cluster-sync, --operator.networking, --operator.scheduler, --operator.platform or any combination of these")
+			logger.Fatal("Turn on --operator.deployment, --operator.backup, --operator.k2k-cluster-sync, --operator.networking, --operator.scheduler, --operator.platform or any combination of these")
 		}
 	} else if operatorOptions.versionOnly {
-		logger.Fatal("Options --operator.deployment, --operator.storage, --operator.backup, --operator.k2k-cluster-sync, --operator.networking cannot be enabled together with --operator.version")
+		logger.Fatal("Options --operator.deployment, --operator.backup, --operator.k2k-cluster-sync, --operator.networking cannot be enabled together with --operator.version")
 	}
 
 	// Log version
@@ -504,7 +502,6 @@ func executeMain(cmd *cobra.Command, args []string) {
 				return in
 			}).
 				WithReadinessProbe("deployment", cfg.EnableDeployment, &deploymentProbe).
-				WithReadinessProbe("storage", cfg.EnableStorage, &storageProbe).
 				WithReadinessProbe("backup", cfg.EnableBackup, &backupProbe).
 				WithReadinessProbe("networking", cfg.EnableNetworking, &networkingProbe).
 				WithReadinessProbe("platform", cfg.EnablePlatform, &platformProbe).
@@ -601,7 +598,6 @@ func newOperatorConfigAndDeps(id, namespace, name string) (operator.Config, oper
 		Image:                     image,
 		SkipLeaderLabel:           operatorOptions.skipLeaderLabel,
 		EnableDeployment:          operatorOptions.enableDeployment,
-		EnableStorage:             operatorOptions.enableStorage,
 		EnableBackup:              operatorOptions.enableBackup,
 		EnableNetworking:          operatorOptions.enableNetworking,
 		EnablePlatform:            operatorOptions.enablePlatform,
@@ -620,7 +616,6 @@ func newOperatorConfigAndDeps(id, namespace, name string) (operator.Config, oper
 		EventRecorder:       eventRecorder,
 		LivenessProbe:       &livenessProbe,
 		DeploymentProbe:     &deploymentProbe,
-		StorageProbe:        &storageProbe,
 		BackupProbe:         &backupProbe,
 		NetworkingProbe:     &networkingProbe,
 		PlatformProbe:       &platformProbe,

@@ -38,7 +38,6 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/apis/networking"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
 	"github.com/arangodb/kube-arangodb/pkg/apis/scheduler"
-	lsapi "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	"github.com/arangodb/kube-arangodb/pkg/deployment"
 	arangoInformer "github.com/arangodb/kube-arangodb/pkg/generated/informers/externalversions"
 	"github.com/arangodb/kube-arangodb/pkg/handlers/backup"
@@ -65,7 +64,6 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	operatorV2 "github.com/arangodb/kube-arangodb/pkg/operatorV2"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/event"
-	"github.com/arangodb/kube-arangodb/pkg/storage"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
@@ -92,18 +90,16 @@ const (
 )
 
 type Event struct {
-	Type         kwatch.EventType
-	Deployment   *api.ArangoDeployment
-	LocalStorage *lsapi.ArangoLocalStorage
+	Type       kwatch.EventType
+	Deployment *api.ArangoDeployment
 }
 
 type Operator struct {
 	Config
 	Dependencies
 
-	log           logging.Logger
-	deployments   map[string]*deployment.Deployment
-	localStorages map[string]*storage.LocalStorage
+	log         logging.Logger
+	deployments map[string]*deployment.Deployment
 }
 
 type Config struct {
@@ -114,7 +110,6 @@ type Config struct {
 	Image                     util.Image
 	SkipLeaderLabel           bool
 	EnableDeployment          bool
-	EnableStorage             bool
 	EnableNetworking          bool
 	EnablePlatform            bool
 	EnableScheduler           bool
@@ -134,7 +129,6 @@ type Dependencies struct {
 	EventRecorder       record.EventRecorder
 	LivenessProbe       *probe.LivenessProbe
 	DeploymentProbe     *probe.ReadyProbe
-	StorageProbe        *probe.ReadyProbe
 	BackupProbe         *probe.ReadyProbe
 	NetworkingProbe     *probe.ReadyProbe
 	PlatformProbe       *probe.ReadyProbe
@@ -145,10 +139,9 @@ type Dependencies struct {
 // NewOperator instantiates a new operator from given config & dependencies.
 func NewOperator(config Config, deps Dependencies) (*Operator, error) {
 	o := &Operator{
-		Config:        config,
-		Dependencies:  deps,
-		deployments:   make(map[string]*deployment.Deployment),
-		localStorages: make(map[string]*storage.LocalStorage),
+		Config:       config,
+		Dependencies: deps,
+		deployments:  make(map[string]*deployment.Deployment),
 	}
 	o.log = logger.WrapObj(o)
 	return o, nil
@@ -161,13 +154,6 @@ func (o *Operator) Run() {
 			go o.runLeaderElection("arango-deployment-operator", utilConstants.LabelRole, o.onStartDeployment, o.Dependencies.DeploymentProbe)
 		} else {
 			go o.runWithoutLeaderElection("arango-deployment-operator", utilConstants.LabelRole, o.onStartDeployment, o.Dependencies.DeploymentProbe)
-		}
-	}
-	if o.Config.EnableStorage {
-		if !o.Config.SingleMode {
-			go o.runLeaderElection("arango-storage-operator", utilConstants.LabelRole, o.onStartStorage, o.Dependencies.StorageProbe)
-		} else {
-			go o.runWithoutLeaderElection("arango-storage-operator", utilConstants.LabelRole, o.onStartStorage, o.Dependencies.StorageProbe)
 		}
 	}
 	if o.Config.EnableBackup {
@@ -240,12 +226,6 @@ func (o *Operator) onStartDeployment(ctx context.Context) {
 	}
 	o.waitForCRD(ctx, depldef.ArangoDeploymentCRDName, checkFn)
 	o.runDeployments(ctx)
-}
-
-// onStartStorage starts the storage operator and run till given channel is closed.
-func (o *Operator) onStartStorage(ctx context.Context) {
-	o.waitForCRD(ctx, lsapi.ArangoLocalStorageCRDName, nil)
-	o.runLocalStorages(ctx)
 }
 
 // onStartBackup starts the operator and run till given channel is closed.

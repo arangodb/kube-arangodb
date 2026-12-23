@@ -36,7 +36,6 @@ import (
 	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"
@@ -61,7 +60,6 @@ var localSchemeBuilder = runtime.SchemeBuilder{
 	schedulerv1.AddToScheme,
 	schedulerv1alpha1.AddToScheme,
 	schedulerv1beta1.AddToScheme,
-	storagev1alpha.AddToScheme,
 }
 
 // AddToScheme adds all types of this clientset into the given scheme. This allows composition

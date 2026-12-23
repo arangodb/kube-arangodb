@@ -10,18 +10,6 @@ An ArangoDB cluster relies heavily on fast persistent storage.
 The ArangoDB Kubernetes Operator uses `PersistentVolumeClaims` to deliver
 the storage to Pods that need them.
 
-## Requirements
-
-To use `ArangoLocalStorage` resources, it has to be enabled in the operator
-(replace `<version>` with the
-[version of the operator](https://github.com/arangodb/kube-arangodb/releases)):
-
-```bash
-helm upgrade --install kube-arangodb \
-https://github.com/arangodb/kube-arangodb/releases/download/<version>/kube-arangodb-<version>.tgz \
---set operator.features.storage=true
-```
-
 ## Storage configuration
 
 In the `ArangoDeployment` resource, one can specify the type of storage
@@ -73,35 +61,16 @@ for every DB-Server, resulting in a total storage capacity of 240GB (with 3 DB-S
 ## Local storage
 
 For optimal performance, ArangoDB should be configured with locally attached
-SSD storage.
+SSD storage, using `PersistentVolumes` of the `local` type.
 
-The easiest way to accomplish this is to deploy an
-[`ArangoLocalStorage` resource](storage-resource.md).
-The ArangoDB Storage Operator will use it to provide `PersistentVolumes` for you.
-
-This is an example of an `ArangoLocalStorage` resource that will result in
-`PersistentVolumes` created on any node of the Kubernetes cluster
-under the directory `/mnt/big-ssd-disk`.
-
-```yaml
-apiVersion: "storage.arangodb.com/v1alpha"
-kind: "ArangoLocalStorage"
-metadata:
-  name: "example-arangodb-storage"
-spec:
-  storageClass:
-    name: my-local-ssd
-  localPath:
-  - /mnt/big-ssd-disk
-```
-
-Note that using local storage required `VolumeScheduling` to be enabled in your
-Kubernetes cluster. ON Kubernetes 1.10 this is enabled by default, on version
-1.9 you have to enable it with a `--feature-gate` setting.
+The operator does not provision local `PersistentVolumes` (the `ArangoLocalStorage`
+resource has been removed). Create them manually as shown below, or use a local volume
+provisioner such as the Kubernetes
+[local static provisioner](https://github.com/kubernetes-sigs/sig-storage-local-static-provisioner).
 
 ### Manually creating `PersistentVolumes`
 
-The alternative is to create `PersistentVolumes` manually, for all servers that
+Create the `PersistentVolumes` manually, for all servers that
 need persistent storage (single, Agents & DB-Servers).
 E.g. for a `Cluster` with 3 Agents and 5 DB-Servers, you must create 8 volumes.
 

@@ -46,7 +46,6 @@ import (
 	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
 	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 )
 
 func (def DocDefinition) ApplyToSchema(s *apiextensions.JSONSchemaProps) {
@@ -148,15 +147,6 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 				"v2alpha1": {
 					objects: map[string]interface{}{
 						"spec": deploymentv2alpha1.ArangoTask{}.Spec,
-					},
-				},
-			},
-		},
-		"storage-localstorage": {
-			fmt.Sprintf("%s/pkg/apis/storage", root): {
-				"v1alpha": {
-					objects: map[string]interface{}{
-						"spec": storagev1alpha.ArangoLocalStorage{}.Spec,
 					},
 				},
 			},
