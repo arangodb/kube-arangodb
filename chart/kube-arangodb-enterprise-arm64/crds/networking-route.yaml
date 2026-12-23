@@ -12,6 +12,8 @@ spec:
   scope: Namespaced
   versions:
     - name: v1alpha1
+      deprecated: true
+      deprecationWarning: "networking.arangodb.com/v1alpha1 ArangoRoute is deprecated; use networking.arangodb.com/v1 ArangoRoute"
       schema:
         openAPIV3Schema:
           type: object
@@ -34,6 +36,30 @@ spec:
       subresources:
         status: {}
     - name: v1beta1
+      deprecated: true
+      deprecationWarning: "networking.arangodb.com/v1beta1 ArangoRoute is deprecated; use networking.arangodb.com/v1 ArangoRoute"
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      additionalPrinterColumns:
+        - jsonPath: '.status.conditions[?(@.type=="Ready")].status'
+          description: Defines if Route is valid
+          name: Ready
+          type: string
+        - jsonPath: '.status.deployment.name'
+          description: ArangoDeployment Name
+          name: Deployment
+          type: string
+        - jsonPath: '.status.target.route.path'
+          description: Route Path
+          name: Route
+          type: string
+      subresources:
+        status: {}
+    - name: v1
       schema:
         openAPIV3Schema:
           type: object

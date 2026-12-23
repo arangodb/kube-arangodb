@@ -41,7 +41,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/apis/deployment"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/networking"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/permission"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
@@ -257,7 +257,7 @@ func CreateObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
+			_, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
@@ -472,7 +472,7 @@ func UpdateObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
@@ -621,7 +621,7 @@ func UpdateStatusObjects(t *testing.T, k8s kubernetes.Interface, arango arangoCl
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
@@ -784,7 +784,7 @@ func DeleteObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			require.NoError(t, arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
+			require.NoError(t, arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
 
@@ -1201,7 +1201,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 
 			vl := *v
 
-			vn, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
+			vn, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
 			if err != nil {
 				if kerrors.IsNotFound(err) {
 					*v = nil

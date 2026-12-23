@@ -302,6 +302,16 @@ features:
         state: Beta
       - operatorVersion: 1.5.0
         state: Production
+  - name: ArangoRoute
+    doc: docs/api/ArangoRoute.V1.md
+    remarks: ArangoRoute gateway routes (networking.arangodb.com/v1)
+    releases:
+      - operatorVersion: 1.2.43
+        state: Alpha
+      - operatorVersion: 1.3.0
+        state: Beta
+      - operatorVersion: 1.5.0
+        state: Production
   - name: ArangoPlatform OpenID SSO
     doc: docs/features/arangoplatform_openid_sso.md
     remarks: Support for ArangoPlatform SSO with OpenID

@@ -133,7 +133,7 @@ Create two Kubernetes resources in your Helm chart's `templates/` directory:
 {% raw %}
 ```yaml
 # templates/route.yaml
-apiVersion: networking.arangodb.com/v1beta1
+apiVersion: networking.arangodb.com/v1
 kind: ArangoRoute
 metadata:
   name: {{ .Release.Name }}-route

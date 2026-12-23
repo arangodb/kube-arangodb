@@ -35,7 +35,7 @@ import (
 	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
 	pbInventoryV1 "github.com/arangodb/kube-arangodb/integrations/inventory/v1/definition"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
@@ -533,7 +533,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 	// Check ArangoRoutes
 	cfg.Destinations = gateway.ConfigDestinations{}
-	if c, err := cachedStatus.ArangoRoute().V1Beta1(); err == nil {
+	if c, err := cachedStatus.ArangoRoute().V1(); err == nil {
 		var routes = make(map[string]*pbInventoryV1.InventoryNetworkingRoute)
 
 		if err := c.Iterate(func(at *networkingApi.ArangoRoute) error {

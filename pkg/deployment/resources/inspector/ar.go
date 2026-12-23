@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 	"context"
 	"time"
 
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/arangoroute"
@@ -50,10 +50,10 @@ func (p arangoRoutesInspectorLoader) Component() definitions.Component {
 func (p arangoRoutesInspectorLoader) Load(ctx context.Context, i *inspectorState) {
 	var q arangoRoutesInspector
 
-	q.v1beta1 = newInspectorVersion[*networkingApi.ArangoRouteList, *networkingApi.ArangoRoute](ctx,
-		inspectorConstants.ArangoRouteGRv1Beta1(),
-		inspectorConstants.ArangoRouteGKv1Beta1(),
-		i.client.Arango().NetworkingV1beta1().ArangoRoutes(i.namespace),
+	q.v1 = newInspectorVersion[*networkingApi.ArangoRouteList, *networkingApi.ArangoRoute](ctx,
+		inspectorConstants.ArangoRouteGRv1(),
+		inspectorConstants.ArangoRouteGKv1(),
+		i.client.Arango().NetworkingV1().ArangoRoutes(i.namespace),
 		arangoroute.List())
 
 	i.arangoRoutes = &q
@@ -85,7 +85,7 @@ type arangoRoutesInspector struct {
 
 	last time.Time
 
-	v1beta1 *inspectorVersion[*networkingApi.ArangoRoute]
+	v1 *inspectorVersion[*networkingApi.ArangoRoute]
 }
 
 func (p *arangoRoutesInspector) LastRefresh() time.Time {
@@ -98,7 +98,7 @@ func (p *arangoRoutesInspector) Refresh(ctx context.Context) error {
 }
 
 func (p *arangoRoutesInspector) Version() utilConstants.Version {
-	return utilConstants.VersionV1Beta1
+	return utilConstants.VersionV1
 }
 
 func (p *arangoRoutesInspector) Throttle(c throttle.Components) throttle.Throttle {
@@ -114,13 +114,13 @@ func (p *arangoRoutesInspector) validate() error {
 		return errors.Errorf("Parent is nil")
 	}
 
-	return p.v1beta1.validate()
+	return p.v1.validate()
 }
 
-func (p *arangoRoutesInspector) V1Beta1() (generic.Inspector[*networkingApi.ArangoRoute], error) {
-	if p.v1beta1.err != nil {
-		return nil, p.v1beta1.err
+func (p *arangoRoutesInspector) V1() (generic.Inspector[*networkingApi.ArangoRoute], error) {
+	if p.v1.err != nil {
+		return nil, p.v1.err
 	}
 
-	return p.v1beta1, nil
+	return p.v1, nil
 }

@@ -315,7 +315,7 @@ func (o *Operator) onStartOperatorV2(ctx context.Context, operatorType operatorV
 
 func (o *Operator) onStartOperatorV2Networking(ctx context.Context, operator operatorV2.Operator, recorder event.Recorder, client kclient.Client, informer arangoInformer.SharedInformerFactory, kubeInformer informers.SharedInformerFactory) {
 	checkFn := func() error {
-		_, err := o.Client.Arango().NetworkingV1beta1().ArangoRoutes(o.Namespace).List(context.Background(), meta.ListOptions{})
+		_, err := o.Client.Arango().NetworkingV1().ArangoRoutes(o.Namespace).List(context.Background(), meta.ListOptions{})
 		return err
 	}
 	o.waitForCRD(ctx, networking.ArangoRouteCRDName, checkFn)

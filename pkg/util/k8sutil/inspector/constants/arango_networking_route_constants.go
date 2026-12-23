@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,8 +24,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/networking"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	networkingApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 )
 
 // ArangoRoute
@@ -33,13 +34,15 @@ const (
 	ArangoRouteGroup    = networking.ArangoNetworkingGroupName
 	ArangoRouteResource = networking.ArangoRouteResourcePlural
 	ArangoRouteKind     = networking.ArangoRouteResourceKind
-	// deprecated: Use v1beta1 instead
+	// deprecated: Use v1 instead
 	ArangoRouteVersionV1Alpha1 = networkingApiv1alpha1.ArangoNetworkingVersion
-	ArangoRouteVersionV1Beta1  = networkingApi.ArangoNetworkingVersion
+	// deprecated: Use v1 instead
+	ArangoRouteVersionV1Beta1 = networkingApiv1beta1.ArangoNetworkingVersion
+	ArangoRouteVersionV1      = networkingApi.ArangoNetworkingVersion
 )
 
 func init() {
-	register[*networkingApi.ArangoRoute](ArangoRouteGKv1Beta1(), ArangoRouteGRv1Beta1())
+	register[*networkingApi.ArangoRoute](ArangoRouteGKv1(), ArangoRouteGRv1())
 }
 
 func ArangoRouteGK() schema.GroupKind {
@@ -49,7 +52,7 @@ func ArangoRouteGK() schema.GroupKind {
 	}
 }
 
-// deprecated: Use v1beta1 instead
+// deprecated: Use v1 instead
 func ArangoRouteGKv1Alpha1() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   ArangoRouteGroup,
@@ -58,6 +61,7 @@ func ArangoRouteGKv1Alpha1() schema.GroupVersionKind {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoRouteGKv1Beta1() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   ArangoRouteGroup,
@@ -73,7 +77,7 @@ func ArangoRouteGR() schema.GroupResource {
 	}
 }
 
-// deprecated: Use v1beta1 instead
+// deprecated: Use v1 instead
 func ArangoRouteGRv1Alpha1() schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    ArangoRouteGroup,
@@ -82,10 +86,27 @@ func ArangoRouteGRv1Alpha1() schema.GroupVersionResource {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoRouteGRv1Beta1() schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    ArangoRouteGroup,
 		Resource: ArangoRouteResource,
 		Version:  ArangoRouteVersionV1Beta1,
+	}
+}
+
+func ArangoRouteGKv1() schema.GroupVersionKind {
+	return schema.GroupVersionKind{
+		Group:   ArangoRouteGroup,
+		Kind:    ArangoRouteKind,
+		Version: ArangoRouteVersionV1,
+	}
+}
+
+func ArangoRouteGRv1() schema.GroupVersionResource {
+	return schema.GroupVersionResource{
+		Group:    ArangoRouteGroup,
+		Resource: ArangoRouteResource,
+		Version:  ArangoRouteVersionV1,
 	}
 }

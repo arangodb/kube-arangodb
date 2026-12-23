@@ -28,6 +28,7 @@ import (
 	v1 "github.com/arangodb/kube-arangodb/pkg/apis/backup/v1"
 	deploymentv1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	v2alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v2alpha1"
+	networkingv1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	v1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
 	v1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
@@ -92,6 +93,10 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Database().V2alpha1().ArangoMembers().Informer()}, nil
 	case v2alpha1.SchemeGroupVersion.WithResource("arangotasks"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Database().V2alpha1().ArangoTasks().Informer()}, nil
+
+		// Group=networking.arangodb.com, Version=v1
+	case networkingv1.SchemeGroupVersion.WithResource("arangoroutes"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Networking().V1().ArangoRoutes().Informer()}, nil
 
 		// Group=networking.arangodb.com, Version=v1alpha1
 	case v1alpha1.SchemeGroupVersion.WithResource("arangoroutes"):

@@ -32,7 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
@@ -42,7 +42,7 @@ func Test_GVK(t *testing.T) {
 	testGVK(t, ArangoClusterSynchronizationGKv1(), &api.ArangoClusterSynchronization{})
 	testGVK(t, ArangoMemberGKv1(), &api.ArangoMember{})
 	testGVK(t, ArangoTaskGKv1(), &api.ArangoTask{})
-	testGVK(t, ArangoRouteGKv1Beta1(), &networkingApi.ArangoRoute{})
+	testGVK(t, ArangoRouteGKv1(), &networkingApi.ArangoRoute{})
 	testGVK(t, ArangoProfileGKv1(), &schedulerApi.ArangoProfile{})
 	testGVK(t, ArangoTaskGKv1(), &api.ArangoTask{})
 	testGVK(t, EndpointSlicesGKv1(), &discovery.EndpointSlice{})

@@ -123,8 +123,10 @@ linters:
           alias: api
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1
           alias: networkingApiv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1
           alias: networkingApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1
+          alias: networkingApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1/policy
           alias: permissionApiPolicy
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1
