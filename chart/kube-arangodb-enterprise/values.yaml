@@ -45,7 +45,7 @@ rbac:
     at: true
     debug: false
 webhooks:
-  enabled: false
+  enabled: true
   inline: true
   args: []
   env: []

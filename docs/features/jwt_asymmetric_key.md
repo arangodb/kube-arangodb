@@ -22,6 +22,6 @@ When enabled (`--deployment.feature.jwt-asymmetric-key`, requires ArangoDB `>= 3
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | Any |
 | Edition | Community, Enterprise |
-| State | Alpha |
-| Enabled by default | No |
+| State | Production (since 1.5.0) |
+| Enabled by default | Yes |
 | Feature flag | `--deployment.feature.jwt-asymmetric-key` |
