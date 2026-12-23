@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,19 +24,22 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	platformApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 )
 
 // ArangoPlatformChart
 const (
-	ArangoPlatformChartGroup           = platform.ArangoPlatformGroupName
-	ArangoPlatformChartResource        = platform.ArangoPlatformChartResourcePlural
-	ArangoPlatformChartKind            = platform.ArangoPlatformChartResourceKind
-	ArangoPlatformChartVersionV1Alpha1 = platformApi.ArangoPlatformVersion
+	ArangoPlatformChartGroup    = platform.ArangoPlatformGroupName
+	ArangoPlatformChartResource = platform.ArangoPlatformChartResourcePlural
+	ArangoPlatformChartKind     = platform.ArangoPlatformChartResourceKind
+	// deprecated: Use v1 instead
+	ArangoPlatformChartVersionV1Alpha1 = platformApiv1beta1.ArangoPlatformVersion
+	ArangoPlatformChartVersionV1       = platformApi.ArangoPlatformVersion
 )
 
 func init() {
-	register[*platformApi.ArangoPlatformChart](ArangoPlatformChartGKv1Alpha1(), ArangoPlatformChartGRv1Alpha1())
+	register[*platformApi.ArangoPlatformChart](ArangoPlatformChartGKv1(), ArangoPlatformChartGRv1())
 }
 
 func ArangoPlatformChartGK() schema.GroupKind {
@@ -46,6 +49,7 @@ func ArangoPlatformChartGK() schema.GroupKind {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoPlatformChartGKv1Alpha1() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   ArangoPlatformChartGroup,
@@ -61,10 +65,27 @@ func ArangoPlatformChartGR() schema.GroupResource {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoPlatformChartGRv1Alpha1() schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    ArangoPlatformChartGroup,
 		Resource: ArangoPlatformChartResource,
 		Version:  ArangoPlatformChartVersionV1Alpha1,
+	}
+}
+
+func ArangoPlatformChartGKv1() schema.GroupVersionKind {
+	return schema.GroupVersionKind{
+		Group:   ArangoPlatformChartGroup,
+		Kind:    ArangoPlatformChartKind,
+		Version: ArangoPlatformChartVersionV1,
+	}
+}
+
+func ArangoPlatformChartGRv1() schema.GroupVersionResource {
+	return schema.GroupVersionResource{
+		Group:    ArangoPlatformChartGroup,
+		Resource: ArangoPlatformChartResource,
+		Version:  ArangoPlatformChartVersionV1,
 	}
 }

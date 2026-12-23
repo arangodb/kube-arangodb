@@ -44,7 +44,7 @@ turn) so a single request can be correlated across the client, the gateway, and 
 Both `ArangoPlatformService` and `ArangoPlatformWorkflow` expose a `spec.hibernate` flag:
 
 ```yaml
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: platform.arangodb.com/v1
 kind: ArangoPlatformService
 metadata:
   name: my-service

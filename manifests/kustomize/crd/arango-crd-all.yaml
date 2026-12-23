@@ -43821,9 +43821,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   labels:
-    arangodb.com/schema: 362170e15c0d9ed4ca00e4368288885d
+    arangodb.com/schema: 2f6558b7776e7ae7c069578ecc643022
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: f9390d93cf372a2517385099bb1c97b5
+    arangodb.com/version: fae6e96db709e9ea9e0550e446062c65
     arangodb.com/x-preserve-unknown-fields: "false"
   name: arangoplatformcharts.platform.arangodb.com
 spec:
@@ -43853,6 +43853,8 @@ spec:
           name: ChartChecksum
           priority: 1
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1alpha1 ArangoPlatformChart is deprecated; use platform.arangodb.com/v1 ArangoPlatformChart
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -43895,7 +43897,51 @@ spec:
           name: ChartChecksum
           priority: 1
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformChart is deprecated; use platform.arangodb.com/v1 ArangoPlatformChart
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          properties:
+            spec:
+              properties:
+                definition:
+                  description: Definition keeps the Chart base64 encoded definition
+                  format: byte
+                  type: string
+                overrides:
+                  description: Overrides keeps the Chart overrides
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+              type: object
+            status:
+              description: Object with preserved fields for backward compatibility
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+          type: object
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Chart is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+        - description: Defines the name of Chart
+          jsonPath: .status.info.details.name
+          name: ChartName
+          type: string
+        - description: Defines the version of Chart
+          jsonPath: .status.info.details.version
+          name: ChartVersion
+          type: string
+        - description: Defines the checksum of Chart
+          jsonPath: .status.info.checksum
+          name: ChartChecksum
+          priority: 1
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           properties:
@@ -43924,9 +43970,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   labels:
-    arangodb.com/schema: 47d2687621cecad31dbb029247a9d3ef
+    arangodb.com/schema: 2f7cc7c8ae6308006d5e982ea9fe2b35
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 7fb8ee76af1e71079ea3c64f6f1fc1d0
+    arangodb.com/version: 386c5297c49cb775685d341b31c89c75
     arangodb.com/x-preserve-unknown-fields: "false"
   name: arangoplatformlinks.platform.arangodb.com
 spec:
@@ -43943,7 +43989,67 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformLink is deprecated; use platform.arangodb.com/v1 ArangoPlatformLink
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          properties:
+            spec:
+              properties:
+                deployment:
+                  description: |-
+                    Deployment is a reference to the ArangoDeployment that this link belongs to.
+                    Set by the user. Must point to an existing ArangoDeployment in the same namespace.
+                    The operator verifies the deployment exists and sets the DeploymentFound condition.
+                  properties:
+                    name:
+                      description: Name of the object
+                      type: string
+                  required:
+                    - name
+                  type: object
+                description:
+                  description: Description is an optional human-readable description of this link
+                  type: string
+                route:
+                  description: |-
+                    Route is a reference to the ArangoRoute that exposes this link's external API
+                    at a user-friendly path (e.g. /link/<name>/). The route should redirect to
+                    /_integration/link/v1/ so that AI tools can use a clean per-link URL.
+                    Set by the user. The operator verifies the route exists and sets the RouteFound condition.
+                  properties:
+                    name:
+                      description: Name of the object
+                      type: string
+                  required:
+                    - name
+                  type: object
+                type:
+                  description: |-
+                    Type defines the link execution pattern.
+                    Currently only "Active" is supported — the link runs as a long-lived process
+                    that polls for pending jobs and processes them sequentially.
+                    Set by the user when creating the link. Defaults to "Active" if omitted.
+                  enum:
+                    - Active
+                  type: string
+              type: object
+            status:
+              description: Object with preserved fields for backward compatibility
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+          type: object
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Connector is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           properties:
@@ -44001,9 +44107,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   labels:
-    arangodb.com/schema: d5bf4f3c2a810ac352bd2bf1a1138da8
+    arangodb.com/schema: f11908aac11bb3dc11449b23b3624490
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: b6ce8014e77e8d26d6feb526d103e08b
+    arangodb.com/version: 6ec645ecef846a3a3de8425e34367b46
     arangodb.com/x-preserve-unknown-fields: "false"
   name: arangoplatformservices.platform.arangodb.com
 spec:
@@ -44020,6 +44126,8 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1alpha1 ArangoPlatformService is deprecated; use platform.arangodb.com/v1 ArangoPlatformService
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -44066,7 +44174,78 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformService is deprecated; use platform.arangodb.com/v1 ArangoPlatformService
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          properties:
+            spec:
+              properties:
+                chart:
+                  description: Chart keeps the Chart Reference
+                  properties:
+                    name:
+                      description: Name of the object
+                      type: string
+                  required:
+                    - name
+                  type: object
+                deployment:
+                  description: Deployment keeps the Deployment Reference
+                  properties:
+                    name:
+                      description: Name of the object
+                      type: string
+                  required:
+                    - name
+                  type: object
+                hibernate:
+                  description: |-
+                    Hibernate, when true, injects the hibernated flag into the chart values (arangodb_platform.hibernated)
+                    so the chart can render its hibernated form.
+                  type: boolean
+                install:
+                  description: Install keeps the install overrides
+                  properties:
+                    timeout:
+                      description: Timeout defines the install timeout
+                      type: string
+                  type: object
+                upgrade:
+                  description: Upgrade keeps the upgrade overrides
+                  properties:
+                    maxHistory:
+                      description: MaxHistory defines the max history
+                      format: int32
+                      type: integer
+                    timeout:
+                      description: Timeout defines the upgrade timeout
+                      type: string
+                  type: object
+                values:
+                  description: Values keeps the values of the Service
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+              required:
+                - chart
+                - deployment
+              type: object
+            status:
+              description: Object with preserved fields for backward compatibility
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+          type: object
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Service is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           properties:
@@ -44135,9 +44314,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   labels:
-    arangodb.com/schema: ea4f27f1623d4fc79f1cb5ea212e5895
+    arangodb.com/schema: 0b9de9fed5111553583c54a75f75b0cc
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: aff966efc3d295c26e2e1207c5b1a2a5
+    arangodb.com/version: c70b8c1c2fd5a9e71d47fe277ee33f4d
     arangodb.com/x-preserve-unknown-fields: "false"
   name: arangoplatformstorages.platform.arangodb.com
 spec:
@@ -44154,6 +44333,8 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1alpha1 ArangoPlatformStorage is deprecated; use platform.arangodb.com/v1 ArangoPlatformStorage
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -44250,7 +44431,154 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformStorage is deprecated; use platform.arangodb.com/v1 ArangoPlatformStorage
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          properties:
+            spec:
+              properties:
+                backend:
+                  description: Backend defines how storage is implemented
+                  properties:
+                    azureBlobStorage:
+                      description: AzureBlobStorage backend implements storage as a proxy to the provided AzureBlobStorage
+                      properties:
+                        accountName:
+                          description: |-
+                            AccountName specifies the Azure Storage AccountName
+                            used in format https://<account>.blob.core.windows.net/
+                          type: string
+                        bucketName:
+                          description: BucketName specifies the name of the bucket
+                          type: string
+                        bucketPath:
+                          description: BucketPath specifies the Prefix within the bucket
+                          type: string
+                        clientCertificateSecret:
+                          description: |-
+                            ClientCertificateSecret specifies a Kubernetes TLS Secret (`kubernetes.io/tls`, providing
+                            `tls.crt` and `tls.key`) plus a `clientId` key, used for Azure client-certificate
+                            authorization. Exactly one of CredentialsSecret or ClientCertificateSecret must be defined.
+                          properties:
+                            name:
+                              description: Name of the object
+                              type: string
+                          required:
+                            - name
+                          type: object
+                        credentialsSecret:
+                          description: |-
+                            CredentialsSecret specifies the Kubernetes Secret containing `clientId` and `clientSecret` for
+                            Azure service-principal (client secret) authorization. Exactly one of CredentialsSecret or
+                            ClientCertificateSecret must be defined.
+                          properties:
+                            name:
+                              description: Name of the object
+                              type: string
+                          required:
+                            - name
+                          type: object
+                        endpoint:
+                          description: Endpoint specifies the Azure Storage custom endpoint
+                          type: string
+                        tenantID:
+                          description: TenantID specifies the Azure TenantID
+                          type: string
+                      required:
+                        - accountName
+                        - bucketName
+                        - tenantID
+                      type: object
+                    gcs:
+                      description: GCS backend implements storage as a proxy to the provided GCS API endpoint
+                      properties:
+                        bucketName:
+                          description: BucketName specifies the name of the bucket
+                          type: string
+                        bucketPath:
+                          description: BucketPath specifies the Prefix within the bucket
+                          type: string
+                        credentialsSecret:
+                          description: CredentialsSecret specifies the Kubernetes Secret containing Service Account JSON Key as data field
+                          properties:
+                            name:
+                              description: Name of the object
+                              type: string
+                          required:
+                            - name
+                          type: object
+                        projectID:
+                          description: ProjectID specifies the GCP ProjectID
+                          type: string
+                      required:
+                        - bucketName
+                        - credentialsSecret
+                        - projectID
+                      type: object
+                    s3:
+                      description: S3 backend implements storage as a proxy to the provided S3 API endpoint
+                      properties:
+                        allowInsecure:
+                          description: AllowInsecure if set to true, the Endpoint certificates won't be checked
+                          type: boolean
+                        bucketName:
+                          description: BucketName specifies the name of the bucket
+                          type: string
+                        bucketPath:
+                          description: BucketPath specifies the Prefix within the bucket
+                          type: string
+                        caSecret:
+                          description: |-
+                            CASecret if not empty, the given Kubernetes Secret will be used to check the authenticity of Endpoint
+                            The specified Secret, must contain the following data fields:
+                            - `ca.crt` PEM encoded public key of the CA certificate
+                            - `ca.key` PEM encoded private key of the CA certificate
+                          properties:
+                            name:
+                              description: Name of the object
+                              type: string
+                          required:
+                            - name
+                          type: object
+                        credentialsSecret:
+                          description: CredentialsSecret specifies the Kubernetes Secret containing AccessKey and SecretKey for S3 API authorization
+                          properties:
+                            name:
+                              description: Name of the object
+                              type: string
+                          required:
+                            - name
+                          type: object
+                        endpoint:
+                          description: Endpoint specifies the S3 API-compatible endpoint which implements storage
+                          type: string
+                        region:
+                          description: Region defines the availability zone name.
+                          type: string
+                      required:
+                        - bucketName
+                        - credentialsSecret
+                        - endpoint
+                      type: object
+                  type: object
+              type: object
+            status:
+              description: Object with preserved fields for backward compatibility
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+          type: object
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Storage is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           properties:
@@ -44395,9 +44723,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   labels:
-    arangodb.com/schema: 0517a265e4e1cc0649cae59ea0a6f08e
+    arangodb.com/schema: 9a9157dfb4d7f098164f2e54b837fd7e
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 68941b7b3c7fc1d5288b35a1c9251b9f
+    arangodb.com/version: 967dc7d348eeb40244eaaa50f53b5fe8
     arangodb.com/x-preserve-unknown-fields: "false"
   name: arangoplatformworkflows.platform.arangodb.com
 spec:
@@ -44414,7 +44742,80 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformWorkflow is deprecated; use platform.arangodb.com/v1 ArangoPlatformWorkflow
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          properties:
+            spec:
+              properties:
+                chart:
+                  description: |-
+                    Chart keeps the Chart Reference. Optional: when omitted (and the platform-workflow-discovery feature
+                    is enabled) the workflow discovers and reflects an existing Helm release in its status instead of
+                    installing one.
+                  properties:
+                    name:
+                      description: Name of the object
+                      type: string
+                  required:
+                    - name
+                  type: object
+                deployment:
+                  description: Deployment keeps the Deployment Reference
+                  properties:
+                    name:
+                      description: Name of the object
+                      type: string
+                  required:
+                    - name
+                  type: object
+                hibernate:
+                  description: |-
+                    Hibernate, when true, injects the hibernated flag into the chart values (arangodb_platform.hibernated)
+                    so the chart can render its hibernated form.
+                  type: boolean
+                install:
+                  description: Install keeps the install overrides
+                  properties:
+                    timeout:
+                      description: Timeout defines the install timeout
+                      type: string
+                  type: object
+                upgrade:
+                  description: Upgrade keeps the upgrade overrides
+                  properties:
+                    maxHistory:
+                      description: MaxHistory defines the max history
+                      format: int32
+                      type: integer
+                    timeout:
+                      description: Timeout defines the upgrade timeout
+                      type: string
+                  type: object
+                values:
+                  description: Values keeps the values of the Workflow
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+              required:
+                - deployment
+              type: object
+            status:
+              description: Object with preserved fields for backward compatibility
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+          type: object
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Workflow is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           properties:

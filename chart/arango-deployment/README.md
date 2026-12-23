@@ -118,7 +118,8 @@ Tri-state flags (e.g. `allowUnsafeUpgrade`, `features.foxxQueues`) accept `true`
 
 ## Storage — `storage.mode`
 
-Optionally renders a `platform.arangodb.com/v1beta1` **ArangoPlatformStorage** alongside the
+Optionally renders a `platform.arangodb.com` **ArangoPlatformStorage** (`v1` when the cluster serves it, the deprecated
+`v1beta1` on operators before 1.5.0) alongside the
 deployment. Leave `storage.mode` empty to skip it. Templates live under
 `templates/storage/<backend>/<mode>/`.
 

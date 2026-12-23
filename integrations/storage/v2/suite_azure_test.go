@@ -30,7 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/uuid"
 
 	pbImplStorageV2SharedAzureBlobStorage "github.com/arangodb/kube-arangodb/integrations/storage/v2/shared/abs"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
@@ -95,7 +95,7 @@ func azureKubernetesObject(t *testing.T, mods ...util.Mod[platformApi.ArangoPlat
 
 	util.ApplyMods(obj, mods...)
 
-	obj, err = client.Arango().PlatformV1beta1().ArangoPlatformStorages(tests.FakeNamespace).Create(shutdown.Context(), obj, meta.CreateOptions{})
+	obj, err = client.Arango().PlatformV1().ArangoPlatformStorages(tests.FakeNamespace).Create(shutdown.Context(), obj, meta.CreateOptions{})
 	require.NoError(t, err)
 
 	return obj.GetName(), obj.GetNamespace(), client
@@ -174,7 +174,7 @@ func azureCertificateKubernetesObject(t *testing.T, mods ...util.Mod[platformApi
 
 	util.ApplyMods(obj, mods...)
 
-	obj, err = client.Arango().PlatformV1beta1().ArangoPlatformStorages(tests.FakeNamespace).Create(shutdown.Context(), obj, meta.CreateOptions{})
+	obj, err = client.Arango().PlatformV1().ArangoPlatformStorages(tests.FakeNamespace).Create(shutdown.Context(), obj, meta.CreateOptions{})
 	require.NoError(t, err)
 
 	return obj.GetName(), obj.GetNamespace(), client

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,8 +24,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 )
 
 // ArangoPlatformStorage
@@ -33,13 +34,15 @@ const (
 	ArangoPlatformStorageGroup    = platform.ArangoPlatformGroupName
 	ArangoPlatformStorageResource = platform.ArangoPlatformStorageResourcePlural
 	ArangoPlatformStorageKind     = platform.ArangoPlatformStorageResourceKind
-	// deprecated: Use v1beta1 instead
+	// deprecated: Use v1 instead
 	ArangoPlatformStorageVersionV1Alpha1 = platformApiv1alpha1.ArangoPlatformVersion
-	ArangoPlatformStorageVersionV1Beta1  = platformApi.ArangoPlatformVersion
+	// deprecated: Use v1 instead
+	ArangoPlatformStorageVersionV1Beta1 = platformApiv1beta1.ArangoPlatformVersion
+	ArangoPlatformStorageVersionV1      = platformApi.ArangoPlatformVersion
 )
 
 func init() {
-	register[*platformApi.ArangoPlatformStorage](ArangoPlatformStorageGKv1Beta1(), ArangoPlatformStorageGRv1Beta1())
+	register[*platformApi.ArangoPlatformStorage](ArangoPlatformStorageGKv1(), ArangoPlatformStorageGRv1())
 }
 
 func ArangoPlatformStorageGK() schema.GroupKind {
@@ -49,7 +52,7 @@ func ArangoPlatformStorageGK() schema.GroupKind {
 	}
 }
 
-// deprecated: Use v1beta1 instead
+// deprecated: Use v1 instead
 func ArangoPlatformStorageGKv1Alpha1() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   ArangoPlatformStorageGroup,
@@ -58,6 +61,7 @@ func ArangoPlatformStorageGKv1Alpha1() schema.GroupVersionKind {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoPlatformStorageGKv1Beta1() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   ArangoPlatformStorageGroup,
@@ -73,7 +77,7 @@ func ArangoPlatformStorageGR() schema.GroupResource {
 	}
 }
 
-// deprecated: Use v1beta1 instead
+// deprecated: Use v1 instead
 func ArangoPlatformStorageGRv1Alpha1() schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    ArangoPlatformStorageGroup,
@@ -82,10 +86,27 @@ func ArangoPlatformStorageGRv1Alpha1() schema.GroupVersionResource {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoPlatformStorageGRv1Beta1() schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    ArangoPlatformStorageGroup,
 		Resource: ArangoPlatformStorageResource,
 		Version:  ArangoPlatformStorageVersionV1Beta1,
+	}
+}
+
+func ArangoPlatformStorageGKv1() schema.GroupVersionKind {
+	return schema.GroupVersionKind{
+		Group:   ArangoPlatformStorageGroup,
+		Kind:    ArangoPlatformStorageKind,
+		Version: ArangoPlatformStorageVersionV1,
+	}
+}
+
+func ArangoPlatformStorageGRv1() schema.GroupVersionResource {
+	return schema.GroupVersionResource{
+		Group:    ArangoPlatformStorageGroup,
+		Resource: ArangoPlatformStorageResource,
+		Version:  ArangoPlatformStorageVersionV1,
 	}
 }

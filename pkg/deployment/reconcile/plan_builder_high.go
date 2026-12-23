@@ -27,7 +27,7 @@ import (
 	core "k8s.io/api/core/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/actions"
 	sharedReconcile "github.com/arangodb/kube-arangodb/pkg/deployment/reconcile/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/rotation"
@@ -93,7 +93,7 @@ func (r *Reconciler) deploymentUpdate(ctx context.Context, apiObject k8sutil.API
 	var plan api.Plan
 
 	isStorageReady := func() *bool {
-		if v, err := context.ACS().CurrentClusterCache().ArangoPlatformStorage().V1Beta1(); err == nil {
+		if v, err := context.ACS().CurrentClusterCache().ArangoPlatformStorage().V1(); err == nil {
 			if p, ok := v.GetSimple(context.GetAPIObject().GetName()); ok {
 				return util.NewType(p.Status.Conditions.IsTrue(platformApi.ReadyCondition))
 			}

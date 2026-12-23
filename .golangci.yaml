@@ -133,12 +133,16 @@ linters:
           alias: permissionApi
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1
           alias: platformApiv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1
           alias: platformApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1
+          alias: platformApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1/authentication
           alias: platformAuthenticationApiv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication
           alias: platformAuthenticationApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication
+          alias: platformAuthenticationApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1
           alias: schedulerApiv1alpha1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1/container

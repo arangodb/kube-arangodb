@@ -31,7 +31,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/platform/pack"
@@ -139,7 +139,7 @@ func packageInstallRunInstallRelease(cmd *cobra.Command, h executor.Handler, cli
 
 		log.Info("Calculating installation")
 
-		chart, err := client.Arango().PlatformV1beta1().ArangoPlatformCharts(deployment.GetNamespace()).Get(ctx, packageSpec.Package, meta.GetOptions{})
+		chart, err := client.Arango().PlatformV1().ArangoPlatformCharts(deployment.GetNamespace()).Get(ctx, packageSpec.Package, meta.GetOptions{})
 		if err != nil {
 			return err
 		}
@@ -148,7 +148,7 @@ func packageInstallRunInstallRelease(cmd *cobra.Command, h executor.Handler, cli
 			return errors.Errorf("Chart %s is not ready", name)
 		}
 
-		if svc, err := client.Arango().PlatformV1beta1().ArangoPlatformServices(deployment.GetNamespace()).Get(ctx, name, meta.GetOptions{}); err != nil {
+		if svc, err := client.Arango().PlatformV1().ArangoPlatformServices(deployment.GetNamespace()).Get(ctx, name, meta.GetOptions{}); err != nil {
 			if !kerrors.IsNotFound(err) {
 				return err
 			}
@@ -156,7 +156,7 @@ func packageInstallRunInstallRelease(cmd *cobra.Command, h executor.Handler, cli
 			log.Debug("Installing Service")
 
 			// Prepare Object
-			if _, err := client.Arango().PlatformV1beta1().ArangoPlatformServices(deployment.GetNamespace()).Create(ctx, &platformApi.ArangoPlatformService{
+			if _, err := client.Arango().PlatformV1().ArangoPlatformServices(deployment.GetNamespace()).Create(ctx, &platformApi.ArangoPlatformService{
 				ObjectMeta: meta.ObjectMeta{
 					Name:      name,
 					Namespace: deployment.GetNamespace(),
@@ -193,7 +193,7 @@ func packageInstallRunInstallRelease(cmd *cobra.Command, h executor.Handler, cli
 				changed = true
 			}
 			if changed {
-				_, err := client.Arango().PlatformV1beta1().ArangoPlatformServices(deployment.GetNamespace()).Update(ctx, svc, meta.UpdateOptions{})
+				_, err := client.Arango().PlatformV1().ArangoPlatformServices(deployment.GetNamespace()).Update(ctx, svc, meta.UpdateOptions{})
 				if err != nil {
 					return err
 				}
@@ -209,7 +209,7 @@ func packageInstallRunInstallRelease(cmd *cobra.Command, h executor.Handler, cli
 		if err := h.Timeout(ctx, t, func(ctx context.Context, log logging.Logger, t executor.Thread, h executor.Handler) error {
 			log = log.Str("type", "release").Str("name", name)
 
-			svc, err := client.Arango().PlatformV1beta1().ArangoPlatformServices(deployment.GetNamespace()).Get(ctx, name, meta.GetOptions{})
+			svc, err := client.Arango().PlatformV1().ArangoPlatformServices(deployment.GetNamespace()).Get(ctx, name, meta.GetOptions{})
 			if err != nil {
 				return err
 			}
@@ -274,7 +274,7 @@ func packageInstallRunInstallChart(cmd *cobra.Command, h executor.Handler, clien
 		if c, ok := charts[name]; !ok {
 			log.Debug("Installing Chart")
 
-			_, err := client.Arango().PlatformV1beta1().ArangoPlatformCharts(ns).Create(cmd.Context(), &platformApi.ArangoPlatformChart{
+			_, err := client.Arango().PlatformV1().ArangoPlatformCharts(ns).Create(cmd.Context(), &platformApi.ArangoPlatformChart{
 				ObjectMeta: meta.ObjectMeta{
 					Name:      name,
 					Namespace: ns,
@@ -293,7 +293,7 @@ func packageInstallRunInstallChart(cmd *cobra.Command, h executor.Handler, clien
 			if c.Spec.Definition.SHA256() != chart.SHA256SUM() || !packageSpec.Overrides.Equals(helm.Values(c.Spec.Overrides)) {
 				c.Spec.Definition = sharedApi.Data(chart)
 				c.Spec.Overrides = sharedApi.Any(packageSpec.Overrides)
-				_, err := client.Arango().PlatformV1beta1().ArangoPlatformCharts(ns).Update(cmd.Context(), c, meta.UpdateOptions{})
+				_, err := client.Arango().PlatformV1().ArangoPlatformCharts(ns).Update(cmd.Context(), c, meta.UpdateOptions{})
 				if err != nil {
 					return err
 				}
@@ -306,7 +306,7 @@ func packageInstallRunInstallChart(cmd *cobra.Command, h executor.Handler, clien
 		if err := h.Timeout(ctx, t, func(ctx context.Context, log logging.Logger, t executor.Thread, h executor.Handler) error {
 			log = log.Str("type", "chart").Str("name", name)
 
-			c, err := client.Arango().PlatformV1beta1().ArangoPlatformCharts(ns).Get(ctx, name, meta.GetOptions{})
+			c, err := client.Arango().PlatformV1().ArangoPlatformCharts(ns).Get(ctx, name, meta.GetOptions{})
 			if err != nil {
 				return err
 			}

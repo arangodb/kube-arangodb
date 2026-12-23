@@ -551,7 +551,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: f9390d93cf372a2517385099bb1c97b5
+    arangodb.com/version: fae6e96db709e9ea9e0550e446062c65
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoplatformcharts.platform.arangodb.com
 spec:
@@ -581,6 +581,8 @@ spec:
           name: ChartChecksum
           priority: 1
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1alpha1 ArangoPlatformChart is deprecated; use platform.arangodb.com/v1 ArangoPlatformChart
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -608,7 +610,36 @@ spec:
           name: ChartChecksum
           priority: 1
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformChart is deprecated; use platform.arangodb.com/v1 ArangoPlatformChart
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Chart is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+        - description: Defines the name of Chart
+          jsonPath: .status.info.details.name
+          name: ChartName
+          type: string
+        - description: Defines the version of Chart
+          jsonPath: .status.info.details.version
+          name: ChartVersion
+          type: string
+        - description: Defines the checksum of Chart
+          jsonPath: .status.info.checksum
+          name: ChartChecksum
+          priority: 1
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           type: object
@@ -623,7 +654,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 7fb8ee76af1e71079ea3c64f6f1fc1d0
+    arangodb.com/version: 386c5297c49cb775685d341b31c89c75
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoplatformlinks.platform.arangodb.com
 spec:
@@ -640,7 +671,23 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformLink is deprecated; use platform.arangodb.com/v1 ArangoPlatformLink
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Connector is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           type: object
@@ -655,7 +702,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: b6ce8014e77e8d26d6feb526d103e08b
+    arangodb.com/version: 6ec645ecef846a3a3de8425e34367b46
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoplatformservices.platform.arangodb.com
 spec:
@@ -672,6 +719,8 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1alpha1 ArangoPlatformService is deprecated; use platform.arangodb.com/v1 ArangoPlatformService
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -686,7 +735,23 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformService is deprecated; use platform.arangodb.com/v1 ArangoPlatformService
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Service is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           type: object
@@ -701,7 +766,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: aff966efc3d295c26e2e1207c5b1a2a5
+    arangodb.com/version: c70b8c1c2fd5a9e71d47fe277ee33f4d
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoplatformstorages.platform.arangodb.com
 spec:
@@ -718,6 +783,8 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1alpha1 ArangoPlatformStorage is deprecated; use platform.arangodb.com/v1 ArangoPlatformStorage
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -732,7 +799,23 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformStorage is deprecated; use platform.arangodb.com/v1 ArangoPlatformStorage
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Storage is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           type: object
@@ -747,7 +830,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 68941b7b3c7fc1d5288b35a1c9251b9f
+    arangodb.com/version: 967dc7d348eeb40244eaaa50f53b5fe8
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoplatformworkflows.platform.arangodb.com
 spec:
@@ -764,7 +847,23 @@ spec:
           jsonPath: .status.conditions[?(@.type=="Ready")].status
           name: Ready
           type: string
+      deprecated: true
+      deprecationWarning: platform.arangodb.com/v1beta1 ArangoPlatformWorkflow is deprecated; use platform.arangodb.com/v1 ArangoPlatformWorkflow
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Workflow is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           type: object

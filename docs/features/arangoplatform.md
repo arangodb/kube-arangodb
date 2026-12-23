@@ -18,10 +18,10 @@ Enables the ArangoPlatform solution on top of an ArangoDeployment, centered on a
 
 | Property | Value |
 |:--- |:--- |
-| Operator version | `1.2.49`+ |
+| Operator version | `1.5.0`+ |
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | Any |
 | Edition | Community, Enterprise |
-| State | Beta |
+| State | Production |
 | Enabled by default | Yes |
 | Feature flag | N/A |

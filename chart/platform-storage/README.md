@@ -3,7 +3,7 @@
 Deploys an in-cluster, S3-compatible object store — [MinIO](https://min.io/) (default) or a single-pod
 [SeaweedFS](https://github.com/seaweedfs/seaweedfs), selected via `backend` — and, optionally, wires it
 to the ArangoDB Platform by rendering an
-[`ArangoPlatformStorage`](../../docs/api/ArangoPlatformStorage.V1Beta1.md) resource whose `s3` backend
+[`ArangoPlatformStorage`](../../docs/api/ArangoPlatformStorage.V1.md) resource whose `s3` backend
 points at that Service. See also the [MinIO](../../docs/platform/storage/minio.md) and
 [SeaweedFS](../../docs/platform/storage/seaweedfs.md) storage integration docs.
 
@@ -13,7 +13,8 @@ Platform without an external S3, GCS or Azure Blob Storage account.
 ## Prerequisites
 
 - The ArangoDB Kubernetes Operator installed with platform/storage support (the
-  `platform.arangodb.com/v1beta1` `ArangoPlatformStorage` CRD present).
+  `platform.arangodb.com` `ArangoPlatformStorage` CRD present). The chart renders the storage as `v1`
+  when the cluster serves it, and as the deprecated `v1beta1` on operators before 1.5.0.
 - A default `StorageClass`, or set `storage.class`.
 
 ## Installing

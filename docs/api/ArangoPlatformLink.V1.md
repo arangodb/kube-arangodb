@@ -2,10 +2,10 @@
 grand_parent: Resources
 layout: page
 parent: CRD reference
-title: ArangoPlatformLink V1Beta1
+title: ArangoPlatformLink V1
 ---
 
-# API Reference for ArangoPlatformLink V1Beta1
+# API Reference for ArangoPlatformLink V1
 
 ## Spec
 
@@ -21,7 +21,7 @@ Name of the object
 
 ### .spec.description
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.9/pkg/apis/platform/v1beta1/link_spec.go#L48)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.9/pkg/apis/platform/v1/link_spec.go#L48)</sup>
 
 Description is an optional human-readable description of this link
 
@@ -39,7 +39,7 @@ Name of the object
 
 ### .spec.type
 
-Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.9/pkg/apis/platform/v1beta1/link_spec.go#L45)</sup>
+Type: `string` <sup>[\[ref\]](https://github.com/arangodb/kube-arangodb/blob/1.4.9/pkg/apis/platform/v1/link_spec.go#L45)</sup>
 
 Type defines the link execution pattern.
 Currently only "Active" is supported — the link runs as a long-lived process
