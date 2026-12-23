@@ -37,7 +37,8 @@ import (
 	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
 )
@@ -86,10 +87,10 @@ func Test_NewMetaObject(t *testing.T) {
 	NewMetaObjectRun[*backupApi.ArangoBackup](t)
 	NewMetaObjectRun[*backupApi.ArangoBackupPolicy](t)
 	NewMetaObjectRun[*schedulerApi.ArangoProfile](t)
-	NewMetaObjectRun[*schedulerApi.ArangoSchedulerPod](t)
-	NewMetaObjectRun[*schedulerApi.ArangoSchedulerDeployment](t)
-	NewMetaObjectRun[*schedulerApi.ArangoSchedulerBatchJob](t)
-	NewMetaObjectRun[*schedulerApi.ArangoSchedulerCronJob](t)
+	NewMetaObjectRun[*schedulerApiv1beta1.ArangoSchedulerPod](t)
+	NewMetaObjectRun[*schedulerApiv1beta1.ArangoSchedulerDeployment](t)
+	NewMetaObjectRun[*schedulerApiv1beta1.ArangoSchedulerBatchJob](t)
+	NewMetaObjectRun[*schedulerApiv1beta1.ArangoSchedulerCronJob](t)
 	NewMetaObjectRun[*networkingApi.ArangoRoute](t)
 	NewMetaObjectRun[*platformApi.ArangoPlatformStorage](t)
 	NewMetaObjectRun[*platformApi.ArangoPlatformChart](t)

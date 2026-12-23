@@ -30,7 +30,7 @@ import (
 	policy "k8s.io/api/policy/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/scheduler"
 	"github.com/arangodb/kube-arangodb/pkg/util"
@@ -105,7 +105,7 @@ func (h *handler) rotateProfiles(ctx context.Context) error {
 // listProfiles returns every ArangoProfile in the namespace as a slice, so a single scan resolves many
 // pods against one list instead of re-listing per pod.
 func (h *handler) listProfiles(ctx context.Context, ns string) ([]*schedulerApi.ArangoProfile, error) {
-	l, err := h.client.SchedulerV1beta1().ArangoProfiles(ns).List(ctx, meta.ListOptions{})
+	l, err := h.client.SchedulerV1().ArangoProfiles(ns).List(ctx, meta.ListOptions{})
 	if err != nil {
 		return nil, err
 	}

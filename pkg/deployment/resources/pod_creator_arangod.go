@@ -31,7 +31,7 @@ import (
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
@@ -721,7 +721,7 @@ func (m *MemberArangoDPod) Annotations() map[string]string {
 	return result
 }
 
-func (m *MemberArangoDPod) Profiles() (schedulerApi.ProfileTemplates, error) {
+func (m *MemberArangoDPod) Profiles() (schedulerApiv1beta1.ProfileTemplates, error) {
 	return nil, nil
 }
 

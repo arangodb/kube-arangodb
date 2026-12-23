@@ -12,6 +12,8 @@ spec:
   scope: Namespaced
   versions:
     - name: v1alpha1
+      deprecated: true
+      deprecationWarning: "scheduler.arangodb.com/v1alpha1 ArangoProfile is deprecated; use scheduler.arangodb.com/v1 ArangoProfile"
       schema:
         openAPIV3Schema:
           type: object
@@ -21,6 +23,17 @@ spec:
       subresources:
         status: {}
     - name: v1beta1
+      deprecated: true
+      deprecationWarning: "scheduler.arangodb.com/v1beta1 ArangoProfile is deprecated; use scheduler.arangodb.com/v1 ArangoProfile"
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - name: v1
       schema:
         openAPIV3Schema:
           type: object

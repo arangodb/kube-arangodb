@@ -388,7 +388,7 @@ func (o *Operator) onStartOperatorV2Platform(ctx context.Context, operator opera
 
 func (o *Operator) onStartOperatorV2Scheduler(ctx context.Context, operator operatorV2.Operator, recorder event.Recorder, client kclient.Client, informer arangoInformer.SharedInformerFactory, kubeInformer informers.SharedInformerFactory) {
 	checkFn := func() error {
-		_, err := o.Client.Arango().SchedulerV1beta1().ArangoProfiles(o.Namespace).List(context.Background(), meta.ListOptions{})
+		_, err := o.Client.Arango().SchedulerV1().ArangoProfiles(o.Namespace).List(context.Background(), meta.ListOptions{})
 		return err
 	}
 	o.waitForCRD(ctx, scheduler.ArangoProfileCRDName, checkFn)

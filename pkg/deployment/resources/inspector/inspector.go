@@ -180,8 +180,8 @@ func (i *inspectorState) RegisterInformers(k8s informers.SharedInformerFactory, 
 		arango.Database().V1().ArangoTasks().Informer().AddEventHandler(i.eventHandler(definitions.ArangoTask))
 	}
 
-	if _, err := i.ArangoProfile().V1Beta1(); err == nil {
-		arango.Scheduler().V1beta1().ArangoProfiles().Informer().AddEventHandler(i.eventHandler(definitions.ArangoProfile))
+	if _, err := i.ArangoProfile().V1(); err == nil {
+		arango.Scheduler().V1().ArangoProfiles().Informer().AddEventHandler(i.eventHandler(definitions.ArangoProfile))
 	}
 
 	if _, err := i.ArangoPlatformStorage().V1Beta1(); err == nil {

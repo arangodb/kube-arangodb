@@ -779,7 +779,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 3a71d123e7d0bf3902f91ebcdc4cac77
+    arangodb.com/version: bbf80ace59db13d064a4abf13260de03
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoprofiles.scheduler.arangodb.com
 spec:
@@ -791,7 +791,9 @@ spec:
     singular: arangoprofile
   scope: Namespaced
   versions:
-    - name: v1alpha1
+    - deprecated: true
+      deprecationWarning: scheduler.arangodb.com/v1alpha1 ArangoProfile is deprecated; use scheduler.arangodb.com/v1 ArangoProfile
+      name: v1alpha1
       schema:
         openAPIV3Schema:
           type: object
@@ -800,7 +802,18 @@ spec:
       storage: false
       subresources:
         status: {}
-    - name: v1beta1
+    - deprecated: true
+      deprecationWarning: scheduler.arangodb.com/v1beta1 ArangoProfile is deprecated; use scheduler.arangodb.com/v1 ArangoProfile
+      name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - name: v1
       schema:
         openAPIV3Schema:
           type: object
@@ -877,7 +890,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 3a84787f93098eaa4c16cdf2a22a8e75
+    arangodb.com/version: ddaede40ed87e56506a522b7b7e65151
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoschedulerbatchjobs.scheduler.arangodb.com
 spec:
@@ -889,7 +902,9 @@ spec:
     singular: arangoschedulerbatchjob
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - deprecated: true
+      deprecationWarning: scheduler.arangodb.com/v1beta1 ArangoSchedulerBatchJob is deprecated
+      name: v1beta1
       schema:
         openAPIV3Schema:
           type: object
@@ -904,7 +919,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 843d96cd15169630a12f575b515d93bc
+    arangodb.com/version: 6a78bdc53d20eb009a522786a21cab31
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoschedulercronjobs.scheduler.arangodb.com
 spec:
@@ -916,7 +931,9 @@ spec:
     singular: arangoschedulercronjob
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - deprecated: true
+      deprecationWarning: scheduler.arangodb.com/v1beta1 ArangoSchedulerCronJob is deprecated
+      name: v1beta1
       schema:
         openAPIV3Schema:
           type: object
@@ -931,7 +948,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: c810d7d13258ab790de55a136c8baffc
+    arangodb.com/version: 88d1371053f5af190be13792458f0e62
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoschedulerdeployments.scheduler.arangodb.com
 spec:
@@ -943,7 +960,9 @@ spec:
     singular: arangoschedulerdeployment
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - deprecated: true
+      deprecationWarning: scheduler.arangodb.com/v1beta1 ArangoSchedulerDeployment is deprecated
+      name: v1beta1
       schema:
         openAPIV3Schema:
           type: object
@@ -961,7 +980,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: 338fb8407ae44a030186b06db2f80722
+    arangodb.com/version: 9e4b6aba63e62199712c0bd863deef63
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoschedulerpods.scheduler.arangodb.com
 spec:
@@ -973,7 +992,9 @@ spec:
     singular: arangoschedulerpod
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - deprecated: true
+      deprecationWarning: scheduler.arangodb.com/v1beta1 ArangoSchedulerPod is deprecated
+      name: v1beta1
       schema:
         openAPIV3Schema:
           type: object

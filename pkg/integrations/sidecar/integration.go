@@ -12,7 +12,7 @@ import (
 	core "k8s.io/api/core/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerContainerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container"
 	schedulerContainerResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources"
 	schedulerIntegrationApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/integration"
@@ -33,9 +33,9 @@ const (
 	ListenPortHealthName = "health"
 )
 
-func NewResourceAppend(res core.ResourceRequirements) *schedulerApi.ProfileTemplate {
-	return &schedulerApi.ProfileTemplate{
-		Container: &schedulerApi.ProfileContainerTemplate{
+func NewResourceAppend(res core.ResourceRequirements) *schedulerApiv1beta1.ProfileTemplate {
+	return &schedulerApiv1beta1.ProfileTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			Containers: map[string]schedulerContainerApi.Container{
 				ContainerName: {
 					Resources: &schedulerContainerResourcesApi.Resources{
@@ -47,8 +47,8 @@ func NewResourceAppend(res core.ResourceRequirements) *schedulerApi.ProfileTempl
 	}
 }
 
-func NewShutdownAnnotations(coreContainers []string) *schedulerApi.ProfileTemplate {
-	pt := schedulerApi.ProfileTemplate{
+func NewShutdownAnnotations(coreContainers []string) *schedulerApiv1beta1.ProfileTemplate {
+	pt := schedulerApiv1beta1.ProfileTemplate{
 		Pod: &schedulerPodApi.Pod{
 			Metadata: &schedulerPodResourcesApi.Metadata{
 				Annotations: map[string]string{},
@@ -63,7 +63,7 @@ func NewShutdownAnnotations(coreContainers []string) *schedulerApi.ProfileTempla
 	return &pt
 }
 
-func NewIntegrationEnablement(integrations ...Integration) (*schedulerApi.ProfileTemplate, error) {
+func NewIntegrationEnablement(integrations ...Integration) (*schedulerApiv1beta1.ProfileTemplate, error) {
 	var envs, gEnvs []core.EnvVar
 	var volumes []core.Volume
 	var volumeMounts []core.VolumeMount
@@ -108,7 +108,7 @@ func NewIntegrationEnablement(integrations ...Integration) (*schedulerApi.Profil
 		return nil, nil
 	}
 
-	return &schedulerApi.ProfileTemplate{
+	return &schedulerApiv1beta1.ProfileTemplate{
 		Priority: util.NewType(127),
 		Pod: &schedulerPodApi.Pod{
 			Metadata: &schedulerPodResourcesApi.Metadata{
@@ -118,7 +118,7 @@ func NewIntegrationEnablement(integrations ...Integration) (*schedulerApi.Profil
 				Volumes: volumes,
 			},
 		},
-		Container: &schedulerApi.ProfileContainerTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			Containers: map[string]schedulerContainerApi.Container{
 				ContainerName: {
 					Environments: &schedulerContainerResourcesApi.Environments{
@@ -155,7 +155,7 @@ func integrationContainer(image *schedulerContainerResourcesApi.Image, c, user *
 	return m
 }
 
-func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentStatus, image *schedulerContainerResourcesApi.Image, integration *schedulerIntegrationApi.Sidecar, native bool, profiles ...*schedulerApi.ProfileTemplate) (*schedulerApi.ProfileTemplate, error) {
+func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentStatus, image *schedulerContainerResourcesApi.Image, integration *schedulerIntegrationApi.Sidecar, native bool, profiles ...*schedulerApiv1beta1.ProfileTemplate) (*schedulerApiv1beta1.ProfileTemplate, error) {
 	// Arguments
 
 	exePath := k8sutil.BinaryPath()
@@ -286,9 +286,9 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 		},
 	}
 
-	pt := schedulerApi.ProfileTemplate{
+	pt := schedulerApiv1beta1.ProfileTemplate{
 		Priority: util.NewType(128),
-		Container: &schedulerApi.ProfileContainerTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			All: &schedulerContainerApi.Generic{
 				Environments: &schedulerContainerResourcesApi.Environments{
 					Env: envs,

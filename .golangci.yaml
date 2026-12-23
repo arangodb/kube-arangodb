@@ -149,8 +149,10 @@ linters:
           alias: schedulerPodResourcesApiv1alpha1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1/profiles
           alias: schedulerProfilesv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1
           alias: schedulerApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1
+          alias: schedulerApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container
           alias: schedulerContainerApi
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources

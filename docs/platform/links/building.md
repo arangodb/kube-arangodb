@@ -324,7 +324,7 @@ to the integration sidecar:
 {% raw %}
 ```yaml
 # templates/profile.yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: {{ .Release.Name }}-link

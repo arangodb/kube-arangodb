@@ -25,7 +25,8 @@ import (
 
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/generic"
@@ -33,7 +34,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/strings"
 )
 
-func Profiles(ctx context.Context, client generic.ListInterface[*schedulerApi.ArangoProfileList], labels map[string]string, profiles ...string) ([]util.KV[string, schedulerApi.ProfileAcceptedTemplate], string, error) {
+func Profiles(ctx context.Context, client generic.ListInterface[*schedulerApi.ArangoProfileList], labels map[string]string, profiles ...string) ([]util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate], string, error) {
 	profileList, err := list.APIList[*schedulerApi.ArangoProfileList, *schedulerApi.ArangoProfile](ctx, client, meta.ListOptions{}, func(result *schedulerApi.ArangoProfileList) []*schedulerApi.ArangoProfile {
 		q := make([]*schedulerApi.ArangoProfile, len(result.Items))
 
@@ -55,7 +56,7 @@ func Profiles(ctx context.Context, client generic.ListInterface[*schedulerApi.Ar
 // plus the explicitly named ones, de-duplicated, priority-sorted and validated, returning the applied
 // templates and their combined checksum. Use it to resolve many workloads against a single profile list
 // (e.g. a periodic scan) without re-listing profiles for each one.
-func ProfilesFromList(profileList []*schedulerApi.ArangoProfile, labels map[string]string, profiles ...string) ([]util.KV[string, schedulerApi.ProfileAcceptedTemplate], string, error) {
+func ProfilesFromList(profileList []*schedulerApi.ArangoProfile, labels map[string]string, profiles ...string) ([]util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate], string, error) {
 	profileMap := util.ListAsMap(profileList, func(in *schedulerApi.ArangoProfile) string {
 		return in.GetName()
 	})
@@ -115,14 +116,20 @@ func ProfilesFromList(profileList []*schedulerApi.ArangoProfile, labels map[stri
 		return nil, "", err
 	}
 
-	resultProfiles := util.FormatList(extractedProfiles, func(a *schedulerApi.ArangoProfile) util.KV[string, schedulerApi.ProfileAcceptedTemplate] {
-		return util.KV[string, schedulerApi.ProfileAcceptedTemplate]{
-			K: a.GetName(),
-			V: *a.Status.Accepted,
+	resultProfiles := make([]util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate], len(extractedProfiles))
+	for id, a := range extractedProfiles {
+		accepted, err := ProfileAcceptedTemplateFromV1(*a.Status.Accepted)
+		if err != nil {
+			return nil, "", errors.Wrapf(err, "Unable to convert ArangoProfile `%s`", a.GetName())
 		}
-	})
 
-	return resultProfiles, util.SHA256FromString(strings.Join(util.FormatList(resultProfiles, func(a util.KV[string, schedulerApi.ProfileAcceptedTemplate]) string {
+		resultProfiles[id] = util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate]{
+			K: a.GetName(),
+			V: accepted,
+		}
+	}
+
+	return resultProfiles, util.SHA256FromString(strings.Join(util.FormatList(resultProfiles, func(a util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate]) string {
 		return a.V.Checksum
 	}), "|")), nil
 }

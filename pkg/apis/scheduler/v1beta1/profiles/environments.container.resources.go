@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerContainerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container"
 	schedulerContainerResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources"
 )
@@ -34,12 +34,12 @@ var (
 	divisor1Mi = resource.MustParse("1Mi")
 )
 
-func ContainerResourceEnvironments() *schedulerApi.ProfileTemplate {
+func ContainerResourceEnvironments() *schedulerApiv1beta1.ProfileTemplate {
 	return containerResourceEnvironments.DeepCopy()
 }
 
-var containerResourceEnvironments = schedulerApi.ProfileTemplate{
-	Container: &schedulerApi.ProfileContainerTemplate{
+var containerResourceEnvironments = schedulerApiv1beta1.ProfileTemplate{
+	Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 		All: &schedulerContainerApi.Generic{
 			Environments: &schedulerContainerResourcesApi.Environments{
 				Env: []core.EnvVar{

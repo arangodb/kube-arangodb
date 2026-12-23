@@ -12,6 +12,8 @@ spec:
   scope: Namespaced
   versions:
     - name: v1beta1
+      deprecated: true
+      deprecationWarning: "scheduler.arangodb.com/v1beta1 ArangoSchedulerDeployment is deprecated"
       schema:
         openAPIV3Schema:
           type: object

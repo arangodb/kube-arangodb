@@ -34,6 +34,7 @@ import (
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/permission/v1alpha1"
 	platformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1alpha1"
 	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1beta1"
+	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1alpha1"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1beta1"
 	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/storage/v1alpha"
@@ -52,6 +53,7 @@ type Interface interface {
 	PermissionV1alpha1() permissionv1alpha1.PermissionV1alpha1Interface
 	PlatformV1alpha1() platformv1alpha1.PlatformV1alpha1Interface
 	PlatformV1beta1() platformv1beta1.PlatformV1beta1Interface
+	SchedulerV1() schedulerv1.SchedulerV1Interface
 	SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Interface
 	SchedulerV1beta1() schedulerv1beta1.SchedulerV1beta1Interface
 	StorageV1alpha() storagev1alpha.StorageV1alphaInterface
@@ -68,6 +70,7 @@ type Clientset struct {
 	permissionV1alpha1 *permissionv1alpha1.PermissionV1alpha1Client
 	platformV1alpha1   *platformv1alpha1.PlatformV1alpha1Client
 	platformV1beta1    *platformv1beta1.PlatformV1beta1Client
+	schedulerV1        *schedulerv1.SchedulerV1Client
 	schedulerV1alpha1  *schedulerv1alpha1.SchedulerV1alpha1Client
 	schedulerV1beta1   *schedulerv1beta1.SchedulerV1beta1Client
 	storageV1alpha     *storagev1alpha.StorageV1alphaClient
@@ -111,6 +114,11 @@ func (c *Clientset) PlatformV1alpha1() platformv1alpha1.PlatformV1alpha1Interfac
 // PlatformV1beta1 retrieves the PlatformV1beta1Client
 func (c *Clientset) PlatformV1beta1() platformv1beta1.PlatformV1beta1Interface {
 	return c.platformV1beta1
+}
+
+// SchedulerV1 retrieves the SchedulerV1Client
+func (c *Clientset) SchedulerV1() schedulerv1.SchedulerV1Interface {
+	return c.schedulerV1
 }
 
 // SchedulerV1alpha1 retrieves the SchedulerV1alpha1Client
@@ -204,6 +212,10 @@ func NewForConfigAndClient(c *rest.Config, httpClient *http.Client) (*Clientset,
 	if err != nil {
 		return nil, err
 	}
+	cs.schedulerV1, err = schedulerv1.NewForConfigAndClient(&configShallowCopy, httpClient)
+	if err != nil {
+		return nil, err
+	}
 	cs.schedulerV1alpha1, err = schedulerv1alpha1.NewForConfigAndClient(&configShallowCopy, httpClient)
 	if err != nil {
 		return nil, err
@@ -245,6 +257,7 @@ func New(c rest.Interface) *Clientset {
 	cs.permissionV1alpha1 = permissionv1alpha1.New(c)
 	cs.platformV1alpha1 = platformv1alpha1.New(c)
 	cs.platformV1beta1 = platformv1beta1.New(c)
+	cs.schedulerV1 = schedulerv1.New(c)
 	cs.schedulerV1alpha1 = schedulerv1alpha1.New(c)
 	cs.schedulerV1beta1 = schedulerv1beta1.New(c)
 	cs.storageV1alpha = storagev1alpha.New(c)

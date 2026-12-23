@@ -25,7 +25,7 @@ import (
 
 	core "k8s.io/api/core/v1"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/arangoprofile"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/configmap"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/secret"
@@ -66,7 +66,7 @@ type PodCreator interface {
 	Annotations() map[string]string
 	Labels() map[string]string
 
-	Profiles() (schedulerApi.ProfileTemplates, error)
+	Profiles() (schedulerApiv1beta1.ProfileTemplates, error)
 
 	PodModifier
 }

@@ -24,7 +24,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/scheduler"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	fakeClientSet "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/fake"
 	operator "github.com/arangodb/kube-arangodb/pkg/operatorV2"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/event"
@@ -51,8 +51,8 @@ func newFakeHandler() *handler {
 func newItem(o operation.Operation, namespace, name string) operation.Item {
 	return operation.Item{
 		ItemGVK: operation.ItemGVK{
-			Group:   schedulerApi.SchemeGroupVersion.Group,
-			Version: schedulerApi.SchemeGroupVersion.Version,
+			Group:   schedulerApiv1beta1.SchemeGroupVersion.Group,
+			Version: schedulerApiv1beta1.SchemeGroupVersion.Version,
 			Kind:    scheduler.CronJobResourceKind,
 		},
 

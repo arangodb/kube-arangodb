@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 	"context"
 	"time"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/arangoprofile"
@@ -50,10 +50,10 @@ func (p arangoProfilesInspectorLoader) Component() definitions.Component {
 func (p arangoProfilesInspectorLoader) Load(ctx context.Context, i *inspectorState) {
 	var q arangoProfilesInspector
 
-	q.v1beta1 = newInspectorVersion[*schedulerApi.ArangoProfileList, *schedulerApi.ArangoProfile](ctx,
-		inspectorConstants.ArangoProfileGRv1Beta1(),
-		inspectorConstants.ArangoProfileGKv1Beta1(),
-		i.client.Arango().SchedulerV1beta1().ArangoProfiles(i.namespace),
+	q.v1 = newInspectorVersion[*schedulerApi.ArangoProfileList, *schedulerApi.ArangoProfile](ctx,
+		inspectorConstants.ArangoProfileGRv1(),
+		inspectorConstants.ArangoProfileGKv1(),
+		i.client.Arango().SchedulerV1().ArangoProfiles(i.namespace),
 		arangoprofile.List())
 
 	i.arangoProfiles = &q
@@ -85,7 +85,7 @@ type arangoProfilesInspector struct {
 
 	last time.Time
 
-	v1beta1 *inspectorVersion[*schedulerApi.ArangoProfile]
+	v1 *inspectorVersion[*schedulerApi.ArangoProfile]
 }
 
 func (p *arangoProfilesInspector) LastRefresh() time.Time {
@@ -114,13 +114,13 @@ func (p *arangoProfilesInspector) validate() error {
 		return errors.Errorf("Parent is nil")
 	}
 
-	return p.v1beta1.validate()
+	return p.v1.validate()
 }
 
-func (p *arangoProfilesInspector) V1Beta1() (generic.Inspector[*schedulerApi.ArangoProfile], error) {
-	if p.v1beta1.err != nil {
-		return nil, p.v1beta1.err
+func (p *arangoProfilesInspector) V1() (generic.Inspector[*schedulerApi.ArangoProfile], error) {
+	if p.v1.err != nil {
+		return nil, p.v1.err
 	}
 
-	return p.v1beta1, nil
+	return p.v1, nil
 }

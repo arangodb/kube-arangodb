@@ -28,9 +28,10 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	schedulerPodApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/pod"
-	schedulerPodResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/pod/resources"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
+	schedulerPodApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1/pod"
+	schedulerPodResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1/pod/resources"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/tests"
@@ -40,8 +41,8 @@ func Test_Handler_Create(t *testing.T) {
 	handler := newFakeHandler()
 
 	// Arrange
-	extension := tests.NewMetaObject[*schedulerApi.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
-		func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {})
+	extension := tests.NewMetaObject[*schedulerApiv1beta1.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
+		func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {})
 
 	refresh := tests.CreateObjects(t, handler.kubeClient, handler.client, &extension)
 
@@ -61,8 +62,8 @@ func Test_Handler_Update(t *testing.T) {
 	handler := newFakeHandler()
 
 	// Arrange
-	extension := tests.NewMetaObject[*schedulerApi.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
-		func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {})
+	extension := tests.NewMetaObject[*schedulerApiv1beta1.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
+		func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {})
 
 	refresh := tests.CreateObjects(t, handler.kubeClient, handler.client, &extension)
 
@@ -78,7 +79,7 @@ func Test_Handler_Update(t *testing.T) {
 	require.Equal(t, "a1fa5e8b6d4c7bbd9a97977c7ee1e46f2b39a9ec9673de8a69a83888bbd30be7", extension.Status.Object.GetChecksum())
 
 	// Update
-	tests.Apply(t, extension, func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {
+	tests.Apply(t, extension, func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {
 		obj.Spec.StartingDeadlineSeconds = util.NewType[int64](2)
 	})
 	tests.UpdateObjects(t, handler.kubeClient, handler.client, &extension)
@@ -99,8 +100,8 @@ func Test_Handler_Recreate(t *testing.T) {
 	handler := newFakeHandler()
 
 	// Arrange
-	extension := tests.NewMetaObject[*schedulerApi.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
-		func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {})
+	extension := tests.NewMetaObject[*schedulerApiv1beta1.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
+		func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {})
 
 	refresh := tests.CreateObjects(t, handler.kubeClient, handler.client, &extension)
 
@@ -116,7 +117,7 @@ func Test_Handler_Recreate(t *testing.T) {
 	require.Equal(t, "a1fa5e8b6d4c7bbd9a97977c7ee1e46f2b39a9ec9673de8a69a83888bbd30be7", extension.Status.Object.GetChecksum())
 
 	// Update
-	tests.Apply(t, extension, func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {
+	tests.Apply(t, extension, func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {
 		obj.Status.Object.UID = util.NewType[types.UID]("TEST")
 	})
 	tests.UpdateObjects(t, handler.kubeClient, handler.client, &extension)
@@ -137,7 +138,7 @@ func Test_Handler_Parent(t *testing.T) {
 	handler := newFakeHandler()
 
 	// Arrange
-	extension := tests.NewMetaObject[*schedulerApi.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test", func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {})
+	extension := tests.NewMetaObject[*schedulerApiv1beta1.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test", func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {})
 	cronJob := tests.NewMetaObject[*batch.CronJob](t, tests.FakeNamespace, "test")
 
 	refresh := tests.CreateObjects(t, handler.kubeClient, handler.client, &extension)
@@ -159,8 +160,8 @@ func Test_Handler_Propagate(t *testing.T) {
 	handler := newFakeHandler()
 
 	// Arrange
-	extension := tests.NewMetaObject[*schedulerApi.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
-		func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {})
+	extension := tests.NewMetaObject[*schedulerApiv1beta1.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
+		func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {})
 	cronJob := tests.NewMetaObject[*batch.CronJob](t, tests.FakeNamespace, "test")
 
 	refresh := tests.CreateObjects(t, handler.kubeClient, handler.client, &extension)
@@ -180,7 +181,7 @@ func Test_Handler_Propagate(t *testing.T) {
 	require.Len(t, extension.Status.Active, 0)
 
 	// Update
-	tests.Apply(t, extension, func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {
+	tests.Apply(t, extension, func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {
 		obj.Spec.StartingDeadlineSeconds = util.NewType[int64](2)
 	})
 	tests.Apply(t, cronJob, func(t *testing.T, obj *batch.CronJob) {
@@ -222,8 +223,8 @@ func Test_Handler_Profile(t *testing.T) {
 			},
 		}
 	}, tests.MarkArangoProfileAsReady)
-	extension := tests.NewMetaObject[*schedulerApi.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
-		func(t *testing.T, obj *schedulerApi.ArangoSchedulerCronJob) {
+	extension := tests.NewMetaObject[*schedulerApiv1beta1.ArangoSchedulerCronJob](t, tests.FakeNamespace, "test",
+		func(t *testing.T, obj *schedulerApiv1beta1.ArangoSchedulerCronJob) {
 			obj.Spec.Profiles = []string{profile.GetName()}
 		})
 	cronJob := tests.NewMetaObject[*batch.CronJob](t, tests.FakeNamespace, "test")
