@@ -2,9 +2,31 @@
 layout: page
 title: Force rebuild out-synced Shards with broken Merkle Tree
 parent: List of all features
+nav_order: 30
+grand_parent: Resources
 ---
 
 # Force rebuild out-synced Shards with broken Merkle Tree
+
+## Feature Description
+
+Detects shards that remain permanently out of sync because a leader and follower disagree on document counts (a broken Merkle tree) and forces a rebuild of those shards through the internal DB-Server API. It is tuned by `--timeout.shard-rebuild` (how long an out-synced shard waits before a rebuild is triggered, default 60m) and `--timeout.shard-rebuild-retry` (retry interval, default 60m). The flag is `--deployment.feature.force-rebuild-out-synced-shards`, hidden and disabled by default, and targets a known bug in ArangoDB versions below 3.9.11 / 3.10.6.
+
+**Why:** During DB-Server restarts and upgrades, affected ArangoDB versions could leave a shard's leader and follower unable to reconcile, so they retry syncing forever and the shard never becomes healthy.
+
+**Benefits:**
+- Breaks the infinite out-of-sync retry loop by forcing a clean shard rebuild.
+- Restores shard replication health after restarts/upgrades on affected versions — to be used only when the operator understands the risks of a forced rebuild.
+
+| Property | Value |
+|:--- |:--- |
+| Operator version | `1.2.27`+ |
+| ArangoDB version | `>= 3.8.0` |
+| Kubernetes | Any |
+| Edition | Community, Enterprise |
+| State | Production |
+| Enabled by default | No |
+| Feature flag | `--deployment.feature.force-rebuild-out-synced-shards` |
 
 ## Overview
 

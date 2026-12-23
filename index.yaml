@@ -2,6 +2,16 @@ apiVersion: v1
 entries:
   arango-deployment:
   - apiVersion: v1
+    appVersion: 1.4.9
+    created: "2026-12-23T07:22:45.364656165Z"
+    description: Deploys an ArangoDeployment (Single or Cluster) managed by the ArangoDB
+      Kubernetes Operator
+    digest: adc9d4bff83e21979dbefa410142fa7b20bb0342821bc4f6519330d36f49e5b9
+    name: arango-deployment
+    urls:
+    - https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/arango-deployment-1.4.9.tgz
+    version: 1.4.9
+  - apiVersion: v1
     appVersion: 1.4.8
     created: "2026-11-26T09:59:20.724904819Z"
     description: Deploys an ArangoDeployment (Single or Cluster) managed by the ArangoDB
@@ -42,6 +52,14 @@ entries:
     - https://github.com/arangodb/kube-arangodb/releases/download/1.4.5/arango-deployment-1.4.5.tgz
     version: 1.4.5
   kube-arangodb:
+  - apiVersion: v1
+    created: "2026-12-23T07:22:45.393702731Z"
+    description: ArangoDB Kubernetes Operator
+    digest: ac726f0c945159d9f83c54f232a8f224c304a49a3d5e719b8fc7ad314fe450c6
+    name: kube-arangodb
+    urls:
+    - https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz
+    version: 1.4.9
   - apiVersion: v1
     created: "2026-11-26T09:59:20.761448866Z"
     description: ArangoDB Kubernetes Operator
@@ -556,6 +574,14 @@ entries:
     version: 1.2.1
   kube-arangodb-arm64:
   - apiVersion: v1
+    created: "2026-12-23T07:22:45.424331576Z"
+    description: ArangoDB Kubernetes Operator with ARM64 defaults
+    digest: d4df1a2ceeb766421fc3c1f2556282f42c3242eb49465a0ea2b06949347d6f8d
+    name: kube-arangodb-arm64
+    urls:
+    - https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-arm64-1.4.9.tgz
+    version: 1.4.9
+  - apiVersion: v1
     created: "2026-11-26T09:59:20.794487134Z"
     description: ArangoDB Kubernetes Operator with ARM64 defaults
     digest: fc07c4e58d46eba147617da076c36a269ae006193d01daf7a73bc53fa322bc20
@@ -708,6 +734,15 @@ entries:
     - https://github.com/arangodb/kube-arangodb/releases/download/1.2.43/kube-arangodb-arm64-1.2.43.tgz
     version: 1.2.43
   kube-arangodb-crd:
+  - apiVersion: v1
+    appVersion: 3.5.0
+    created: "2026-12-23T07:22:45.453367772Z"
+    description: ArangoDB Kubernetes Custom Resource Definitions (Deprecated)
+    digest: 39c1c253f8d844c883261b58ae1dc0f52e1b1e5842081c0908f8372a985a0bb9
+    name: kube-arangodb-crd
+    urls:
+    - https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-crd-1.4.9.tgz
+    version: 1.4.9
   - apiVersion: v1
     appVersion: 3.5.0
     created: "2026-11-26T09:59:20.824285805Z"
@@ -1250,6 +1285,14 @@ entries:
     version: 1.2.1
   kube-arangodb-enterprise:
   - apiVersion: v1
+    created: "2026-12-23T07:22:45.482710629Z"
+    description: ArangoDB Kubernetes Enterprise Operator
+    digest: 395cb9f50712b98a8239510c3f4ac9dd7a446fa6539d5d17eb921eba39cea28c
+    name: kube-arangodb-enterprise
+    urls:
+    - https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz
+    version: 1.4.9
+  - apiVersion: v1
     created: "2026-11-26T09:59:20.857184708Z"
     description: ArangoDB Kubernetes Enterprise Operator
     digest: 669efa638ca97935b322b9af6c6d8529d537165b9f7c5f84145120a20b27e143
@@ -1411,6 +1454,14 @@ entries:
     version: 1.2.42
   kube-arangodb-enterprise-arm64:
   - apiVersion: v1
+    created: "2026-12-23T07:22:45.513675461Z"
+    description: ArangoDB Kubernetes Enterprise Operator with ARM64 defaults
+    digest: 28c74409a223259c884f0415cc893e4fcc1dc8d176ebeb3623f61cc441c2f700
+    name: kube-arangodb-enterprise-arm64
+    urls:
+    - https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-arm64-1.4.9.tgz
+    version: 1.4.9
+  - apiVersion: v1
     created: "2026-11-26T09:59:20.892826381Z"
     description: ArangoDB Kubernetes Enterprise Operator with ARM64 defaults
     digest: 79fbd07e2135e0b57f2b2772cebfdae87701307036422d18a46616ddbb7da47e
@@ -1564,6 +1615,14 @@ entries:
     version: 1.2.43
   platform-storage:
   - apiVersion: v1
+    created: "2026-12-23T07:22:45.542305608Z"
+    description: Platform SelfHosted Storage Extension
+    digest: 3fc6296ce6e80a72062e1c27d17028968cea574aa2d77870e09e0e96f0048ce4
+    name: platform-storage
+    urls:
+    - https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/platform-storage-1.4.9.tgz
+    version: 1.4.9
+  - apiVersion: v1
     created: "2026-11-26T09:59:20.927340556Z"
     description: Platform SelfHosted Storage Extension
     digest: 802dcf9e8f4b50be3a91b0f29cfb66cde245a2781b9bedc64a3a7358c07f3c1f
@@ -1595,4 +1654,4 @@ entries:
     urls:
     - https://github.com/arangodb/kube-arangodb/releases/download/1.4.5/platform-storage-1.4.5.tgz
     version: 1.4.5
-generated: "2026-11-26T09:59:20.928205645Z"
+generated: "2026-12-23T07:22:45.542903551Z"

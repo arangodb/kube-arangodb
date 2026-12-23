@@ -1,3 +1,9 @@
+---
+layout: page
+title: Troubleshooting
+parent: How to ...
+---
+
 # Troubleshooting
 
 While Kubernetes and the ArangoDB Kubernetes operator automatically

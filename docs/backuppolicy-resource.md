@@ -2,6 +2,7 @@
 layout: page
 parent: Custom resources overview
 title: ArangoBackupPolicy
+grand_parent: Resources
 ---
 
 # ArangoBackupPolicy Custom Resource

@@ -26,6 +26,19 @@ arangodb_platform:
 A chart should treat `arangodb_platform` as read-only operator input and must not require the user to set
 it.
 
+## Request headers
+
+Requests that reach a platform service through the platform gateway carry a correlation header the gateway
+adds to every request:
+
+| Header | Description |
+|--------|-------------|
+| `X-Arango-Platform-Request-Id` | A unique request ID (a UUID) the gateway generates for each incoming request. It is added to the request forwarded upstream to the service **and** echoed on the response returned to the client, so the same ID appears on both sides of a call. |
+
+The gateway always sets this header itself, so a value supplied by the client is not trusted — it is
+replaced. A service should log the received value (and propagate it on any downstream calls it makes in
+turn) so a single request can be correlated across the client, the gateway, and the service.
+
 ## Hibernation
 
 Both `ArangoPlatformService` and `ArangoPlatformWorkflow` expose a `spec.hibernate` flag:

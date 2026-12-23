@@ -1,3 +1,9 @@
+---
+layout: page
+title: Storage configuration
+parent: Design overview
+---
+
 # Storage configuration
 
 An ArangoDB cluster relies heavily on fast persistent storage.

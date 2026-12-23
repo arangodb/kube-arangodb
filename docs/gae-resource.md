@@ -2,6 +2,7 @@
 layout: page
 parent: Custom resources overview
 title: GraphAnalyticsEngine
+grand_parent: Resources
 ---
 
 # GraphAnalyticsEngine Custom Resource
