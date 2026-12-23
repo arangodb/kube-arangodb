@@ -330,7 +330,8 @@ DOCS := $(shell $(DOCS_QUERY))
 LINT_EXCLUDES:=
 LINT_EXCLUDES+=
 
-PROTOSOURCES := $(shell find ./ -type f  -name '*.proto' $(foreach EXCLUDE_DIR,$(EXCLUDE_DIRS), ! -path "*/$(EXCLUDE_DIR)/*") | sort)
+PROTOSOURCES_QUERY := find ./ -type f  -name '*.proto' $(foreach EXCLUDE_DIR,$(EXCLUDE_DIRS), ! -path "*/$(EXCLUDE_DIR)/*")
+PROTOSOURCES := $(shell $(PROTOSOURCES_QUERY) | sort)
 
 .DEFAULT_GOAL := all
 .PHONY: all
@@ -350,21 +351,21 @@ allall: all
 .PHONY: license-verify
 license-verify:
 	@echo ">> Verify license of files"
-	@$(GOPATH)/bin/addlicense -f "./tools/codegen/license-header.txt" -check $(NON_EE_SOURCES) $(PROTOSOURCES)
+	@{ $(NON_EE_SOURCES_QUERY); $(PROTOSOURCES_QUERY); } | xargs $(GOPATH)/bin/addlicense -f "./tools/codegen/license-header.txt" -check
 
 .PHONY: license-range-verify
 license-range-verify:
-	@GOBIN=$(GOPATH)/bin go run "$(ROOT)/tools/license/" $(SOURCES)
+	@$(SOURCES_QUERY) | GOBIN=$(GOPATH)/bin xargs go run "$(ROOT)/tools/license/"
 
 .PHONY: license-range
 license-range:
-	@GOBIN=$(GOPATH)/bin go run "$(ROOT)/tools/license/" -w $(SOURCES)
+	@$(SOURCES_QUERY) | GOBIN=$(GOPATH)/bin xargs go run "$(ROOT)/tools/license/" -w
 
 .PHONY: fmt
 fmt:
 	@echo ">> Ensuring style of files"
-	@$(GOPATH)/bin/goimports -w $(SOURCES)
-	@$(GOPATH)/bin/gci write -s "standard" -s "default" -s "prefix(github.com/arangodb)" -s "prefix(github.com/arangodb/kube-arangodb)" $(SOURCES)
+	@$(SOURCES_QUERY) | xargs $(GOPATH)/bin/goimports -w
+	@$(SOURCES_QUERY) | xargs $(GOPATH)/bin/gci write -s "standard" -s "default" -s "prefix(github.com/arangodb)" -s "prefix(github.com/arangodb/kube-arangodb)"
 
 .PHONY: yamlfmt
 yamlfmt:
@@ -389,12 +390,12 @@ helm-lint:
 .PHONY: license
 license:
 	@echo ">> Ensuring license of files"
-	@$(GOPATH)/bin/addlicense -f "./tools/codegen/license-header.txt" $(NON_EE_SOURCES) $(PROTOSOURCES)
+	@{ $(NON_EE_SOURCES_QUERY); $(PROTOSOURCES_QUERY); } | xargs $(GOPATH)/bin/addlicense -f "./tools/codegen/license-header.txt"
 
 .PHONY: fmt-verify
 fmt-verify: license-verify
 	@echo ">> Verify files style"
-	@if $(GOPATH)/bin/goimports -l $(SOURCES) | grep -v "^$$"; then echo ">> Style errors"; exit 1; fi
+	@if $(SOURCES_QUERY) | xargs $(GOPATH)/bin/goimports -l | grep -v "^$$"; then echo ">> Style errors"; exit 1; fi
 
 .PHONY: linter
 linter:
