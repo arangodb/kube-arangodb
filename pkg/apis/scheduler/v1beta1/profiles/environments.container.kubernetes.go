@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -23,17 +23,17 @@ package profiles
 import (
 	core "k8s.io/api/core/v1"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerContainerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container"
 	schedulerContainerResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources"
 )
 
-func ContainerKubernetesEnvironments() *schedulerApi.ProfileTemplate {
+func ContainerKubernetesEnvironments() *schedulerApiv1beta1.ProfileTemplate {
 	return containerKubernetesEnvironments.DeepCopy()
 }
 
-var containerKubernetesEnvironments = schedulerApi.ProfileTemplate{
-	Container: &schedulerApi.ProfileContainerTemplate{
+var containerKubernetesEnvironments = schedulerApiv1beta1.ProfileTemplate{
+	Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 		All: &schedulerContainerApi.Generic{
 			Environments: &schedulerContainerResourcesApi.Environments{
 				Env: []core.EnvVar{
