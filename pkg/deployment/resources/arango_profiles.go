@@ -32,7 +32,8 @@ import (
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerContainerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container"
 	schedulerContainerResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources"
 	schedulerPodApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/pod"
@@ -42,6 +43,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
 	integrationsSidecar "github.com/arangodb/kube-arangodb/pkg/integrations/sidecar"
 	"github.com/arangodb/kube-arangodb/pkg/metrics"
+	"github.com/arangodb/kube-arangodb/pkg/scheduler"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -111,6 +113,11 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 				return "", nil, err
 			}
 
+			template, err := scheduler.ProfileTemplateToV1(integration)
+			if err != nil {
+				return "", nil, err
+			}
+
 			key, v := utilConstants.NewProfileIntegration(name, version)
 
 			return fullName, &schedulerApi.ArangoProfile{
@@ -126,7 +133,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 						utilConstants.ProfilesDeployment: deploymentName,
 						key:                              v,
 					}),
-					Template: integration,
+					Template: template,
 				},
 			}, nil
 		}
@@ -143,6 +150,11 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 			}
 
 			integration, err := integrationsSidecar.NewIntegrationEnablement(intgr)
+			if err != nil {
+				return "", nil, err
+			}
+
+			template, err := scheduler.ProfileTemplateToV1(integration)
 			if err != nil {
 				return "", nil, err
 			}
@@ -165,7 +177,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 						K: utilConstants.NewProfileIntegrationFeature(name, feature),
 						V: utilConstants.ProfilesExtensionEnabled,
 					}),
-					Template: integration,
+					Template: template,
 				},
 			}, nil
 		}
@@ -229,6 +241,11 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 				return "", nil, err
 			}
 
+			template, err := scheduler.ProfileTemplateToV1(integration)
+			if err != nil {
+				return "", nil, err
+			}
+
 			return name, &schedulerApi.ArangoProfile{
 				ObjectMeta: meta.ObjectMeta{
 					Name:      name,
@@ -241,7 +258,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 					Selectors: matchArangoProfilesLabels(map[string]string{
 						utilConstants.ProfilesDeployment: deploymentName,
 					}),
-					Template: integration,
+					Template: template,
 				},
 			}, nil
 		},
@@ -333,7 +350,7 @@ func (r *Resources) arangoDeploymentInternalAddress(cachedStatus inspectorInterf
 	return fmt.Sprintf("%s://%s:%d", proto, k8sutil.CreateDatabaseClientServiceDNSNameWithDomain(svc, spec.ClusterDomain), shared.ArangoPort)
 }
 
-func (r *Resources) arangoDeploymentProfileTemplate(cachedStatus inspectorInterface.Inspector) *schedulerApi.ProfileTemplate {
+func (r *Resources) arangoDeploymentProfileTemplate(cachedStatus inspectorInterface.Inspector) *schedulerApiv1beta1.ProfileTemplate {
 	apiObject := r.context.GetAPIObject()
 	deploymentName := apiObject.GetName()
 
@@ -361,8 +378,8 @@ func (r *Resources) arangoDeploymentProfileTemplate(cachedStatus inspectorInterf
 		})
 	}
 
-	return &schedulerApi.ProfileTemplate{
-		Container: &schedulerApi.ProfileContainerTemplate{
+	return &schedulerApiv1beta1.ProfileTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			All: &schedulerContainerApi.Generic{
 				Environments: &schedulerContainerResourcesApi.Environments{
 					Env: envs,
@@ -372,9 +389,9 @@ func (r *Resources) arangoDeploymentProfileTemplate(cachedStatus inspectorInterf
 	}
 }
 
-func (r *Resources) templateKubernetesEnvs() *schedulerApi.ProfileTemplate {
-	return &schedulerApi.ProfileTemplate{
-		Container: &schedulerApi.ProfileContainerTemplate{
+func (r *Resources) templateKubernetesEnvs() *schedulerApiv1beta1.ProfileTemplate {
+	return &schedulerApiv1beta1.ProfileTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			All: &schedulerContainerApi.Generic{
 				Environments: &schedulerContainerResourcesApi.Environments{
 					Env: []core.EnvVar{
@@ -417,9 +434,9 @@ func (r *Resources) templateKubernetesEnvs() *schedulerApi.ProfileTemplate {
 	}
 }
 
-func (r *Resources) templateImagePullSecrets() *schedulerApi.ProfileTemplate {
+func (r *Resources) templateImagePullSecrets() *schedulerApiv1beta1.ProfileTemplate {
 	if _, ok := r.context.ACS().CurrentClusterCache().Secret().V1().GetSimple(pod.GetLicenseRegistryCredentialsSecretName(r.name)); ok {
-		return &schedulerApi.ProfileTemplate{
+		return &schedulerApiv1beta1.ProfileTemplate{
 			Pod: &schedulerPodApi.Pod{
 				Image: &schedulerPodResourcesApi.Image{
 					ImagePullSecrets: []string{
@@ -430,12 +447,12 @@ func (r *Resources) templateImagePullSecrets() *schedulerApi.ProfileTemplate {
 		}
 	}
 
-	return &schedulerApi.ProfileTemplate{}
+	return &schedulerApiv1beta1.ProfileTemplate{}
 }
 
-func (r *Resources) templateResourceEnvs() *schedulerApi.ProfileTemplate {
-	return &schedulerApi.ProfileTemplate{
-		Container: &schedulerApi.ProfileContainerTemplate{
+func (r *Resources) templateResourceEnvs() *schedulerApiv1beta1.ProfileTemplate {
+	return &schedulerApiv1beta1.ProfileTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			All: &schedulerContainerApi.Generic{
 				Environments: &schedulerContainerResourcesApi.Environments{
 					Env: []core.EnvVar{
@@ -483,7 +500,7 @@ func (r *Resources) templateResourceEnvs() *schedulerApi.ProfileTemplate {
 	}
 }
 
-func (r *Resources) templateCentralServiceEnvs(name string, spec api.DeploymentSpec, status api.DeploymentStatus, cachedStatus inspectorInterface.Inspector) *schedulerApi.ProfileTemplate {
+func (r *Resources) templateCentralServiceEnvs(name string, spec api.DeploymentSpec, status api.DeploymentStatus, cachedStatus inspectorInterface.Inspector) *schedulerApiv1beta1.ProfileTemplate {
 	if !status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
 		return nil
 	}
@@ -499,8 +516,8 @@ func (r *Resources) templateCentralServiceEnvs(name string, spec api.DeploymentS
 		v = svc.Spec.ClusterIP
 	}
 
-	return &schedulerApi.ProfileTemplate{
-		Container: &schedulerApi.ProfileContainerTemplate{
+	return &schedulerApiv1beta1.ProfileTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			All: &schedulerContainerApi.Generic{
 				Environments: &schedulerContainerResourcesApi.Environments{
 					Env: []core.EnvVar{
@@ -527,13 +544,13 @@ func (r *Resources) templateCentralServiceEnvs(name string, spec api.DeploymentS
 	}
 }
 
-func (r *Resources) arangoDeploymentCATemplate() *schedulerApi.ProfileTemplate {
+func (r *Resources) arangoDeploymentCATemplate() *schedulerApiv1beta1.ProfileTemplate {
 	t := r.context.GetSpec().TLS
 	if !t.IsSecure() {
 		return nil
 	}
 
-	return &schedulerApi.ProfileTemplate{
+	return &schedulerApiv1beta1.ProfileTemplate{
 		Pod: &schedulerPodApi.Pod{
 			Volumes: &schedulerPodResourcesApi.Volumes{
 				Volumes: []core.Volume{
@@ -548,7 +565,7 @@ func (r *Resources) arangoDeploymentCATemplate() *schedulerApi.ProfileTemplate {
 				},
 			},
 		},
-		Container: &schedulerApi.ProfileContainerTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			All: &schedulerContainerApi.Generic{
 				Environments: &schedulerContainerResourcesApi.Environments{
 					Env: []core.EnvVar{
@@ -599,13 +616,13 @@ func (r *Resources) ensureArangoProfilesFactory(ctx context.Context, cachedStatu
 }
 
 func (r *Resources) ensureArangoProfile(ctx context.Context, cachedStatus inspectorInterface.Inspector, name string, expected *schedulerApi.ArangoProfile) (bool, bool, error) {
-	arangoProfiles := cachedStatus.ArangoProfileModInterface().V1Beta1()
+	arangoProfiles := cachedStatus.ArangoProfileModInterface().V1()
 
 	if expected != nil && expected.GetName() != name {
 		return false, false, errors.Errorf("Name mismatch")
 	}
 
-	if c, err := cachedStatus.ArangoProfile().V1Beta1(); err == nil {
+	if c, err := cachedStatus.ArangoProfile().V1(); err == nil {
 		if s, ok := c.GetSimple(name); !ok {
 			if expected != nil {
 				if _, err := arangoProfiles.Create(ctx, expected, meta.CreateOptions{}); err != nil {

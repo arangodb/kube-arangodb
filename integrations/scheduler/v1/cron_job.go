@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,7 +27,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	pbSchedulerV1 "github.com/arangodb/kube-arangodb/integrations/scheduler/v1/definition"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/scheduler"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -42,7 +42,7 @@ func (i *implementation) CreateCronJob(ctx context.Context, request *pbScheduler
 
 	template := scheduler.SpecAsTemplate(request.GetSpec())
 
-	var spec schedulerApi.ArangoSchedulerCronJob
+	var spec schedulerApiv1beta1.ArangoSchedulerCronJob
 
 	spec.Namespace = i.cfg.Namespace
 
@@ -198,8 +198,8 @@ func (i *implementation) ListCronJob(ctx context.Context, request *pbSchedulerV1
 		return nil, errors.Errorf("Request is nil")
 	}
 
-	objects, err := list.ListObjects[*schedulerApi.ArangoSchedulerCronJobList, *schedulerApi.ArangoSchedulerCronJob](ctx, i.client.Arango().SchedulerV1beta1().ArangoSchedulerCronJobs(i.cfg.Namespace), func(result *schedulerApi.ArangoSchedulerCronJobList) []*schedulerApi.ArangoSchedulerCronJob {
-		r := make([]*schedulerApi.ArangoSchedulerCronJob, len(result.Items))
+	objects, err := list.ListObjects[*schedulerApiv1beta1.ArangoSchedulerCronJobList, *schedulerApiv1beta1.ArangoSchedulerCronJob](ctx, i.client.Arango().SchedulerV1beta1().ArangoSchedulerCronJobs(i.cfg.Namespace), func(result *schedulerApiv1beta1.ArangoSchedulerCronJobList) []*schedulerApiv1beta1.ArangoSchedulerCronJob {
+		r := make([]*schedulerApiv1beta1.ArangoSchedulerCronJob, len(result.Items))
 
 		for id := range result.Items {
 			r[id] = result.Items[id].DeepCopy()
@@ -213,7 +213,7 @@ func (i *implementation) ListCronJob(ctx context.Context, request *pbSchedulerV1
 	}
 
 	return &pbSchedulerV1.ListCronJobResponse{
-		CronJobs: util.FormatList(objects, func(in *schedulerApi.ArangoSchedulerCronJob) string {
+		CronJobs: util.FormatList(objects, func(in *schedulerApiv1beta1.ArangoSchedulerCronJob) string {
 			return in.GetName()
 		}),
 	}, nil

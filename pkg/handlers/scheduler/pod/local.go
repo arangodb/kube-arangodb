@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/scheduler"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 )
 
 func GVK() schema.GroupVersionKind {
@@ -40,9 +40,9 @@ func Kind() string {
 }
 
 func Group() string {
-	return schedulerApi.SchemeGroupVersion.Group
+	return schedulerApiv1beta1.SchemeGroupVersion.Group
 }
 
 func Version() string {
-	return schedulerApi.SchemeGroupVersion.Version
+	return schedulerApiv1beta1.SchemeGroupVersion.Version
 }

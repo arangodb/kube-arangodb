@@ -37,7 +37,7 @@ import (
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/resources/gateway"
@@ -669,7 +669,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 		inventory.Platform.Services = services
 	}
-	if c, err := cachedStatus.ArangoProfile().V1Beta1(); err == nil {
+	if c, err := cachedStatus.ArangoProfile().V1(); err == nil {
 		var profiles = make(map[string]*pbInventoryV1.InventoryProfile)
 
 		if err := c.Iterate(func(at *schedulerApi.ArangoProfile) error {

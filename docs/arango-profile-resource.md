@@ -7,7 +7,7 @@ grand_parent: Resources
 
 # ArangoProfile Custom Resource
 
-[Full CustomResourceDefinition reference ->](./api/ArangoProfile.V1Beta1.md)
+[Full CustomResourceDefinition reference ->](./api/ArangoProfile.V1.md)
 
 # Integration
 
@@ -22,11 +22,11 @@ In order to enable Injection one of the two Labels needs to be present on Pod:
 
 ### Selector
 
-Using [Selector](./api/ArangoProfile.V1Beta1.md) `.spec.selectors.label` you can select which profiles are going to be applied on the Pod.
+Using [Selector](./api/ArangoProfile.V1.md) `.spec.selectors.label` you can select which profiles are going to be applied on the Pod.
 
 To not match any pod:
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: example
@@ -37,7 +37,7 @@ spec:
 
 To match all pods:
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: example
@@ -50,7 +50,7 @@ spec:
 
 To match specific pods (with label key=value):
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: example

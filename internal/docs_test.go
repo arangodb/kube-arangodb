@@ -43,7 +43,7 @@ import (
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	storageApi "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
@@ -307,19 +307,19 @@ func Test_GenerateAPIDocs(t *testing.T) {
 			},
 		},
 		"scheduler": map[string]inputPackage{
-			"v1beta1": {
+			"v1": {
 				Types: inputPackageTypes{
-					"ArangoProfile.V1Beta1": {
+					"ArangoProfile.V1": {
 						"Spec": schedulerApi.ArangoProfile{}.Spec,
 					},
 				},
 				Shared: []string{
-					"scheduler/v1beta1/container",
-					"scheduler/v1beta1/container/resources",
-					"scheduler/v1beta1/integration",
-					"scheduler/v1beta1/pod",
-					"scheduler/v1beta1/pod/resources",
-					"scheduler/v1beta1/policy",
+					"scheduler/v1/container",
+					"scheduler/v1/container/resources",
+					"scheduler/v1/integration",
+					"scheduler/v1/pod",
+					"scheduler/v1/pod/resources",
+					"scheduler/v1/policy",
 				},
 			},
 		},

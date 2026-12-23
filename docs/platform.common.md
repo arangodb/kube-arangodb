@@ -11,7 +11,7 @@ To inject ImagePullSecrets to all pods across the Platform [ArangoProfile](./ara
 
 Example:
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: image-secrets
@@ -43,7 +43,7 @@ kubectl create configmap custom-ca-bundle --from-file 'ca-bundle.crt=<CA Bundle 
 
 Then inject it everywhere with a profile:
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: custom-ca
@@ -133,7 +133,7 @@ To pin all Platform pods to a dedicated node pool (for example accredited or iso
 
 Example:
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: node-placement

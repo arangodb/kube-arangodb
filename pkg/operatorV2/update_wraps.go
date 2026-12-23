@@ -29,7 +29,8 @@ import (
 	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 )
 
 func WithArangoBackupUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[backupApi.ArangoBackupStatus, *backupApi.ArangoBackup], obj *backupApi.ArangoBackup, status backupApi.ArangoBackupStatus, opts meta.UpdateOptions) (*backupApi.ArangoBackup, error) {
@@ -44,20 +45,20 @@ func WithSchedulerArangoProfileUpdateStatusInterfaceRetry(ctx context.Context, c
 	return WithUpdateStatusInterfaceRetry[schedulerApi.ProfileStatus, *schedulerApi.ArangoProfile](ctx, client, obj, status, opts)
 }
 
-func WithSchedulerPodUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApi.ArangoSchedulerPodStatus, *schedulerApi.ArangoSchedulerPod], obj *schedulerApi.ArangoSchedulerPod, status schedulerApi.ArangoSchedulerPodStatus, opts meta.UpdateOptions) (*schedulerApi.ArangoSchedulerPod, error) {
-	return WithUpdateStatusInterfaceRetry[schedulerApi.ArangoSchedulerPodStatus, *schedulerApi.ArangoSchedulerPod](ctx, client, obj, status, opts)
+func WithSchedulerPodUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApiv1beta1.ArangoSchedulerPodStatus, *schedulerApiv1beta1.ArangoSchedulerPod], obj *schedulerApiv1beta1.ArangoSchedulerPod, status schedulerApiv1beta1.ArangoSchedulerPodStatus, opts meta.UpdateOptions) (*schedulerApiv1beta1.ArangoSchedulerPod, error) {
+	return WithUpdateStatusInterfaceRetry[schedulerApiv1beta1.ArangoSchedulerPodStatus, *schedulerApiv1beta1.ArangoSchedulerPod](ctx, client, obj, status, opts)
 }
 
-func WithSchedulerDeploymentUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApi.ArangoSchedulerDeploymentStatus, *schedulerApi.ArangoSchedulerDeployment], obj *schedulerApi.ArangoSchedulerDeployment, status schedulerApi.ArangoSchedulerDeploymentStatus, opts meta.UpdateOptions) (*schedulerApi.ArangoSchedulerDeployment, error) {
-	return WithUpdateStatusInterfaceRetry[schedulerApi.ArangoSchedulerDeploymentStatus, *schedulerApi.ArangoSchedulerDeployment](ctx, client, obj, status, opts)
+func WithSchedulerDeploymentUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApiv1beta1.ArangoSchedulerDeploymentStatus, *schedulerApiv1beta1.ArangoSchedulerDeployment], obj *schedulerApiv1beta1.ArangoSchedulerDeployment, status schedulerApiv1beta1.ArangoSchedulerDeploymentStatus, opts meta.UpdateOptions) (*schedulerApiv1beta1.ArangoSchedulerDeployment, error) {
+	return WithUpdateStatusInterfaceRetry[schedulerApiv1beta1.ArangoSchedulerDeploymentStatus, *schedulerApiv1beta1.ArangoSchedulerDeployment](ctx, client, obj, status, opts)
 }
 
-func WithSchedulerBatchJobUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApi.ArangoSchedulerBatchJobStatus, *schedulerApi.ArangoSchedulerBatchJob], obj *schedulerApi.ArangoSchedulerBatchJob, status schedulerApi.ArangoSchedulerBatchJobStatus, opts meta.UpdateOptions) (*schedulerApi.ArangoSchedulerBatchJob, error) {
-	return WithUpdateStatusInterfaceRetry[schedulerApi.ArangoSchedulerBatchJobStatus, *schedulerApi.ArangoSchedulerBatchJob](ctx, client, obj, status, opts)
+func WithSchedulerBatchJobUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApiv1beta1.ArangoSchedulerBatchJobStatus, *schedulerApiv1beta1.ArangoSchedulerBatchJob], obj *schedulerApiv1beta1.ArangoSchedulerBatchJob, status schedulerApiv1beta1.ArangoSchedulerBatchJobStatus, opts meta.UpdateOptions) (*schedulerApiv1beta1.ArangoSchedulerBatchJob, error) {
+	return WithUpdateStatusInterfaceRetry[schedulerApiv1beta1.ArangoSchedulerBatchJobStatus, *schedulerApiv1beta1.ArangoSchedulerBatchJob](ctx, client, obj, status, opts)
 }
 
-func WithSchedulerCronJobUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApi.ArangoSchedulerCronJobStatus, *schedulerApi.ArangoSchedulerCronJob], obj *schedulerApi.ArangoSchedulerCronJob, status schedulerApi.ArangoSchedulerCronJobStatus, opts meta.UpdateOptions) (*schedulerApi.ArangoSchedulerCronJob, error) {
-	return WithUpdateStatusInterfaceRetry[schedulerApi.ArangoSchedulerCronJobStatus, *schedulerApi.ArangoSchedulerCronJob](ctx, client, obj, status, opts)
+func WithSchedulerCronJobUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[schedulerApiv1beta1.ArangoSchedulerCronJobStatus, *schedulerApiv1beta1.ArangoSchedulerCronJob], obj *schedulerApiv1beta1.ArangoSchedulerCronJob, status schedulerApiv1beta1.ArangoSchedulerCronJobStatus, opts meta.UpdateOptions) (*schedulerApiv1beta1.ArangoSchedulerCronJob, error) {
+	return WithUpdateStatusInterfaceRetry[schedulerApiv1beta1.ArangoSchedulerCronJobStatus, *schedulerApiv1beta1.ArangoSchedulerCronJob](ctx, client, obj, status, opts)
 }
 
 func WithArangoPlatformStorageUpdateStatusInterfaceRetry(ctx context.Context, client UpdateStatusInterface[platformApi.ArangoPlatformStorageStatus, *platformApi.ArangoPlatformStorage], obj *platformApi.ArangoPlatformStorage, status platformApi.ArangoPlatformStorageStatus, opts meta.UpdateOptions) (*platformApi.ArangoPlatformStorage, error) {

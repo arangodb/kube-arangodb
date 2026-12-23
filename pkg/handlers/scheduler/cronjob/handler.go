@@ -30,7 +30,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/patch"
 	arangoClientSet "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned"
@@ -99,18 +99,18 @@ func (h *handler) Handle(ctx context.Context, item operation.Item) error {
 	return reconcileErr
 }
 
-func (h *handler) handle(ctx context.Context, item operation.Item, extension *schedulerApi.ArangoSchedulerCronJob, status *schedulerApi.ArangoSchedulerCronJobStatus) (bool, error) {
+func (h *handler) handle(ctx context.Context, item operation.Item, extension *schedulerApiv1beta1.ArangoSchedulerCronJob, status *schedulerApiv1beta1.ArangoSchedulerCronJobStatus) (bool, error) {
 	return operator.HandleP3(ctx, item, extension, status, h.HandleObject)
 }
 
-func (h *handler) HandleObject(ctx context.Context, item operation.Item, extension *schedulerApi.ArangoSchedulerCronJob, status *schedulerApi.ArangoSchedulerCronJobStatus) (bool, error) {
-	calculatedProfiles, profilesChecksum, err := scheduler.Profiles(ctx, h.client.SchedulerV1beta1().ArangoProfiles(extension.GetNamespace()), extension.GetLabels(), extension.Spec.Profiles...)
+func (h *handler) HandleObject(ctx context.Context, item operation.Item, extension *schedulerApiv1beta1.ArangoSchedulerCronJob, status *schedulerApiv1beta1.ArangoSchedulerCronJobStatus) (bool, error) {
+	calculatedProfiles, profilesChecksum, err := scheduler.Profiles(ctx, h.client.SchedulerV1().ArangoProfiles(extension.GetNamespace()), extension.GetLabels(), extension.Spec.Profiles...)
 	if err != nil {
 		return false, err
 	}
 
 	// Try to fetch status
-	if profileNames := util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApi.ProfileAcceptedTemplate]) string {
+	if profileNames := util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate]) string {
 		return a.K
 	}); !equality.Semantic.DeepEqual(status.Profiles, profileNames) {
 		status.Profiles = profileNames
@@ -133,7 +133,7 @@ func (h *handler) HandleObject(ctx context.Context, item operation.Item, extensi
 
 	hash := util.SHA256FromString(fmt.Sprintf("%s|%s", profilesChecksum, deploymentSpecHash))
 
-	if err := scheduler.RenderProfilesOnTemplate(schedulerApi.ProfileTemplates(util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApi.ProfileAcceptedTemplate]) *schedulerApi.ProfileTemplate {
+	if err := scheduler.RenderProfilesOnTemplate(schedulerApiv1beta1.ProfileTemplates(util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate]) *schedulerApiv1beta1.ProfileTemplate {
 		return a.V.Template
 	})), &cronJobTemplate.Spec.JobTemplate.Spec.Template); err != nil {
 		return false, err

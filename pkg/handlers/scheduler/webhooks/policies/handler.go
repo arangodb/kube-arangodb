@@ -28,7 +28,7 @@ import (
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/patch"
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/scheduler"
@@ -104,7 +104,7 @@ func (h handler) Mutate(ctx context.Context, log logging.Logger, t webhook.Admis
 		return s != ""
 	})
 
-	calculatedProfiles, profilesChecksum, err := scheduler.Profiles(ctx, h.client.Arango().SchedulerV1beta1().ArangoProfiles(new.GetNamespace()), labels, profiles...)
+	calculatedProfiles, profilesChecksum, err := scheduler.Profiles(ctx, h.client.Arango().SchedulerV1().ArangoProfiles(new.GetNamespace()), labels, profiles...)
 	if err != nil {
 		return webhook.MutationResponse{
 			ValidationResponse: webhook.NewValidationResponse(false, "Unable to get ArangoProfiles: %s", err.Error()),
@@ -123,11 +123,11 @@ func (h handler) Mutate(ctx context.Context, log logging.Logger, t webhook.Admis
 
 	template.Annotations[utilConstants.ProfilesAnnotationApplied] = "true"
 	template.Annotations[utilConstants.ProfilesAnnotationChecksum] = profilesChecksum
-	template.Annotations[utilConstants.ProfilesAnnotationProfiles] = goStrings.Join(util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApi.ProfileAcceptedTemplate]) string {
+	template.Annotations[utilConstants.ProfilesAnnotationProfiles] = goStrings.Join(util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate]) string {
 		return a.K
 	}), ",")
 
-	if err := scheduler.RenderProfilesOnTemplate(schedulerApi.ProfileTemplates(util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApi.ProfileAcceptedTemplate]) *schedulerApi.ProfileTemplate {
+	if err := scheduler.RenderProfilesOnTemplate(schedulerApiv1beta1.ProfileTemplates(util.FormatList(calculatedProfiles, func(a util.KV[string, schedulerApiv1beta1.ProfileAcceptedTemplate]) *schedulerApiv1beta1.ProfileTemplate {
 		return a.V.Template
 	})), &template); err != nil {
 		return webhook.MutationResponse{

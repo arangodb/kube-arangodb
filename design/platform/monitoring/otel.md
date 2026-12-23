@@ -58,7 +58,7 @@ the pod, including ArangoDB servers and sidecars.
 ### Example: Basic OTLP Export
 
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: otel-export
@@ -85,7 +85,7 @@ spec:
 ### Example: Traces Only with Sampling
 
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: otel-traces
@@ -114,7 +114,7 @@ spec:
 ### Example: Using a Secret for Headers
 
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: otel-auth
@@ -138,7 +138,7 @@ spec:
 ### Example: Per-Container Override
 
 ```yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: otel-per-container
