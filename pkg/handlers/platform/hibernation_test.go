@@ -27,7 +27,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	apiPlatform "github.com/arangodb/kube-arangodb/pkg/apis/platform"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
 	"github.com/arangodb/kube-arangodb/pkg/util"

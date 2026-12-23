@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/debug_package/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
 )
@@ -53,7 +53,7 @@ func Test_Platform_WorkflowList(t *testing.T) {
 	client := kclient.NewFakeClient()
 	ns := "test"
 
-	_, err := client.Arango().PlatformV1beta1().ArangoPlatformWorkflows(ns).Create(ctx, &platformApi.ArangoPlatformWorkflow{
+	_, err := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns).Create(ctx, &platformApi.ArangoPlatformWorkflow{
 		ObjectMeta: meta.ObjectMeta{
 			Name:      "wf1",
 			Namespace: ns,

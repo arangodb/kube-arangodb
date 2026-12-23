@@ -3,7 +3,7 @@
 ## Resource
 
 ```
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: platform.arangodb.com/v1
 kind: ArangoPlatformLink
 ```
 
@@ -62,7 +62,7 @@ spec:
   destination:
     path: /_integration/connector/v1/
 ---
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: platform.arangodb.com/v1
 kind: ArangoPlatformLink
 metadata:
   name: aql-connector

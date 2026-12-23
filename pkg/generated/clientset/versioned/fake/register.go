@@ -30,6 +30,7 @@ import (
 	networkingv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
 	networkingv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
+	platformv1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
 	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
@@ -54,6 +55,7 @@ var localSchemeBuilder = runtime.SchemeBuilder{
 	networkingv1alpha1.AddToScheme,
 	networkingv1beta1.AddToScheme,
 	permissionv1alpha1.AddToScheme,
+	platformv1.AddToScheme,
 	platformv1alpha1.AddToScheme,
 	platformv1beta1.AddToScheme,
 	schedulerv1.AddToScheme,

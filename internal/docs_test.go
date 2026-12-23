@@ -41,8 +41,8 @@ import (
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication"
 	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	storageApi "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	"github.com/arangodb/kube-arangodb/pkg/util"
@@ -333,32 +333,32 @@ func Test_GenerateAPIDocs(t *testing.T) {
 			},
 		},
 		"platform": map[string]inputPackage{
-			"v1beta1": {
+			"v1": {
 				Types: inputPackageTypes{
-					"ArangoPlatformStorage.V1Beta1": {
+					"ArangoPlatformStorage.V1": {
 						"Spec": platformApi.ArangoPlatformStorage{}.Spec,
 					},
-					"ArangoPlatformChart.V1Beta1": {
+					"ArangoPlatformChart.V1": {
 						"Spec": platformApi.ArangoPlatformChart{}.Spec,
 					},
-					"ArangoPlatformService.V1Beta1": {
+					"ArangoPlatformService.V1": {
 						"Spec": platformApi.ArangoPlatformService{}.Spec,
 					},
-					"ArangoPlatformLink.V1Beta1": {
+					"ArangoPlatformLink.V1": {
 						"Spec": platformApi.ArangoPlatformLink{}.Spec,
 					},
-					"ArangoPlatformWorkflow.V1Beta1": {
+					"ArangoPlatformWorkflow.V1": {
 						"Spec": platformApi.ArangoPlatformWorkflow{}.Spec,
 					},
 				},
 				Shared: []string{},
 			},
-			"v1beta1/authentication": {
+			"v1/authentication": {
 				Types: inputPackageTypes{
-					"ArangoPlatform.V1Beta1.Authentication.OpenID": {
+					"ArangoPlatform.V1.Authentication.OpenID": {
 						"": platformAuthenticationApi.OpenID{},
 					},
-					"ArangoPlatform.V1Beta1.Authentication.ALB": {
+					"ArangoPlatform.V1.Authentication.ALB": {
 						"": platformAuthenticationApi.ALB{},
 					},
 				},

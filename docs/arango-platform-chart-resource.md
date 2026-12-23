@@ -7,4 +7,4 @@ grand_parent: Resources
 
 # ArangoPlatformChart Custom Resource
 
-[Full CustomResourceDefinition reference ->](./api/ArangoPlatformChart.V1Beta1.md)
+[Full CustomResourceDefinition reference ->](./api/ArangoPlatformChart.V1.md)

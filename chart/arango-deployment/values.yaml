@@ -493,7 +493,7 @@ deployment:
     nodeAffinity: {}
     podModes: {}
     numactl: {}
-# storage optionally renders a platform.arangodb.com/v1beta1 ArangoPlatformStorage
+# storage optionally renders a platform.arangodb.com ArangoPlatformStorage (v1, or v1beta1 on older operators)
 # alongside the deployment. `mode` selects the backend (empty = no storage):
 #   s3               - external S3-compatible endpoint
 #   gcs              - Google Cloud Storage

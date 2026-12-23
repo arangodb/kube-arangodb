@@ -34,7 +34,7 @@ import (
 
 // RegisterInformer into operator
 func RegisterInformer(operator operator.Operator, recorder event.Recorder, client kclient.Client, informer arangoInformer.SharedInformerFactory, _ informers.SharedInformerFactory, charts platform.Cache) error {
-	if err := operator.RegisterInformer(informer.Platform().V1beta1().ArangoPlatformWorkflows().Informer(),
+	if err := operator.RegisterInformer(informer.Platform().V1().ArangoPlatformWorkflows().Informer(),
 		Group(),
 		Version(),
 		Kind()); err != nil {

@@ -31,7 +31,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerContainerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container"
@@ -277,7 +277,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 		genf(utilConstants.ProfilesIntegrationShutdown, utilConstants.ProfilesIntegrationV1, "debug", always(integrationsSidecar.IntegrationDebugOutputV1{})),
 		gen(utilConstants.ProfilesIntegrationEnvoy, utilConstants.ProfilesIntegrationV3, always(integrationsSidecar.IntegrationEnvoyV3{Spec: spec})),
 		gen(utilConstants.ProfilesIntegrationStorage, utilConstants.ProfilesIntegrationV1, func() (integrationsSidecar.Integration, bool) {
-			if v, err := cachedStatus.ArangoPlatformStorage().V1Beta1(); err == nil {
+			if v, err := cachedStatus.ArangoPlatformStorage().V1(); err == nil {
 				if p, ok := v.GetSimple(deploymentName); ok {
 					if p.Status.Conditions.IsTrue(platformApi.ReadyCondition) {
 						return integrationsSidecar.IntegrationStorageV1{
@@ -293,7 +293,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 		gen(utilConstants.ProfilesIntegrationEvents, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.IntegrationEventsV1{})),
 		gen(utilConstants.ProfilesIntegrationLink, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.NewIntegrationLinkV1(spec, status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled)))),
 		gen(utilConstants.ProfilesIntegrationStorage, utilConstants.ProfilesIntegrationV2, central(func() (integrationsSidecar.Integration, bool) {
-			if v, err := cachedStatus.ArangoPlatformStorage().V1Beta1(); err == nil {
+			if v, err := cachedStatus.ArangoPlatformStorage().V1(); err == nil {
 				if p, ok := v.GetSimple(deploymentName); ok {
 					if p.Status.Conditions.IsTrue(platformApi.ReadyCondition) {
 						return integrationsSidecar.IntegrationStorageV2{

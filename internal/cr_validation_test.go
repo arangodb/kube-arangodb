@@ -40,8 +40,9 @@ import (
 	networkingApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
 	networkingApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
 	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
@@ -265,6 +266,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 				},
 				"v1beta1": {
 					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformStorage{}.Spec,
+					},
+				},
+				"v1": {
+					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformStorage{}.Spec,
 					},
 				},
@@ -278,6 +284,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 					},
 				},
 				"v1beta1": {
+					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformChart{}.Spec,
+					},
+				},
+				"v1": {
 					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformChart{}.Spec,
 					},
@@ -293,6 +304,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 				},
 				"v1beta1": {
 					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformService{}.Spec,
+					},
+				},
+				"v1": {
+					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformService{}.Spec,
 					},
 				},
@@ -302,6 +318,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 			fmt.Sprintf("%s/pkg/apis/platform", root): {
 				"v1beta1": {
 					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformLink{}.Spec,
+					},
+				},
+				"v1": {
+					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformLink{}.Spec,
 					},
 				},
@@ -310,6 +331,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 		"platform-workflow": {
 			fmt.Sprintf("%s/pkg/apis/platform", root): {
 				"v1beta1": {
+					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformWorkflow{}.Spec,
+					},
+				},
+				"v1": {
 					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformWorkflow{}.Spec,
 					},

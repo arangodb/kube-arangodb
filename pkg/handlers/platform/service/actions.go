@@ -23,7 +23,7 @@ package service
 import (
 	"helm.sh/helm/v3/pkg/action"
 
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 )
 
 func withUpgradeActionOverrides(spec *platformApi.ArangoPlatformServiceSpecUpgrade) func(in *action.Upgrade) {

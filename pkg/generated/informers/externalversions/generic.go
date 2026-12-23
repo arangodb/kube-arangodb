@@ -32,6 +32,7 @@ import (
 	v1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
 	v1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
+	platformv1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
 	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
@@ -119,6 +120,18 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Permission().V1alpha1().ArangoPermissionRoleUserBindings().Informer()}, nil
 	case permissionv1alpha1.SchemeGroupVersion.WithResource("arangopermissiontokens"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Permission().V1alpha1().ArangoPermissionTokens().Informer()}, nil
+
+		// Group=platform.arangodb.com, Version=v1
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformcharts"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformCharts().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformlinks"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformLinks().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformservices"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformServices().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformstorages"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformStorages().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformworkflows"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformWorkflows().Informer()}, nil
 
 		// Group=platform.arangodb.com, Version=v1alpha1
 	case platformv1alpha1.SchemeGroupVersion.WithResource("arangoplatformcharts"):

@@ -8,6 +8,7 @@
 - (Documentation) Document the feature flags missing from the feature table (and fix the Graceful Restart flag), list all CRDs, add the ArangoTask/ArangoClusterSynchronization references, the Scheduler resources page and the missing integration pages, and remove the docs of the removed ArangoDeploymentReplication and ArangoPlatformConnector
 - (Feature) Promote ArangoProfile to scheduler.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoProfile v1alpha1/v1beta1 and the v1beta1 ArangoSchedulerPod, ArangoSchedulerDeployment, ArangoSchedulerBatchJob and ArangoSchedulerCronJob
 - (Feature) Promote ArangoRoute to networking.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoRoute v1alpha1/v1beta1
+- (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target

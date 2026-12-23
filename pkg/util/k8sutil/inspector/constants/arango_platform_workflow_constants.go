@@ -24,7 +24,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	platformApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
 )
 
 // ArangoPlatformWorkflow
@@ -33,11 +34,13 @@ const (
 	ArangoPlatformWorkflowResource = platform.ArangoPlatformWorkflowResourcePlural
 	ArangoPlatformWorkflowKind     = platform.ArangoPlatformWorkflowResourceKind
 
-	ArangoPlatformWorkflowVersionV1Beta1 = platformApi.ArangoPlatformVersion
+	// deprecated: Use v1 instead
+	ArangoPlatformWorkflowVersionV1Beta1 = platformApiv1beta1.ArangoPlatformVersion
+	ArangoPlatformWorkflowVersionV1      = platformApi.ArangoPlatformVersion
 )
 
 func init() {
-	register[*platformApi.ArangoPlatformWorkflow](ArangoPlatformWorkflowGKv1Beta1(), ArangoPlatformWorkflowGRv1Beta1())
+	register[*platformApi.ArangoPlatformWorkflow](ArangoPlatformWorkflowGKv1(), ArangoPlatformWorkflowGRv1())
 }
 
 func ArangoPlatformWorkflowGK() schema.GroupKind {
@@ -47,6 +50,7 @@ func ArangoPlatformWorkflowGK() schema.GroupKind {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoPlatformWorkflowGKv1Beta1() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   ArangoPlatformWorkflowGroup,
@@ -62,10 +66,27 @@ func ArangoPlatformWorkflowGR() schema.GroupResource {
 	}
 }
 
+// deprecated: Use v1 instead
 func ArangoPlatformWorkflowGRv1Beta1() schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    ArangoPlatformWorkflowGroup,
 		Resource: ArangoPlatformWorkflowResource,
 		Version:  ArangoPlatformWorkflowVersionV1Beta1,
+	}
+}
+
+func ArangoPlatformWorkflowGKv1() schema.GroupVersionKind {
+	return schema.GroupVersionKind{
+		Group:   ArangoPlatformWorkflowGroup,
+		Kind:    ArangoPlatformWorkflowKind,
+		Version: ArangoPlatformWorkflowVersionV1,
+	}
+}
+
+func ArangoPlatformWorkflowGRv1() schema.GroupVersionResource {
+	return schema.GroupVersionResource{
+		Group:    ArangoPlatformWorkflowGroup,
+		Resource: ArangoPlatformWorkflowResource,
+		Version:  ArangoPlatformWorkflowVersionV1,
 	}
 }

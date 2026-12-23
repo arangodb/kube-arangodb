@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -23,21 +23,21 @@ package inspector
 import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/anonymous"
 	inspectorConstants "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/constants"
 )
 
 func (p *arangoPlatformServicesInspector) Anonymous(gvk schema.GroupVersionKind) (anonymous.Interface, bool) {
-	g := inspectorConstants.ArangoPlatformServiceGKv1Beta1()
+	g := inspectorConstants.ArangoPlatformServiceGKv1()
 
 	if g.Kind == gvk.Kind && g.Group == gvk.Group {
 		switch gvk.Version {
 		case inspectorConstants.ArangoPlatformServiceVersionV1Beta1, DefaultVersion:
-			if p.v1beta1 == nil || p.v1beta1.err != nil {
+			if p.v1 == nil || p.v1.err != nil {
 				return nil, false
 			}
-			return anonymous.NewAnonymous[*platformApi.ArangoPlatformService](g, p.state.arangoPlatformServices.v1beta1, p.state.ArangoPlatformServiceModInterface().V1Beta1()), true
+			return anonymous.NewAnonymous[*platformApi.ArangoPlatformService](g, p.state.arangoPlatformServices.v1, p.state.ArangoPlatformServiceModInterface().V1()), true
 		}
 	}
 

@@ -292,6 +292,8 @@ features:
         state: Alpha
       - operatorVersion: 1.2.49
         state: Beta
+      - operatorVersion: 1.5.0
+        state: Production
   - name: ArangoProfile
     doc: docs/arango-profile-resource.md
     remarks: ArangoProfile templates injected into pods (scheduler.arangodb.com/v1)

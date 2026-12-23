@@ -20,7 +20,7 @@
 
 {{ "{{-" }} $service := (index .Values.services "{{ .Name }}") | default dict {{ "}}" }}
 {{ "{{-" }} if (dig "enabled" true $service) {{ "}}" }}
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: {{ "{{" }} if .Capabilities.APIVersions.Has "platform.arangodb.com/v1/ArangoPlatformService" {{ "}}" }}platform.arangodb.com/v1{{ "{{" }} else {{ "}}" }}platform.arangodb.com/v1beta1{{ "{{" }} end {{ "}}" }}
 kind: ArangoPlatformService
 metadata:
   labels:

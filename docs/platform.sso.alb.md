@@ -33,7 +33,7 @@ the ArangoDB identity.
 
 ## ALB Configuration
 
-[Full Configuration reference ->](./api/ArangoPlatform.V1Beta1.Authentication.ALB.md)
+[Full Configuration reference ->](./api/ArangoPlatform.V1.Authentication.ALB.md)
 
 Example:
 

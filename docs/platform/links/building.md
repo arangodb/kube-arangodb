@@ -148,7 +148,7 @@ spec:
       port: 9193
 ---
 # templates/connector.yaml
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: platform.arangodb.com/v1
 kind: ArangoPlatformLink
 metadata:
   name: {{ .Release.Name }}

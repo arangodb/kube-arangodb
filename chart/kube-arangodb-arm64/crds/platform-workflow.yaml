@@ -12,6 +12,22 @@ spec:
   scope: Namespaced
   versions:
     - name: v1beta1
+      deprecated: true
+      deprecationWarning: "platform.arangodb.com/v1beta1 ArangoPlatformWorkflow is deprecated; use platform.arangodb.com/v1 ArangoPlatformWorkflow"
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      additionalPrinterColumns:
+        - jsonPath: '.status.conditions[?(@.type=="Ready")].status'
+          description: Defines if Workflow is valid
+          name: Ready
+          type: string
+      subresources:
+        status: {}
+    - name: v1
       schema:
         openAPIV3Schema:
           type: object
