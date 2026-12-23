@@ -1,3 +1,9 @@
+---
+layout: page
+title: Metrics collection
+parent: How to ...
+---
+
 # Metrics collection
 
 Operator provides metrics of its operations in a format supported by [Prometheus](https://prometheus.io/).

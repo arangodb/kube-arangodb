@@ -1,3 +1,11 @@
+---
+layout: page
+title: RBAC Runtime Behavior
+parent: RBAC
+grand_parent: ArangoDBPlatform
+nav_order: 9
+---
+
 # RBAC Runtime Behavior
 
 How the RBAC system behaves in practice — propagation timing, session

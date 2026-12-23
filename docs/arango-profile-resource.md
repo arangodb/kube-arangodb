@@ -2,6 +2,7 @@
 layout: page
 parent: Custom resources overview
 title: ArangoProfile
+grand_parent: Resources
 ---
 
 # ArangoProfile Custom Resource

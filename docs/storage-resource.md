@@ -2,6 +2,7 @@
 layout: page
 parent: Custom resources overview
 title: ArangoLocalStorage
+grand_parent: Resources
 ---
 
 # ArangoLocalStorage Custom Resource

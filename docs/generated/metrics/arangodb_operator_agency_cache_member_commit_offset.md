@@ -2,6 +2,7 @@
 layout: page
 title: arangodb_operator_agency_cache_member_commit_offset
 parent: List of available metrics
+grand_parent: Resources
 ---
 
 # arangodb_operator_agency_cache_member_commit_offset (Gauge)

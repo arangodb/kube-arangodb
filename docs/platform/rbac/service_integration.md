@@ -1,3 +1,11 @@
+---
+layout: page
+title: Making a Service RBAC-Ready
+parent: RBAC
+grand_parent: ArangoDBPlatform
+nav_order: 8
+---
+
 # Making a Service RBAC-Ready
 
 Guide for ArangoDB platform service developers who want to integrate their

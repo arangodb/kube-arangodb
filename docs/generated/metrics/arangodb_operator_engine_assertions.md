@@ -2,6 +2,7 @@
 layout: page
 title: arangodb_operator_engine_assertions
 parent: List of available metrics
+grand_parent: Resources
 ---
 
 # arangodb_operator_engine_assertions (Counter)
