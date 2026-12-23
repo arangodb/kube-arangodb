@@ -33,12 +33,7 @@ export URLPREFIX=https://github.com/arangodb/kube-arangodb/releases/download/<ve
 helm install --generate-name $URLPREFIX/kube-arangodb-<version>.tgz
 ```
 
-This installs operators for the `ArangoDeployment` and `ArangoDeploymentReplication`
-resource types, which are used to deploy ArangoDB and ArangoDB Datacenter-to-Datacenter Replication respectively.
-
-If you want to avoid the installation of the operator for the `ArangoDeploymentReplication`
-resource type, add `--set=DeploymentReplication.Create=false` to the `helm install`
-command.
+This installs the operator for the `ArangoDeployment` resource type, which is used to deploy ArangoDB.
 
 To use `ArangoLocalStorage` resources, also run:
 
@@ -80,16 +75,6 @@ kubectl apply -f $URLPREFIX/arango-storage.yaml
 
 Use this when running on bare-metal or if there is no provisioner for fast
 storage in your Kubernetes cluster.
-
-To use `ArangoDeploymentReplication` resources for ArangoDB
-Datacenter-to-Datacenter Replication, also run:
-
-```bash
-kubectl apply -f $URLPREFIX/arango-deployment-replication.yaml
-```
-
-See [ArangoDeploymentReplication Custom Resource](deployment-replication-resource-reference.md)
-for details and an example.
 
 You can find the latest release of the ArangoDB Kubernetes Operator
 in the [kube-arangodb repository](https://github.com/arangodb/kube-arangodb/releases/latest).
@@ -184,7 +169,7 @@ or when you used `kubectl` to install the operator, run:
 kubectl delete deployment arango-deployment-operator
 # If `ArangoLocalStorage` operator is installed
 kubectl delete deployment -n kube-system arango-storage-operator
-# If `ArangoDeploymentReplication` operator is installed
+# If the `ArangoDeploymentReplication` operator of an older version (removed in 1.4.4) is installed
 kubectl delete deployment arango-deployment-replication-operator
 ```
 

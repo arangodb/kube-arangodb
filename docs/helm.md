@@ -18,7 +18,7 @@ For example you can install the operator in a namespace other than
 ## Charts
 
 The ArangoDB Kubernetes Operator is contained in `helm` chart `kube-arangodb` which contains the operator for the
-`ArangoDeployment`, `ArangoLocalStorage` and `ArangoDeploymentReplication` resource types.
+`ArangoDeployment` and `ArangoLocalStorage` resource types, and the other resources listed in [Custom resources overview](crds.md).
 
 The repository also ships supporting charts:
 
@@ -103,12 +103,6 @@ Default: `Recreate`
 ### `operator.features.deployment`
 
 Define if ArangoDeployment Operator should be enabled.
-
-Default: `true`
-
-### `operator.features.deploymentReplications`
-
-Define if ArangoDeploymentReplications Operator should be enabled.
 
 Default: `true`
 

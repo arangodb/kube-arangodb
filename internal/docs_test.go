@@ -266,6 +266,12 @@ func Test_GenerateAPIDocs(t *testing.T) {
 					"ArangoMember.V1": {
 						"Spec": api.ArangoMember{}.Spec,
 					},
+					"ArangoTask.V1": {
+						"Spec": api.ArangoTask{}.Spec,
+					},
+					"ArangoClusterSynchronization.V1": {
+						"Spec": api.ArangoClusterSynchronization{}.Spec,
+					},
 				},
 				Shared: []string{
 					"scheduler/v1beta1",
