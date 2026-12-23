@@ -36,11 +36,11 @@ RBAC requires all of the following on the `ArangoDeployment`:
 
 ## Step 1 — Turn on the feature flags
 
-RBAC is controlled by operator feature flags (all depend on gateway integration):
+RBAC is controlled by operator feature flags (all depend on gateway integration). Since 1.5.0 `central-services` is enabled by default, so RBAC runs in *permissive* mode out of the box:
 
 | Flag | Default | What it does |
 |---|---|---|
-| [`--deployment.feature.central-services`](../../features/central_services.md) | off | Starts the central authorization service in the sidecar (RBAC in *permissive* mode). |
+| [`--deployment.feature.central-services`](../../features/central_services.md) | on | Starts the central authorization service in the sidecar (RBAC in *permissive* mode). |
 | [`--deployment.feature.rbac-enforced`](../../features/enforced_rbac.md) | off | Switches from *permissive* to *enforced* — denied requests are blocked. |
 | [`--deployment.feature.rbac-coredb`](../../features/rbac_coredb.md) | off | Extends enforcement to the **database core** (see [below](#core-database-enforcement-core-rbac)). Requires the two flags above. |
 
@@ -49,7 +49,6 @@ Set them on the **operator** (not the deployment), via Helm values:
 ```yaml
 operator:
   args:
-    - "--deployment.feature.central-services=true"
     - "--deployment.feature.rbac-enforced=true"
 ```
 
@@ -57,7 +56,7 @@ or with `--set`:
 
 ```bash
 helm upgrade --install kube-arangodb arangodb/kube-arangodb \
-  --set "operator.args={--deployment.feature.central-services=true,--deployment.feature.rbac-enforced=true}"
+  --set "operator.args={--deployment.feature.rbac-enforced=true}"
 ```
 
 ## Step 2 — Roll out safely (permissive → enforced)
@@ -66,13 +65,13 @@ The mode is chosen automatically from the flags you enabled:
 
 | `central-services` | `rbac-enforced` | Mode | Behavior |
 |---|---|---|---|
-| off | – | `always` | No authorization — every request is allowed. |
+| off | – | `always` | No authorization — every request is allowed (`--deployment.feature.central-services=false`). |
 | on | off | `central-permissive` | Policies are **evaluated and denials logged**, but nothing is blocked - except minting tokens and managing RBAC, see the note below. |
 | on | on | `central` | **Enforced** — denied requests are rejected. |
 
 Recommended rollout:
 
-1. **Start permissive.** Enable `central-services` only. Exercise your workloads and watch the logs for
+1. **Start permissive.** With the defaults only `central-services` is on. Exercise your workloads and watch the logs for
    denials (see [Verify](#verify-its-working)). Fix your [roles and policies](policies.md) and
    [bindings](user_bindings.md) until the denials stop.
 2. **Enforce.** Add `rbac-enforced`. Denied requests are now blocked.
@@ -130,7 +129,7 @@ curl -H "Authorization: Bearer $TOKEN" https://<gateway>/_management/permissions
 ```
 
 > **Asymmetric keys:** if the [JWT Asymmetric Key](../../features/jwt_asymmetric_key.html) feature
-> (`--deployment.feature.jwt-asymmetric-key`, ArangoDB ≥ 3.12.8) is enabled, tokens are signed with an
+> (`--deployment.feature.jwt-asymmetric-key`, enabled by default since 1.5.0) is active - ArangoDB ≥ 3.12.8 - tokens are signed with an
 > asymmetric key instead of HS256 — mint them with the deployment's signing key and the matching
 > algorithm. For day-to-day access, prefer issuing scoped user tokens over the superuser token.
 

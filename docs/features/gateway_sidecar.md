@@ -10,7 +10,7 @@ grand_parent: Resources
 
 ## Feature Description
 
-Enables the Gateway (Envoy) sidecar integration for the deployment, injecting an operator-managed gateway sidecar whose dynamic configuration is pushed by the operator over an ADS/control channel. It requires the ArangoDB image to support the integration and the deployment's gateway to be enabled, and it depends on the `JWT Rotation`, `JWT Asymmetric Key`, and `Gateway` features. This is an Enterprise feature, disabled by default.
+Enables the Gateway (Envoy) sidecar integration for the deployment, injecting an operator-managed gateway sidecar whose dynamic configuration is pushed by the operator over an ADS/control channel. It requires the ArangoDB image to support the integration and the deployment's gateway to be enabled, and it depends on the `JWT Rotation`, `JWT Asymmetric Key`, and `Gateway` features. This is an Enterprise feature, enabled by default.
 
 **Why:** Advanced gateway behavior (centrally managed routing, authentication integration, and central services) needs a managed in-Pod proxy that the operator can configure and keep in sync, rather than a statically configured endpoint.
 
@@ -23,6 +23,6 @@ Enables the Gateway (Envoy) sidecar integration for the deployment, injecting an
 | Kubernetes | Any |
 | Edition | Enterprise |
 | State | Production |
-| Enabled by default | No |
+| Enabled by default | Yes |
 | Feature flag | `--deployment.feature.gateway-sidecar` |
 | Dependencies | [JWT Rotation Support](jwt_rotation_support.md), [JWT Asymmetric Key](jwt_asymmetric_key.md), [Gateway](gateway.md) |

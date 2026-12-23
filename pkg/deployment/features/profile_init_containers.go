@@ -27,7 +27,7 @@ func init() {
 var profileAllInitContainers = &feature{
 	name:             "apply-profile-all-to-init-containers",
 	description:      "Also apply the ArangoProfile container.all template to init containers, not only to regular containers",
-	enabledByDefault: false,
+	enabledByDefault: true,
 	hidden:           false,
 }
 

@@ -30,7 +30,7 @@ var nativeSidecars = &feature{
 		"(init containers with the Always restart policy), so the ArangoDB container starts only after the integration " +
 		"sidecar is ready",
 	enterpriseRequired: false,
-	enabledByDefault:   false,
+	enabledByDefault:   true,
 	// Native sidecar containers (restartable init containers) are beta and enabled by default from Kubernetes
 	// 1.29; startup probes on them are supported from 1.28. Gate on 1.29 so the feature is only ever used where
 	// the API is available. The gate fails closed on an unknown cluster version.

@@ -353,12 +353,14 @@ features:
   - name: Central Services
     arangoDBEditions: Enterprise
     flag: --deployment.feature.central-services
-    enabled: false
+    enabled: true
     remarks: Enables Central Services (the central ArangoPlatform authorization service in the integration sidecar)
     doc: docs/features/central_services.md
     releases:
       - operatorVersion: 1.4.4
         state: Alpha
+      - operatorVersion: 1.5.0
+        state: Production
   - name: Enforced RBAC
     arangoDBEditions: Enterprise
     flag: --deployment.feature.rbac-enforced
@@ -380,7 +382,7 @@ features:
     doc: docs/features/gateway_sidecar.md
     arangoDBEditions: Enterprise
     flag: --deployment.feature.gateway-sidecar
-    enabled: false
+    enabled: true
     remarks: Enables Gateway Integration
     releases:
       - operatorVersion: 1.4.2
@@ -388,11 +390,13 @@ features:
   - name: JWT Asymmetric Key
     doc: docs/features/jwt_asymmetric_key.md
     flag: --deployment.feature.jwt-asymmetric-key
-    enabled: false
+    enabled: true
     remarks: Uses Asymmetric Key as a default in ArangoDB
     releases:
       - operatorVersion: 1.4.4
         state: Alpha
+      - operatorVersion: 1.5.0
+        state: Production
   - name: Local Volume Replacement Check
     doc: docs/features/local_volume_replacement_check.md
     flag: --deployment.feature.local-volume-replacement-check
@@ -459,29 +463,29 @@ features:
         state: Production
   - name: Native Sidecars
     doc: docs/features/native_sidecars.md
-    enabled: false
+    enabled: true
     flag: --deployment.feature.native-sidecars
     remarks: Runs the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready
     releases:
       - operatorVersion: 1.5.0
         kubernetesVersion: ">= 1.29.0"
-        state: Alpha
+        state: Production
   - name: Hibernate
     doc: docs/features/hibernate.md
-    enabled: false
+    enabled: true
     flag: --deployment.feature.hibernate
     remarks: Honors spec.hibernate on an ArangoDeployment - enables maintenance mode, shuts members down group by group into the Hibernated phase, and forces the deployment's platform Services and Workflows into their hibernated form
     releases:
       - operatorVersion: 1.5.0
-        state: Alpha
+        state: Production
   - name: SchedulerV2 Workflow Integration
     doc: docs/features/schedulerv2_workflow_integration.md
-    enabled: false
+    enabled: true
     flag: --deployment.feature.scheduler-v2-workflow
     remarks: SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly
     releases:
       - operatorVersion: 1.5.0
-        state: Alpha
+        state: Production
   - name: Platform Workflow Discovery
     doc: docs/features/platform_workflow_discovery.md
     enabled: true
@@ -492,20 +496,20 @@ features:
         state: Alpha
   - name: Rotate On Profile Change
     doc: docs/features/rotate_on_profile_change.md
-    enabled: false
+    enabled: true
     flag: --deployment.feature.rotate-on-profile-change
     remarks: Evicts pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum, so profile changes propagate to running pods
     releases:
       - operatorVersion: 1.5.0
-        state: Alpha
+        state: Production
   - name: Apply Profile All To Init Containers
     doc: docs/features/apply_profile_all_to_init_containers.md
-    enabled: false
+    enabled: true
     flag: --deployment.feature.apply-profile-all-to-init-containers
     remarks: Also apply the ArangoProfile container.all template to init containers, not only to regular containers
     releases:
       - operatorVersion: 1.5.0
-        state: Alpha
+        state: Production
   - name: FIPS 140 Mode
     doc: docs/features/fips140.md
     enabled: false

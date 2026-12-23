@@ -893,6 +893,31 @@ subjects:
     name: arango-deployment-operator
     namespace: default
 ---
+# Source: kube-arangodb/templates/service-webhooks.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: arango-deployment-operator-webhook
+  namespace: default
+  labels:
+    app.kubernetes.io/name: kube-arangodb
+    helm.sh/chart: kube-arangodb-1.4.9
+    app.kubernetes.io/managed-by: Tiller
+    app.kubernetes.io/instance: deployment
+    release: deployment
+spec:
+  ports:
+    - name: webhooks
+      port: 443
+      protocol: TCP
+      targetPort: metrics
+  selector:
+    app.kubernetes.io/name: kube-arangodb
+    app.kubernetes.io/managed-by: Tiller
+    app.kubernetes.io/instance: deployment
+    release: deployment
+  type: ClusterIP
+---
 # Source: kube-arangodb/templates/service.yaml
 apiVersion: v1
 kind: Service
@@ -1011,6 +1036,11 @@ spec:
             - --operator.networking
             - --operator.scheduler
             - --operator.platform
+            - --webhook.enabled
+            - --api.secondary-name=arango-deployment-operator-webhook
+            - --api.secondary-name=arango-deployment-operator-webhook.default.svc
+            - --webhook.mutating=arango-deployment-operator.default.operator.arangodb.com
+            - --webhook.validating=arango-deployment-operator.default.operator.arangodb.com
             - --chaos.allowed=false
           env:
             - name: MY_POD_NAMESPACE
@@ -1063,3 +1093,151 @@ spec:
         - key: "kubernetes.io/arch"
           operator: "Exists"
           effect: "NoSchedule"
+---
+# Source: kube-arangodb/templates/webhook/mutation.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: "arango-deployment-operator.default.operator.arangodb.com"
+  labels:
+    app.kubernetes.io/name: kube-arangodb
+    helm.sh/chart: kube-arangodb-1.4.9
+    app.kubernetes.io/managed-by: Tiller
+    app.kubernetes.io/instance: deployment
+    release: deployment
+webhooks:
+  - name: "pods.policies.scheduler.arangodb.com"
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - default
+    objectSelector:
+      matchExpressions:
+        - key: profiles.arangodb.com/deployment
+          operator: Exists
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - "v1"
+        operations:
+          - "CREATE"
+        resources:
+          - "pods"
+        scope: "Namespaced"
+    clientConfig:
+      service:
+        namespace: default
+        name: arango-deployment-operator-webhook
+        path: /webhook/core/v1/pods/policies/mutate
+    admissionReviewVersions:
+      - "v1"
+    sideEffects: None
+    timeoutSeconds: 5
+  - name: "generic.pod.policies.scheduler.arangodb.com"
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - default
+    objectSelector:
+      matchExpressions:
+        - key: profiles.arangodb.com/apply
+          operator: Exists
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - "v1"
+        operations:
+          - "CREATE"
+        resources:
+          - "pods"
+        scope: "Namespaced"
+    clientConfig:
+      service:
+        namespace: default
+        name: arango-deployment-operator-webhook
+        path: /webhook/core/v1/pods/policies/mutate
+    admissionReviewVersions:
+      - "v1"
+    sideEffects: None
+    timeoutSeconds: 5
+  - name: "pods.token.permission.arangodb.com"
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - default
+    objectSelector:
+      matchExpressions:
+        - key: profiles.arangodb.com/deployment
+          operator: Exists
+        - key: permissions.arangodb.com/token
+          operator: Exists
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - "v1"
+        operations:
+          - "CREATE"
+        resources:
+          - "pods"
+        scope: "Namespaced"
+    clientConfig:
+      service:
+        namespace: default
+        name: arango-deployment-operator-webhook
+        path: /webhook/core/v1/pods/tokens/mutate
+    admissionReviewVersions:
+      - "v1"
+    sideEffects: None
+    timeoutSeconds: 5
+  - name: "serviceaccounts.token.permission.arangodb.com"
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - default
+    objectSelector:
+      matchExpressions:
+        - key: profiles.arangodb.com/deployment
+          operator: Exists
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - "v1"
+        operations:
+          - "CREATE"
+        resources:
+          - "pods"
+        scope: "Namespaced"
+    clientConfig:
+      service:
+        namespace: default
+        name: arango-deployment-operator-webhook
+        path: /webhook/core/v1/pods/tokens/mutate
+    admissionReviewVersions:
+      - "v1"
+    sideEffects: None
+    timeoutSeconds: 5
+---
+# Source: kube-arangodb/templates/webhook/validation.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: "arango-deployment-operator.default.operator.arangodb.com"
+  labels:
+    app.kubernetes.io/name: kube-arangodb
+    helm.sh/chart: kube-arangodb-1.4.9
+    app.kubernetes.io/managed-by: Tiller
+    app.kubernetes.io/instance: deployment
+    release: deployment
+webhooks: []
