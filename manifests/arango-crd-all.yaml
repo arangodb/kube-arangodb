@@ -51623,9 +51623,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   labels:
-    arangodb.com/schema: 75dccf5c3dbb263b88ada3e3b49b3b72
+    arangodb.com/schema: 17e29249038f96d1fde1e1b0f1db9380
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: ed2f810b803d33ebf147bc1c5d4ff3aa
+    arangodb.com/version: d13faa9dbaf9f0f3bc14e0661669b184
     arangodb.com/x-preserve-unknown-fields: "false"
   name: arangoroutes.networking.arangodb.com
 spec:
@@ -51650,6 +51650,8 @@ spec:
           jsonPath: .status.target.route.path
           name: Route
           type: string
+      deprecated: true
+      deprecationWarning: networking.arangodb.com/v1alpha1 ArangoRoute is deprecated; use networking.arangodb.com/v1 ArangoRoute
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -51790,7 +51792,163 @@ spec:
           jsonPath: .status.target.route.path
           name: Route
           type: string
+      deprecated: true
+      deprecationWarning: networking.arangodb.com/v1beta1 ArangoRoute is deprecated; use networking.arangodb.com/v1 ArangoRoute
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          properties:
+            spec:
+              properties:
+                deployment:
+                  description: Deployment specifies the ArangoDeployment object name
+                  type: string
+                destination:
+                  description: Destination defines the route destination
+                  properties:
+                    authentication:
+                      description: Authentication defines auth methods
+                      properties:
+                        passMode:
+                          description: PassMode define authorization details pass mode when authorization was successful
+                          enum:
+                            - override
+                            - pass
+                            - remove
+                          type: string
+                        type:
+                          description: Type of the authentication
+                          enum:
+                            - optional
+                            - required
+                          type: string
+                      type: object
+                    endpoints:
+                      description: Endpoints defines service upstream reference - which is used to find endpoints
+                      properties:
+                        name:
+                          description: Name of the object
+                          type: string
+                        namespace:
+                          description: Namespace of the object. Should default to the namespace of the parent object
+                          type: string
+                        port:
+                          description: Port defines Port or Port Name used as destination
+                          type: string
+                          x-kubernetes-int-or-string: true
+                      required:
+                        - name
+                        - port
+                      type: object
+                    path:
+                      description: Path defines service path used for overrides
+                      type: string
+                    protocol:
+                      description: Protocol defines http protocol used for the route
+                      enum:
+                        - http1
+                        - http2
+                      type: string
+                    redirect:
+                      description: Redirect defines redirect instruction
+                      properties:
+                        code:
+                          description: Code the redirection response status code
+                          format: int32
+                          type: integer
+                      type: object
+                    schema:
+                      description: Schema defines HTTP/S schema used for connection
+                      enum:
+                        - http
+                        - https
+                      type: string
+                    service:
+                      description: Service defines service upstream reference
+                      properties:
+                        mode:
+                          description: Mode defines the resolve mode for the service discovery
+                          enum:
+                            - dns
+                            - ip
+                          type: string
+                        name:
+                          description: Name of the object
+                          type: string
+                        namespace:
+                          description: Namespace of the object. Should default to the namespace of the parent object
+                          type: string
+                        port:
+                          description: Port defines Port or Port Name used as destination
+                          type: string
+                          x-kubernetes-int-or-string: true
+                      required:
+                        - name
+                        - port
+                      type: object
+                    timeout:
+                      description: Timeout specify the upstream request timeout
+                      type: string
+                    tls:
+                      description: TLS defines TLS Configuration
+                      properties:
+                        insecure:
+                          description: Insecure allows Insecure traffic
+                          type: boolean
+                      type: object
+                  type: object
+                options:
+                  description: Options defines connection upgrade options
+                  properties:
+                    upgrade:
+                      description: Upgrade keeps the connection upgrade options
+                      items:
+                        properties:
+                          enabled:
+                            description: Enabled defines if upgrade option is enabled
+                            type: boolean
+                          type:
+                            description: Type defines type of the Upgrade
+                            enum:
+                              - websocket
+                            type: string
+                        type: object
+                      type: array
+                  type: object
+                route:
+                  description: Route defines the route spec
+                  properties:
+                    path:
+                      description: Path specifies the Path route
+                      type: string
+                  type: object
+              required:
+                - deployment
+                - destination
+              type: object
+            status:
+              description: Object with preserved fields for backward compatibility
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+          type: object
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Route is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+        - description: ArangoDeployment Name
+          jsonPath: .status.deployment.name
+          name: Deployment
+          type: string
+        - description: Route Path
+          jsonPath: .status.target.route.path
+          name: Route
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           properties:

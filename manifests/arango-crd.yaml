@@ -828,7 +828,7 @@ kind: CustomResourceDefinition
 metadata:
   labels:
     arangodb.com/status-subresource: "false"
-    arangodb.com/version: ed2f810b803d33ebf147bc1c5d4ff3aa
+    arangodb.com/version: d13faa9dbaf9f0f3bc14e0661669b184
     arangodb.com/x-preserve-unknown-fields: "true"
   name: arangoroutes.networking.arangodb.com
 spec:
@@ -853,6 +853,8 @@ spec:
           jsonPath: .status.target.route.path
           name: Route
           type: string
+      deprecated: true
+      deprecationWarning: networking.arangodb.com/v1alpha1 ArangoRoute is deprecated; use networking.arangodb.com/v1 ArangoRoute
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -875,7 +877,31 @@ spec:
           jsonPath: .status.target.route.path
           name: Route
           type: string
+      deprecated: true
+      deprecationWarning: networking.arangodb.com/v1beta1 ArangoRoute is deprecated; use networking.arangodb.com/v1 ArangoRoute
       name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Defines if Route is valid
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+        - description: ArangoDeployment Name
+          jsonPath: .status.deployment.name
+          name: Deployment
+          type: string
+        - description: Route Path
+          jsonPath: .status.target.route.path
+          name: Route
+          type: string
+      name: v1
       schema:
         openAPIV3Schema:
           type: object

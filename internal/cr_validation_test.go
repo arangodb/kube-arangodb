@@ -36,8 +36,9 @@ import (
 	backupv1 "github.com/arangodb/kube-arangodb/pkg/apis/backup/v1"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	deploymentv2alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v2alpha1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	networkingApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	platformApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
@@ -244,6 +245,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 					},
 				},
 				"v1beta1": {
+					objects: map[string]interface{}{
+						"spec": networkingApiv1beta1.ArangoRoute{}.Spec,
+					},
+				},
+				"v1": {
 					objects: map[string]interface{}{
 						"spec": networkingApi.ArangoRoute{}.Spec,
 					},

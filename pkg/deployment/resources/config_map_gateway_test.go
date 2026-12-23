@@ -26,7 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
 

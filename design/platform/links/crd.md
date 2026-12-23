@@ -51,7 +51,7 @@ to `/_integration/connector/v1/`. This gives each connector a clean URL.
 ## Example
 
 ```yaml
-apiVersion: networking.arangodb.com/v1beta1
+apiVersion: networking.arangodb.com/v1
 kind: ArangoRoute
 metadata:
   name: aql-connector-route

@@ -29,6 +29,7 @@ import (
 	backupv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/backup/v1"
 	databasev1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/deployment/v1"
 	databasev2alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/deployment/v2alpha1"
+	networkingv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1"
 	networkingv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1alpha1"
 	networkingv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1beta1"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/permission/v1alpha1"
@@ -48,6 +49,7 @@ type Interface interface {
 	BackupV1() backupv1.BackupV1Interface
 	DatabaseV1() databasev1.DatabaseV1Interface
 	DatabaseV2alpha1() databasev2alpha1.DatabaseV2alpha1Interface
+	NetworkingV1() networkingv1.NetworkingV1Interface
 	NetworkingV1alpha1() networkingv1alpha1.NetworkingV1alpha1Interface
 	NetworkingV1beta1() networkingv1beta1.NetworkingV1beta1Interface
 	PermissionV1alpha1() permissionv1alpha1.PermissionV1alpha1Interface
@@ -65,6 +67,7 @@ type Clientset struct {
 	backupV1           *backupv1.BackupV1Client
 	databaseV1         *databasev1.DatabaseV1Client
 	databaseV2alpha1   *databasev2alpha1.DatabaseV2alpha1Client
+	networkingV1       *networkingv1.NetworkingV1Client
 	networkingV1alpha1 *networkingv1alpha1.NetworkingV1alpha1Client
 	networkingV1beta1  *networkingv1beta1.NetworkingV1beta1Client
 	permissionV1alpha1 *permissionv1alpha1.PermissionV1alpha1Client
@@ -89,6 +92,11 @@ func (c *Clientset) DatabaseV1() databasev1.DatabaseV1Interface {
 // DatabaseV2alpha1 retrieves the DatabaseV2alpha1Client
 func (c *Clientset) DatabaseV2alpha1() databasev2alpha1.DatabaseV2alpha1Interface {
 	return c.databaseV2alpha1
+}
+
+// NetworkingV1 retrieves the NetworkingV1Client
+func (c *Clientset) NetworkingV1() networkingv1.NetworkingV1Interface {
+	return c.networkingV1
 }
 
 // NetworkingV1alpha1 retrieves the NetworkingV1alpha1Client
@@ -192,6 +200,10 @@ func NewForConfigAndClient(c *rest.Config, httpClient *http.Client) (*Clientset,
 	if err != nil {
 		return nil, err
 	}
+	cs.networkingV1, err = networkingv1.NewForConfigAndClient(&configShallowCopy, httpClient)
+	if err != nil {
+		return nil, err
+	}
 	cs.networkingV1alpha1, err = networkingv1alpha1.NewForConfigAndClient(&configShallowCopy, httpClient)
 	if err != nil {
 		return nil, err
@@ -252,6 +264,7 @@ func New(c rest.Interface) *Clientset {
 	cs.backupV1 = backupv1.New(c)
 	cs.databaseV1 = databasev1.New(c)
 	cs.databaseV2alpha1 = databasev2alpha1.New(c)
+	cs.networkingV1 = networkingv1.New(c)
 	cs.networkingV1alpha1 = networkingv1alpha1.New(c)
 	cs.networkingV1beta1 = networkingv1beta1.New(c)
 	cs.permissionV1alpha1 = permissionv1alpha1.New(c)

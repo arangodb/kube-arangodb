@@ -181,7 +181,7 @@ All Link API paths are relative, so the redirect works transparently:
 Create the route alongside the link:
 
 ```yaml
-apiVersion: networking.arangodb.com/v1beta1
+apiVersion: networking.arangodb.com/v1
 kind: ArangoRoute
 metadata:
   name: aql-connector-route
