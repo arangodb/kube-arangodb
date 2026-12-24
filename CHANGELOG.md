@@ -10,7 +10,7 @@
 - (Feature) Promote ArangoProfile to scheduler.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoProfile v1alpha1/v1beta1 and the v1beta1 ArangoSchedulerPod, ArangoSchedulerDeployment, ArangoSchedulerBatchJob and ArangoSchedulerCronJob
 - (Feature) Promote ArangoRoute to networking.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoRoute v1alpha1/v1beta1
 - (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
-- (Feature) Enable by default and promote to Production the hibernate, jwt-asymmetric-key, gateway-sidecar, rbac-enforced, native-sidecars, apply-profile-all-to-init-containers, rotate-on-profile-change and scheduler-v2-workflow features, promote central-services to Production (still disabled by default, so RBAC stays off until it is enabled and is then enforced), and enable the operator chart webhooks by default
+- (Feature) Enable by default and promote to Production the hibernate, jwt-asymmetric-key, gateway-sidecar, central-services, rbac-enforced, native-sidecars, apply-profile-all-to-init-containers, rotate-on-profile-change and scheduler-v2-workflow features, and enable the operator chart webhooks by default
 - (Documentation) Promote the upgrade-version-check-v2 feature to Production (still disabled by default)
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
