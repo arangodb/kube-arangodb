@@ -80,8 +80,8 @@ The behavior depends on the authorization mode:
 
 | Mode | Behavior when degraded |
 |------|----------------------|
-| `Central` (strict) | Requests that require authorization **fail** with an error. The system does not silently allow or deny — it returns an explicit failure. |
-| `CentralPermissive` (default) | Requests that fail authorization evaluation are **allowed** with a warning logged. This prevents outages but may temporarily grant broader access. |
+| `Central` (strict, default) | Requests that require authorization **fail** with an error. The system does not silently allow or deny — it returns an explicit failure. |
+| `CentralPermissive` | Requests that fail authorization evaluation are **allowed** with a warning logged. This prevents outages but may temporarily grant broader access. |
 
 ### What happens during a network split?
 
