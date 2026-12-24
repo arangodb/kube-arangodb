@@ -47,6 +47,8 @@ const (
 	ServerContainerName                  = "server"
 	ExporterContainerName                = "exporter"
 	IntegrationContainerName             = "integration"
+	MetaKeysVolumeName                   = "meta-encryption"
+	MetaKeysVolumeMountDir               = "/secrets/meta-encryption"
 	InternalSidecarContainerPortGRPCName = "isidecar-grpc"
 	InternalSidecarContainerPortGRPC     = 8109
 	InternalSidecarContainerPortHTTPName = "isidecar-http"

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -22,10 +22,30 @@ package sidecar
 
 import (
 	core "k8s.io/api/core/v1"
+
+	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
+	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 )
 
 type IntegrationMetaV1 struct {
 	Core *Core
+
+	// KeysSecret names the Secret with the platform keys. Without it objects with a secret are not wrapped
+	KeysSecret string
+}
+
+// MetaKeysSecretName returns the name of the Secret with the platform keys of a deployment.
+func MetaKeysSecretName(deployment string) string {
+	return deployment + "-meta-encryption"
+}
+
+// MetaKeysVolume mounts the platform keys. The whole Secret is mounted, so changes reach running pods.
+func MetaKeysVolume(secret string) (core.Volume, core.VolumeMount) {
+	return k8sutil.CreateVolumeWithSecret(shared.MetaKeysVolumeName, secret), core.VolumeMount{
+		Name:      shared.MetaKeysVolumeName,
+		MountPath: shared.MetaKeysVolumeMountDir,
+		ReadOnly:  true,
+	}
 }
 
 func (i IntegrationMetaV1) Name() []string {
@@ -44,6 +64,13 @@ func (i IntegrationMetaV1) Envs() ([]core.EnvVar, error) {
 		},
 	}
 
+	if i.KeysSecret != "" {
+		envs = append(envs, core.EnvVar{
+			Name:  "INTEGRATION_META_V1_KEYS",
+			Value: shared.MetaKeysVolumeMountDir,
+		})
+	}
+
 	return i.Core.Envs(i, envs...), nil
 }
 
@@ -52,5 +79,11 @@ func (i IntegrationMetaV1) GlobalEnvs() ([]core.EnvVar, error) {
 }
 
 func (i IntegrationMetaV1) Volumes() ([]core.Volume, []core.VolumeMount, error) {
-	return nil, nil, nil
+	if i.KeysSecret == "" {
+		return nil, nil, nil
+	}
+
+	volume, mount := MetaKeysVolume(i.KeysSecret)
+
+	return []core.Volume{volume}, []core.VolumeMount{mount}, nil
 }

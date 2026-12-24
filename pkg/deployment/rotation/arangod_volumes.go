@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2023 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -56,6 +56,11 @@ func comparePodVolumes(ds api.DeploymentSpec, g api.ServerGroup, spec, status *c
 
 				if ds.Mode.Get().ServingGroup() == g {
 					// Always enforce on serving group
+					return compare.GracefulRotation, nil, nil
+				}
+			case shared.MetaKeysVolumeName:
+				// Only the optional flag changes, when the Secret is deleted or restored. A restart would lose the key.
+				if v.a == nil || v.b == nil {
 					return compare.GracefulRotation, nil, nil
 				}
 			default:

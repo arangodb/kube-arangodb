@@ -148,7 +148,13 @@ func (i *implementation) Get(ctx context.Context, req *pbMetaV1.ObjectRequest) (
 		return nil, status.Errorf(codes.NotFound, "Key %s not found", key)
 	}
 
-	obj := object.AsResponse()
+	obj, err := i.response(object)
+	if err != nil {
+		// The copy in memory can still need a key that is gone, the next call reads the stored object
+		i.cache.Invalidate(ctx, key)
+
+		return nil, err
+	}
 
 	nobj, err := req.GetSecret().Decrypt(obj.GetObject())
 	if err != nil {
@@ -177,6 +183,10 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pb
 	plain := req.GetSecret().GetToken() == nil
 
 	if plain {
+		if IsSealed(req.GetObject()) {
+			return nil, status.Errorf(codes.InvalidArgument, "Object is already sealed")
+		}
+
 		if _, err := i.getPlain(ctx, req.GetKey()); err != nil && status.Code(err) != codes.NotFound {
 			return nil, err
 		}
@@ -207,6 +217,17 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pb
 		return nil, status.Errorf(codes.FailedPrecondition, "Encryption failed: %v", err)
 	}
 
+	if !plain {
+		keys, err := i.cfg.sealKeys()
+		if err == nil {
+			nobj, err = keys.Seal(key, nobj)
+		}
+		if err != nil {
+			// Callers take FailedPrecondition for a wrong revision and do not try again.
+			return nil, status.Errorf(codes.Unavailable, "Sealing failed: %v", err)
+		}
+	}
+
 	obj.Object.Object = nobj
 
 	if err := i.cache.Put(ctx, key, &obj); err != nil {
@@ -231,7 +252,31 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pb
 		return nil, status.Errorf(codes.NotFound, "Key %s not found", key)
 	}
 
-	return nObj.AsResponse(), nil
+	return i.response(nObj)
+}
+
+// response removes the platform layer, so callers see the same object as before sealing.
+func (i *implementation) response(object *Object) (*pbMetaV1.ObjectResponse, error) {
+	resp := object.AsResponse()
+
+	// Only sealed objects depend on the keys
+	if !IsSealed(resp.GetObject()) {
+		return resp, nil
+	}
+
+	keys, err := i.cfg.sealKeys()
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "Unsealing failed: %v", err)
+	}
+
+	obj, err := keys.Open(object.GetKey(), resp.GetObject())
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "Unsealing failed: %v", err)
+	}
+
+	resp.Object = obj
+
+	return resp, nil
 }
 
 func (i *implementation) Delete(ctx context.Context, req *pbMetaV1.ObjectRequest) (*pbSharedV1.Empty, error) {
@@ -264,8 +309,8 @@ func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (*
 		return nil, err
 	}
 
-	// Move only what was checked
-	rev := util.OptionalType(req.Revision, source.GetRevision())
+	// Move only what was checked, a sealed object cannot be opened under another key
+	rev := util.FirstNotDefault(req.GetRevision(), source.GetRevision())
 
 	result, err := i.cache.Move(ctx, from, to, rev)
 	if err != nil {

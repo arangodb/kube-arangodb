@@ -53,6 +53,7 @@ func (a *metaV1) Register(cmd *cobra.Command, fs FlagEnvHandler) error {
 	return errors.Errors(
 		fs.StringVar(&a.config.Prefix, "prefix", "", "Meta Key Prefix"),
 		fs.DurationVar(&a.config.TTL, "ttl", 0, "Cache Object TTL"),
+		fs.StringVar(&a.config.Keys, "keys", "", "Path to the mounted platform keys. Empty disables sealing"),
 	)
 }
 

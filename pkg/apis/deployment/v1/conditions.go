@@ -144,6 +144,9 @@ const (
 
 	// ConditionTypeStorageReady indicates that the storage is ready.
 	ConditionTypeStorageReady ConditionType = "StorageReady"
+
+	// ConditionTypeMetaEncrypted indicates that every object stored in Meta V1 with a secret is wrapped with the platform key.
+	ConditionTypeMetaEncrypted ConditionType = "MetaEncrypted"
 )
 
 // Condition represents one current condition of a deployment or deployment member.

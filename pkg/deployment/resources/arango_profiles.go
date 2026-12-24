@@ -289,7 +289,7 @@ func (r *Resources) EnsureArangoProfiles(ctx context.Context, cachedStatus inspe
 
 			return nil, false
 		}),
-		gen(utilConstants.ProfilesIntegrationMeta, utilConstants.ProfilesIntegrationV1, central(always(integrationsSidecar.IntegrationMetaV1{}))),
+		gen(utilConstants.ProfilesIntegrationMeta, utilConstants.ProfilesIntegrationV1, central(always(integrationsSidecar.IntegrationMetaV1{KeysSecret: metaKeysSecret(deploymentName, status, cachedStatus)}))),
 		gen(utilConstants.ProfilesIntegrationEvents, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.IntegrationEventsV1{})),
 		gen(utilConstants.ProfilesIntegrationLink, utilConstants.ProfilesIntegrationV1, always(integrationsSidecar.NewIntegrationLinkV1(spec, status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled)))),
 		gen(utilConstants.ProfilesIntegrationStorage, utilConstants.ProfilesIntegrationV2, central(func() (integrationsSidecar.Integration, bool) {

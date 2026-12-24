@@ -32,11 +32,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/json"
 
+	pbImplMetaV1 "github.com/arangodb/kube-arangodb/integrations/meta/v1"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/patch"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
+	integrationsSidecar "github.com/arangodb/kube-arangodb/pkg/integrations/sidecar"
 	"github.com/arangodb/kube-arangodb/pkg/metrics"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/assertion"
@@ -199,6 +201,13 @@ func (r *Resources) EnsureSecrets(ctx context.Context, cachedStatus inspectorInt
 		}
 	}
 
+	if features.MetaEncryption().Enabled() {
+		counterMetric.Inc()
+		if err := reconcileRequired.WithError(r.ensureMetaEncryptionSecret(ctx, cachedStatus, secrets)); err != nil {
+			return errors.Section(err, "Meta Encryption")
+		}
+	}
+
 	if r.context.IsSyncEnabled() {
 		counterMetric.Inc()
 		if err := reconcileRequired.WithError(r.ensureTokenSecret(ctx, cachedStatus, secrets, spec.Sync.Authentication.GetJWTSecretName())); err != nil {
@@ -324,6 +333,42 @@ func (r *Resources) ensureTokenSecret(ctx context.Context, cachedStatus inspecto
 	}
 
 	return nil
+}
+
+// ensureMetaEncryptionSecret creates the platform key of the Meta V1 store. It has no owner, because volumes and backups
+// with wrapped objects can outlive the deployment.
+func (r *Resources) ensureMetaEncryptionSecret(ctx context.Context, cachedStatus inspectorInterface.Inspector, secrets generic.ModClient[*core.Secret]) error {
+	name := integrationsSidecar.MetaKeysSecretName(r.context.GetAPIObject().GetName())
+	if _, exists := cachedStatus.Secret().V1().GetSimple(name); exists {
+		return nil
+	}
+
+	// A new Secret would also replace the old key in the running pods, which may be the last place that has it.
+	if needed, err := r.metaKeysNeeded(ctx); err != nil || needed {
+		return err
+	}
+
+	id, key := newMetaKey()
+
+	secret := &core.Secret{
+		ObjectMeta: meta.ObjectMeta{
+			Name: name,
+		},
+		Data: map[string][]byte{
+			id:                      key,
+			pbImplMetaV1.SealActive: {},
+		},
+	}
+
+	err := globals.GetGlobalTimeouts().Kubernetes().RunWithTimeout(ctx, func(ctxChild context.Context) error {
+		_, err := secrets.Create(ctxChild, secret, meta.CreateOptions{})
+		return kerrors.NewResourceError(err, secret)
+	})
+	if err != nil && !kerrors.IsAlreadyExists(err) {
+		return errors.WithStack(err)
+	}
+
+	return errors.Reconcile()
 }
 
 func (r *Resources) ensureSecretWithEmptyKey(ctx context.Context, cachedStatus inspectorInterface.Inspector, secrets generic.ModClient[*core.Secret], secretName, keyName string) error {

@@ -42,6 +42,11 @@ var (
 		Description: "Default TTL for meta entries (0 means no TTL)",
 		Default:     0,
 	}
+	flagMetaV1Keys = cli.Flag[string]{
+		Name:        "meta.v1.keys",
+		Description: "Path to the mounted platform keys. Empty disables sealing",
+		Default:     "",
+	}
 )
 
 func init() {
@@ -62,9 +67,15 @@ func init() {
 			return nil, false, err
 		}
 
+		keys, err := flagMetaV1Keys.Get(cmd)
+		if err != nil {
+			return nil, false, err
+		}
+
 		svc, err := pbImplMetaV1.New(ctx, pbImplMetaV1.Configuration{
 			Prefix: prefix,
 			TTL:    ttl,
+			Keys:   keys,
 		})
 		if err != nil {
 			return nil, false, err
@@ -79,5 +90,6 @@ func init() {
 	},
 		flagMetaV1Prefix,
 		flagMetaV1TTL,
+		flagMetaV1Keys,
 	)
 }

@@ -36,6 +36,8 @@ type Resources struct {
 	context         Context
 
 	metrics Metrics
+
+	metaEncryption metaEncryption
 }
 
 // NewResources creates a new Resources service, used to
@@ -48,6 +50,7 @@ func NewResources(namespace, name string, context Context) *Resources {
 	}
 
 	r.log = logger.WrapObj(r)
+	r.metaEncryption.store = r.metaStore
 
 	return r
 }
@@ -58,7 +61,8 @@ func (r *Resources) EnsureCoreResources(ctx context.Context, cachedStatus inspec
 		errors.Section(r.EnsureServices(ctx, cachedStatus), "EnsureServices"),
 		errors.Section(r.EnsureConfigMaps(ctx, cachedStatus), "EnsureConfigMaps"),
 		errors.Section(r.EnsureSecrets(ctx, cachedStatus), "EnsureSecrets"),
-		errors.Section(r.EnsureArangoProfiles(ctx, cachedStatus), "EnsureArangoProfiles"))
+		errors.Section(r.EnsureArangoProfiles(ctx, cachedStatus), "EnsureArangoProfiles"),
+		errors.Section(r.EnsureMetaEncryption(ctx, cachedStatus), "EnsureMetaEncryption"))
 }
 
 func (r *Resources) EnsureResources(ctx context.Context, serviceMonitorEnabled bool, cachedStatus inspectorInterface.Inspector) error {
