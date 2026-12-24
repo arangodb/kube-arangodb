@@ -111,6 +111,8 @@ features:
     releases:
       - operatorVersion: 1.2.31
         state: Alpha
+      - operatorVersion: 1.5.0
+        state: Production
   - name: Operator Maintenance Management Support
     doc: docs/features/operator_maintenance_management_support.md
     flag: --deployment.feature.maintenance
