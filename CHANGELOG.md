@@ -12,6 +12,7 @@
 - (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
 - (Feature) Enable by default and promote to Production the hibernate, jwt-asymmetric-key, gateway-sidecar, central-services, rbac-enforced, native-sidecars, apply-profile-all-to-init-containers, rotate-on-profile-change and scheduler-v2-workflow features, and enable the operator chart webhooks by default
 - (Documentation) Promote the upgrade-version-check-v2 feature to Production (still disabled by default)
+- (Bugfix) Do not wait for the RBAC bootstrap on an unauthenticated deployment with the gateway sidecar enabled: RBAC does not apply without authentication and the sync could never succeed, so the deployment never became UpToDate/Ready
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target

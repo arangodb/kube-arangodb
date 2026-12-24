@@ -354,6 +354,11 @@ func (r *Reconciler) createSyncRBACPermissionsPlan(ctx context.Context, apiObjec
 		return nil
 	}
 
+	// RBAC does not apply to an unauthenticated deployment (no identity, no JWT secret to reach the sidecar).
+	if !spec.Authentication.IsAuthenticated() {
+		return nil
+	}
+
 	return api.Plan{
 		actions.NewClusterAction(api.ActionTypeSyncRBACPermissions, "Sync operator managed root RBAC objects"),
 	}
