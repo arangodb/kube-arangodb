@@ -37,7 +37,7 @@ var centralServices = &feature{
 	name:               "central-services",
 	description:        "Enables Central Services",
 	enterpriseRequired: true,
-	enabledByDefault:   true,
+	enabledByDefault:   false,
 	dependencies:       []Feature{GatewayIntegration()},
 }
 

@@ -355,7 +355,7 @@ features:
   - name: Central Services
     arangoDBEditions: Enterprise
     flag: --deployment.feature.central-services
-    enabled: true
+    enabled: false
     remarks: Enables Central Services (the central ArangoPlatform authorization service in the integration sidecar)
     doc: docs/features/central_services.md
     releases:
