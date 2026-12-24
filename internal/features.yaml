@@ -366,12 +366,14 @@ features:
   - name: Enforced RBAC
     arangoDBEditions: Enterprise
     flag: --deployment.feature.rbac-enforced
-    enabled: false
+    enabled: true
     remarks: Enforces ArangoPlatform RBAC authorization (requires central-services); when disabled RBAC runs in permissive mode (policies evaluated, denials logged but not blocked)
     doc: docs/features/enforced_rbac.md
     releases:
       - operatorVersion: 1.4.4
         state: Alpha
+      - operatorVersion: 1.5.0
+        state: Production
   - name: Gateway
     doc: docs/features/gateway.md
     flag: --deployment.feature.gateway
