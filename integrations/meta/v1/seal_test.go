@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -190,14 +191,18 @@ func Test_LoadSealKeys_SwitchedWhileReading(t *testing.T) {
 				done <- err
 			}()
 
-			// Opens when the other side reads this file
-			pipe, err := os.OpenFile(path("..1", SealActive), os.O_WRONLY, 0)
-			require.NoError(t, err)
+			// This works as soon as the other side reads the file
+			var pipe *os.File
+			require.Eventually(t, func() bool {
+				var err error
+				pipe, err = os.OpenFile(path("..1", SealActive), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+				return err == nil
+			}, 10*time.Second, time.Millisecond)
 			require.NoError(t, os.Rename(path("..data_tmp"), path("..data")))
 			if deleted {
 				require.NoError(t, os.Remove(path("..1", "k1")))
 			}
-			_, err = pipe.WriteString("k1")
+			_, err := pipe.WriteString("k1")
 			require.NoError(t, err)
 			require.NoError(t, pipe.Close())
 

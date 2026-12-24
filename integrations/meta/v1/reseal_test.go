@@ -27,7 +27,7 @@ import (
 	goHttp "net/http"
 	"net/url"
 	"slices"
-	"strings"
+	goStrings "strings"
 	"testing"
 	"time"
 
@@ -201,8 +201,8 @@ func Test_Reseal_Keys(t *testing.T) {
 
 func Test_KeyID(t *testing.T) {
 	// An entry of a Secret can have a name of 253 characters
-	id := strings.Repeat("k", 253)
-	inner, err := anypb.New(&pbMetaV1.EncryptedObject{Object: strings.Repeat("data", 100)})
+	id := goStrings.Repeat("k", 253)
+	inner, err := anypb.New(&pbMetaV1.EncryptedObject{Object: goStrings.Repeat("data", 100)})
 	require.NoError(t, err)
 	sealed, err := NewSealKeys(map[string][]byte{id: make([]byte, 32), SealActive: []byte(id)}).Seal("a", inner)
 	require.NoError(t, err)
@@ -226,7 +226,7 @@ func Test_Reseal_ArangoDB(t *testing.T) {
 	require.NoError(t, err)
 
 	// An entry of a Secret can have a name of 253 characters
-	long := strings.Repeat("k", 253)
+	long := goStrings.Repeat("k", 253)
 	content := map[string][]byte{long: bytes.Repeat([]byte{1}, 32), SealActive: []byte(long)}
 	on := NewSealKeys(content)
 	content[SealActive] = nil
