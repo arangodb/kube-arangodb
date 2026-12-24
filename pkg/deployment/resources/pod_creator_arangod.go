@@ -654,6 +654,11 @@ func (m *MemberArangoDPod) createServingSidecarExporter() (*core.Container, []co
 
 	args := createInternalSidecarArgs(m.Deployment, m.GroupSpec, storage, storageEnvAuth)
 
+	metaVolume, metaMount := m.metaKeysVolume()
+	if metaVolume != nil {
+		args = append(args, "--meta.v1.keys="+shared.MetaKeysVolumeMountDir)
+	}
+
 	baseResources := kresources.CleanContainerResource(
 		kresources.UpscaleResourceRequirements(
 			*k8sutil.CreateBasicContainerResources(),
@@ -681,6 +686,11 @@ func (m *MemberArangoDPod) createServingSidecarExporter() (*core.Container, []co
 		vols, mounts := internalSidecarStorageV2Volumes(storage, storageEnvAuth)
 		volumes = append(volumes, vols...)
 		c.VolumeMounts = append(c.VolumeMounts, mounts...)
+	}
+
+	if metaVolume != nil {
+		volumes = append(volumes, *metaVolume)
+		c.VolumeMounts = append(c.VolumeMounts, metaMount)
 	}
 
 	// A writable emptyDir for the sidecar's internal unix socket (service-to-service calls bypass the

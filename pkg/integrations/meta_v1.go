@@ -39,6 +39,8 @@ func init() {
 
 type metaV1 struct {
 	config pbImplMetaV1.Configuration
+
+	keys string
 }
 
 func (a metaV1) Name() string {
@@ -53,9 +55,14 @@ func (a *metaV1) Register(cmd *cobra.Command, fs FlagEnvHandler) error {
 	return errors.Errors(
 		fs.StringVar(&a.config.Prefix, "prefix", "", "Meta Key Prefix"),
 		fs.DurationVar(&a.config.TTL, "ttl", 0, "Cache Object TTL"),
+		fs.StringVar(&a.keys, "keys", "", "Path to the mounted platform keys. Empty disables sealing"),
 	)
 }
 
 func (a *metaV1) Handler(ctx context.Context, cmd *cobra.Command) (svc.Handler, error) {
+	if a.keys != "" {
+		a.config.Seal = func() (pbImplMetaV1.SealKeys, error) { return pbImplMetaV1.LoadSealKeys(a.keys) }
+	}
+
 	return pbImplMetaV1.New(ctx, a.config)
 }

@@ -58,6 +58,11 @@ func comparePodVolumes(ds api.DeploymentSpec, g api.ServerGroup, spec, status *c
 					// Always enforce on serving group
 					return compare.GracefulRotation, nil, nil
 				}
+			case shared.MetaKeysVolumeName:
+				// Only the optional flag changes, when the Secret is deleted or restored. A restart would lose the key.
+				if v.a == nil || v.b == nil {
+					return compare.GracefulRotation, nil, nil
+				}
 			default:
 				return compare.GracefulRotation, nil, nil
 			}

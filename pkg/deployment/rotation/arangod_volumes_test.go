@@ -31,6 +31,12 @@ import (
 )
 
 func Test_ArangoD_Volumes(t *testing.T) {
+	metaKeys := func(optional bool) podSpecBuilder {
+		return addVolume(shared.MetaKeysVolumeName, func(in *core.Volume) {
+			in.Secret = &core.SecretVolumeSource{SecretName: "db-meta-encryption", Optional: &optional}
+		})
+	}
+
 	testCases := []TestCase{
 		{
 			name:   "Empty volumes",
@@ -82,6 +88,42 @@ func Test_ArangoD_Volumes(t *testing.T) {
 					Name: "test",
 				},
 			}))),
+
+			TestCaseOverride: TestCaseOverride{
+				expectedMode: compare.GracefulRotation,
+			},
+		},
+		{
+			name:   "Meta keys: Secret deleted",
+			spec:   buildPodSpec(metaKeys(true)),
+			status: buildPodSpec(metaKeys(false)),
+
+			TestCaseOverride: TestCaseOverride{
+				expectedMode: compare.SilentRotation,
+			},
+		},
+		{
+			name:   "Meta keys: Secret restored",
+			spec:   buildPodSpec(metaKeys(false)),
+			status: buildPodSpec(metaKeys(true)),
+
+			TestCaseOverride: TestCaseOverride{
+				expectedMode: compare.SilentRotation,
+			},
+		},
+		{
+			name:   "Meta keys: Missing volume",
+			spec:   buildPodSpec(metaKeys(false)),
+			status: buildPodSpec(),
+
+			TestCaseOverride: TestCaseOverride{
+				expectedMode: compare.GracefulRotation,
+			},
+		},
+		{
+			name:   "Meta keys: Added volume",
+			spec:   buildPodSpec(),
+			status: buildPodSpec(metaKeys(false)),
 
 			TestCaseOverride: TestCaseOverride{
 				expectedMode: compare.GracefulRotation,

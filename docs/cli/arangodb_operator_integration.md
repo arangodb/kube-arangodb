@@ -86,6 +86,7 @@ Flags:
       --integration.meta.v1                                                                    Enable MetaV1 Integration Service (Env: INTEGRATION_META_V1)
       --integration.meta.v1.external                                                           Defines if External access to service meta.v1 is enabled (Env: INTEGRATION_META_V1_EXTERNAL)
       --integration.meta.v1.internal                                                           Defines if Internal access to service meta.v1 is enabled (Env: INTEGRATION_META_V1_INTERNAL) (default true)
+      --integration.meta.v1.keys string                                                        Path to the mounted platform keys. Empty disables sealing (Env: INTEGRATION_META_V1_KEYS)
       --integration.meta.v1.prefix string                                                      Meta Key Prefix (Env: INTEGRATION_META_V1_PREFIX)
       --integration.meta.v1.ttl duration                                                       Cache Object TTL (Env: INTEGRATION_META_V1_TTL)
       --integration.scheduler.v1                                                               SchedulerV1 Integration (Env: INTEGRATION_SCHEDULER_V1)
