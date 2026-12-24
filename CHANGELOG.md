@@ -15,6 +15,7 @@
 - (Feature) Promote ArangoRoute to networking.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoRoute v1alpha1/v1beta1
 - (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
 - (Feature) Enable by default and promote to Production the hibernate, jwt-asymmetric-key, gateway-sidecar, central-services, native-sidecars, apply-profile-all-to-init-containers, rotate-on-profile-change and scheduler-v2-workflow features, and enable the operator chart webhooks by default
+- (Documentation) Promote the upgrade-version-check-v2 feature to Production (still disabled by default)
 - (Maintenance) Fix CVE-2026-37236: bump grpc-gateway to 2.29.0 and ignore the X-HTTP-Method-Override header on the HTTP gateway listeners
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
