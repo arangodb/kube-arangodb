@@ -22,9 +22,7 @@ package resources
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -350,20 +348,14 @@ func (r *Resources) ensureMetaEncryptionSecret(ctx context.Context, cachedStatus
 		return err
 	}
 
-	id, key := make([]byte, 8), make([]byte, 32)
-	if _, err := rand.Read(id); err != nil {
-		return errors.WithStack(err)
-	}
-	if _, err := rand.Read(key); err != nil {
-		return errors.WithStack(err)
-	}
+	id, key := newMetaKey()
 
 	secret := &core.Secret{
 		ObjectMeta: meta.ObjectMeta{
 			Name: name,
 		},
 		Data: map[string][]byte{
-			hex.EncodeToString(id):  key,
+			id:                      key,
 			pbImplMetaV1.SealActive: {},
 		},
 	}

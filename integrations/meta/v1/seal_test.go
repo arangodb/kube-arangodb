@@ -22,11 +22,14 @@ package v1
 
 import (
 	"bytes"
+	"encoding/base64"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	pbMetaV1 "github.com/arangodb/kube-arangodb/integrations/meta/v1/definition"
@@ -38,7 +41,7 @@ func Test_Seal(t *testing.T) {
 	store := tcache.NewRemoteCache[*Object]()
 	dir := t.TempDir()
 	client := Client(t, store, ctx, func(c Configuration) Configuration {
-		c.Seal = func() (SealKeys, error) { return LoadSealKeys(dir) }
+		c.Keys = dir
 		return c
 	})
 	secret := &pbMetaV1.ObjectSecret{Secret: &pbMetaV1.ObjectSecret_Token{Token: &pbMetaV1.ObjectSecretToken{Token: "P@ssw0rd"}}}
@@ -47,7 +50,8 @@ func Test_Seal(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), data, 0o600))
 	}
 	set := func(key, value string, s *pbMetaV1.ObjectSecret) error {
-		_, err := client.Set(ctx, &pbMetaV1.SetRequest{Key: key, Object: mustAny(t, value), Secret: s})
+		resp, err := client.Set(ctx, &pbMetaV1.SetRequest{Key: key, Object: mustAny(t, value), Secret: s})
+		require.False(t, IsSealed(resp.GetObject()))
 		return err
 	}
 	get := func(key string, s *pbMetaV1.ObjectSecret) (string, error) {
@@ -107,21 +111,23 @@ func Test_Seal(t *testing.T) {
 	_, err = client.Set(ctx, &pbMetaV1.SetRequest{Key: "copy", Object: o.Object.Object})
 	require.EqualError(t, err, "rpc error: code = InvalidArgument desc = Object is already sealed")
 
-	// A copy in the database doesn't open under another key
+	// The document key is part of the authenticated data
 	o.Key = "copy"
 	require.NoError(t, store.Put(ctx, "copy", o))
 	_, err = get("copy", secret)
-	require.EqualError(t, err, "rpc error: code = FailedPrecondition desc = Unsealing failed: cipher: message authentication failed")
+	require.EqualError(t, err, "rpc error: code = Unavailable desc = Unsealing failed: cipher: message authentication failed")
 
 	// The active entry is gone: no way back to the old format, everything stored can still be read
 	require.NoError(t, os.Remove(filepath.Join(dir, SealActive)))
-	require.EqualError(t, set("after", "4", secret), "rpc error: code = FailedPrecondition desc = Sealing failed: No active platform key")
+	require.EqualError(t, set("after", "4", secret), "rpc error: code = Unavailable desc = Sealing failed: No active platform key")
 	requireGet("after", "2", secret)
 
 	// The key is gone
 	require.NoError(t, os.RemoveAll(dir))
+	noKeys := " failed: open " + dir + ": no such file or directory"
 	_, err = get("after", secret)
-	require.ErrorContains(t, err, "no such file or directory")
+	require.EqualError(t, err, "rpc error: code = Unavailable desc = Unsealing"+noKeys)
+	require.EqualError(t, set("after", "4", secret), "rpc error: code = Unavailable desc = Sealing"+noKeys)
 	requireGet("before", "1", secret)
 	require.NoError(t, set("plain", "5", nil))
 	requireGet("plain", "5", nil)
@@ -153,4 +159,66 @@ func Test_LoadSealKeys_Update(t *testing.T) {
 	keys, err = LoadSealKeys(dir)
 	require.NoError(t, err)
 	require.Equal(t, SealKeys{Active: "k2", Keys: map[string][]byte{"k2": []byte("second")}, marker: true}, keys)
+
+	// A key that cannot be read must not look like a key that is not there
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "..2", "k3"), 0o700))
+	_, err = LoadSealKeys(dir)
+	require.ErrorIs(t, err, syscall.EISDIR)
+}
+
+// Test_LoadSealKeys_SwitchedWhileReading stops at a named pipe until the kubelet has switched ..data.
+func Test_LoadSealKeys_SwitchedWhileReading(t *testing.T) {
+	for name, deleted := range map[string]bool{"previous version is complete": false, "previous version is being deleted": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := func(names ...string) string { return filepath.Join(append([]string{dir}, names...)...) }
+
+			require.NoError(t, os.Mkdir(path("..1"), 0o700))
+			require.NoError(t, syscall.Mkfifo(path("..1", SealActive), 0o600))
+			require.NoError(t, os.WriteFile(path("..1", "k1"), []byte("first"), 0o600))
+			require.NoError(t, os.Mkdir(path("..2"), 0o700))
+			require.NoError(t, os.WriteFile(path("..2", SealActive), []byte("k2"), 0o600))
+			require.NoError(t, os.WriteFile(path("..2", "k2"), []byte("second"), 0o600))
+			require.NoError(t, os.Symlink("..1", path("..data")))
+			require.NoError(t, os.Symlink("..2", path("..data_tmp")))
+
+			var keys SealKeys
+			done := make(chan error)
+			go func() {
+				var err error
+				keys, err = LoadSealKeys(dir)
+				done <- err
+			}()
+
+			// Opens when the other side reads this file
+			pipe, err := os.OpenFile(path("..1", SealActive), os.O_WRONLY, 0)
+			require.NoError(t, err)
+			require.NoError(t, os.Rename(path("..data_tmp"), path("..data")))
+			if deleted {
+				require.NoError(t, os.Remove(path("..1", "k1")))
+			}
+			_, err = pipe.WriteString("k1")
+			require.NoError(t, err)
+			require.NoError(t, pipe.Close())
+
+			require.NoError(t, <-done)
+			require.Equal(t, SealKeys{Active: "k2", Keys: map[string][]byte{"k2": []byte("second")}, marker: true}, keys)
+		})
+	}
+}
+
+// Test_Seal_Format opens an object that was stored before, so the format cannot change unnoticed.
+func Test_Seal_Format(t *testing.T) {
+	keys := NewSealKeys(map[string][]byte{"k1": bytes.Repeat([]byte{1}, 32), SealActive: []byte("k1")})
+
+	data, err := base64.StdEncoding.DecodeString("CgJrMRJM9is9f1gqwmL97XqK+og/b7tGmU/WZGjlOUDthZtnPLyUcDmapwQc6z/lURZjxMHUFRS+V8ods5ZjpkqTQzVS0PfHaxhUbdTUB/nCJg==")
+	require.NoError(t, err)
+
+	open, err := keys.Open("key", &anypb.Any{TypeUrl: "type.googleapis.com/v1.SealedObject", Value: data})
+	require.NoError(t, err)
+	require.Equal(t, "type.googleapis.com/v1.EncryptedObject", open.GetTypeUrl())
+
+	var o pbMetaV1.EncryptedObject
+	require.NoError(t, open.UnmarshalTo(&o))
+	require.Equal(t, "data", o.GetObject())
 }

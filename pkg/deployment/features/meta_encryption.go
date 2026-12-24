@@ -26,7 +26,7 @@ func init() {
 
 var metaEncryption = &feature{
 	name:             "meta-encryption",
-	description:      "Wrap the client-encrypted objects of the Meta V1 store with a key held by the operator. When disabled the old format is written back",
+	description:      "Wrap the objects stored in Meta V1 with a secret in a second layer of encryption, with a key per deployment. When disabled the old format is written back",
 	enabledByDefault: false,
 }
 

@@ -171,9 +171,8 @@ func Test_Encrypted_WithoutSecret_Race(t *testing.T) {
 
 	require.NoError(t, store.Put(ctx, "a", plain))
 
-	// An empty revision moves what is stored at that moment, so the answer is refused
 	resp, err = client.Move(ctx, &pbMetaV1.MoveRequest{Source: "a", Destination: "b", Revision: util.NewType("")})
-	require.EqualError(t, err, "rpc error: code = FailedPrecondition desc = Decryption failed: Object encrypted, but secret is missing")
+	require.EqualError(t, err, "rpc error: code = FailedPrecondition desc = Key a cannot be moved with revision r1")
 	require.Nil(t, resp)
 }
 

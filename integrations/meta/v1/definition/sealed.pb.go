@@ -40,7 +40,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// SealedObject wraps an object with a key held by the platform, never by the caller
+// SealedObject is an object that is wrapped with a key of the deployment
 type SealedObject struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache

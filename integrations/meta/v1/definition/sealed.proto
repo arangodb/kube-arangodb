@@ -24,7 +24,7 @@ package v1;
 
 option go_package = "github.com/arangodb/kube-arangodb/integrations/meta/v1/definition";
 
-// SealedObject wraps an object with a key held by the platform, never by the caller
+// SealedObject is an object that is wrapped with a key of the deployment
 message SealedObject {
   // KeyID names the platform key
   string key_id = 1;

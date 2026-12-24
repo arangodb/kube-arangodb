@@ -30,7 +30,7 @@ import (
 type IntegrationMetaV1 struct {
 	Core *Core
 
-	// KeysSecret names the Secret with the platform keys. Without it client-encrypted objects are not wrapped
+	// KeysSecret names the Secret with the platform keys. Without it objects with a secret are not wrapped
 	KeysSecret string
 }
 

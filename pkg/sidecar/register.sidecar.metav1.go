@@ -72,15 +72,11 @@ func init() {
 			return nil, false, err
 		}
 
-		cfg := pbImplMetaV1.Configuration{
+		svc, err := pbImplMetaV1.New(ctx, pbImplMetaV1.Configuration{
 			Prefix: prefix,
 			TTL:    ttl,
-		}
-		if keys != "" {
-			cfg.Seal = func() (pbImplMetaV1.SealKeys, error) { return pbImplMetaV1.LoadSealKeys(keys) }
-		}
-
-		svc, err := pbImplMetaV1.New(ctx, cfg)
+			Keys:   keys,
+		})
 		if err != nil {
 			return nil, false, err
 		}

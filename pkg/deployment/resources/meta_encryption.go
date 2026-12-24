@@ -21,14 +21,19 @@
 package resources
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"maps"
 	goHttp "net/http"
 	"slices"
 	"sort"
 	goStrings "strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/anypb"
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -48,6 +53,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/arangod"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 	inspectorInterface "github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/patcher"
@@ -56,33 +62,59 @@ import (
 const (
 	metaEncryptionInterval = time.Minute
 	metaEncryptionRetry    = 10 * time.Second
+	// metaEncryptionTimeout keeps a database that does not answer from stopping the rest of the reconciliation.
+	metaEncryptionTimeout = 30 * time.Second
 	// metaEncryptionPropagation is longer than the kubelet needs to update a mounted Secret.
 	metaEncryptionPropagation = 3 * time.Minute
+	// metaEncryptionKeyAge is the default rotation period of AWS KMS.
+	metaEncryptionKeyAge = 365 * 24 * time.Hour
+
+	// metaEncryptionKeyTime starts the id of every key made by the Operator, so the newest one is the last by name.
+	metaEncryptionKeyTime = "20060102T150405Z"
 
 	metaEncryptionNamedPods = 10
 )
 
 // metaEncryption is the in-memory state between two inspections.
 type metaEncryption struct {
-	next, switched time.Time
+	next, changed time.Time
+
+	secret map[string][]byte
 
 	store func(ctx context.Context) (metaStore, error)
 }
 
-// propagated tells if every sidecar had the time to see the last change of the active key. After a restart of the
-// Operator the time of that change is not known, so the wait starts again.
-func (m *metaEncryption) propagated() bool {
-	if m.switched.IsZero() {
-		m.switched = time.Now()
+// propagated tells if every sidecar had the time to see the last change of the Secret. After a restart of the Operator
+// the time of that change is not known, so the wait starts again.
+func (m *metaEncryption) propagated(secret map[string][]byte) bool {
+	if m.changed.IsZero() || !maps.EqualFunc(m.secret, secret, bytes.Equal) {
+		m.secret, m.changed = secret, time.Now()
 	}
 
-	return time.Since(m.switched) >= metaEncryptionPropagation
+	return time.Since(m.changed) >= metaEncryptionPropagation
+}
+
+func newMetaKey() (string, []byte) {
+	// Read never returns an error
+	id, key := make([]byte, 8), make([]byte, 32)
+	_, _ = rand.Read(id)
+	_, _ = rand.Read(key)
+
+	return time.Now().UTC().Format(metaEncryptionKeyTime) + "-" + hex.EncodeToString(id), key
+}
+
+// metaKeyExpired tells if a newer key has to follow. Keys with other names are replaced by the customer, not by age.
+func metaKeyExpired(id string) bool {
+	created, _, _ := goStrings.Cut(id, "-")
+	t, err := time.Parse(metaEncryptionKeyTime, created)
+
+	return err == nil && time.Since(t) >= metaEncryptionKeyAge
 }
 
 // metaStore is the collection with the objects of Meta V1.
 type metaStore interface {
-	KeyIDs(ctx context.Context) (map[string]int, error)
-	Reseal(ctx context.Context, keys pbImplMetaV1.SealKeys) (int, error)
+	KeyIDs(ctx context.Context) (map[string][]string, error)
+	Reseal(ctx context.Context, keys pbImplMetaV1.SealKeys, documents []string) (int, error)
 	Compact(ctx context.Context) error
 }
 
@@ -92,15 +124,18 @@ type metaCollection struct {
 	conn adbDriverV2Connection.Connection
 }
 
-func (m metaCollection) KeyIDs(ctx context.Context) (map[string]int, error) {
+func (m metaCollection) KeyIDs(ctx context.Context) (map[string][]string, error) {
+	ctx, cancel := globals.GetGlobalTimeouts().ArangoD().WithTimeout(ctx)
+	defer cancel()
+
 	return pbImplMetaV1.KeyIDs(ctx, m.Collection)
 }
 
-func (m metaCollection) Reseal(ctx context.Context, keys pbImplMetaV1.SealKeys) (int, error) {
-	return pbImplMetaV1.Reseal(ctx, m.Collection, keys)
+func (m metaCollection) Reseal(ctx context.Context, keys pbImplMetaV1.SealKeys, documents []string) (int, error) {
+	return pbImplMetaV1.Reseal(ctx, m.Collection, keys, documents)
 }
 
-// Compact removes the old versions of the objects from the data files, and the flush removes them from the write-ahead log.
+// Compact drops the previous versions of rewritten objects, the flush does the same for the write-ahead log.
 func (m metaCollection) Compact(ctx context.Context) error {
 	if _, err := m.Collection.Compact(ctx); err != nil {
 		return err
@@ -113,11 +148,17 @@ func (m metaCollection) Compact(ctx context.Context) error {
 // emptyMetaStore stands for a deployment where Meta V1 was never used.
 type emptyMetaStore struct{}
 
-func (emptyMetaStore) KeyIDs(context.Context) (map[string]int, error)             { return nil, nil }
-func (emptyMetaStore) Reseal(context.Context, pbImplMetaV1.SealKeys) (int, error) { return 0, nil }
-func (emptyMetaStore) Compact(context.Context) error                              { return nil }
+func (emptyMetaStore) KeyIDs(context.Context) (map[string][]string, error) { return nil, nil }
+func (emptyMetaStore) Reseal(context.Context, pbImplMetaV1.SealKeys, []string) (int, error) {
+	return 0, nil
+}
+func (emptyMetaStore) Compact(context.Context) error { return nil }
 
 func (r *Resources) metaStore(ctx context.Context) (metaStore, error) {
+	// A database that does not answer is noticed here, before the longer calls.
+	ctx, cancel := globals.GetGlobalTimeouts().ArangoD().WithTimeout(ctx)
+	defer cancel()
+
 	client, err := r.context.GetMembersState().State().GetDatabaseClient()
 	if err != nil {
 		return nil, err
@@ -144,6 +185,9 @@ func (r *Resources) metaKeysNeeded(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
+	ctx, cancel := globals.GetGlobalTimeouts().ArangoD().WithTimeout(ctx)
+	defer cancel()
+
 	store, err := r.metaEncryption.store(ctx)
 	if err != nil {
 		return true, err
@@ -159,8 +203,8 @@ func (r *Resources) metaKeysNeeded(ctx context.Context) (bool, error) {
 	return len(ids) > 0, nil
 }
 
-// metaKeysSecret returns the Secret to mount. The mount stays while the Secret exists, also with the feature disabled, so
-// that wrapped objects can be read until the old format is back.
+// metaKeysSecret returns the Secret to mount. The mount stays while the Secret exists, and without it until the old format
+// is back. Otherwise the pods are replaced, and the running ones are the last that have the keys.
 func metaKeysSecret(deployment string, status api.DeploymentStatus, cachedStatus inspectorInterface.Inspector) string {
 	name := integrationsSidecar.MetaKeysSecretName(deployment)
 
@@ -168,7 +212,7 @@ func metaKeysSecret(deployment string, status api.DeploymentStatus, cachedStatus
 		return name
 	}
 
-	if _, known := status.Conditions.Get(api.ConditionTypeMetaEncrypted); known && features.MetaEncryption().Enabled() {
+	if c, known := status.Conditions.Get(api.ConditionTypeMetaEncrypted); known && c.Reason != "Disabled" {
 		return name
 	}
 
@@ -197,38 +241,37 @@ func (m *MemberArangoDPod) metaKeysVolume() (*core.Volume, core.VolumeMount) {
 	return &volume, mount
 }
 
-// EnsureMetaEncryption lets the sidecars wrap new objects as soon as all of them can read wrapped ones, keeps the stored
-// objects wrapped and reports the state. With the feature disabled it writes the old format back.
+// EnsureMetaEncryption brings all objects with a secret under the newest key, or back to the old format with the feature
+// disabled. The sidecars get the time to see a change of the Secret first, before that some of them cannot read the result.
 func (r *Resources) EnsureMetaEncryption(ctx context.Context, cachedStatus inspectorInterface.Inspector) error {
 	if time.Now().Before(r.metaEncryption.next) {
 		return nil
 	}
 
-	store, err := r.metaEncryption.store(ctx)
-	if err != nil {
-		// The database is not up, there is nothing to report yet.
-		return nil
-	}
+	ctx, cancel := context.WithTimeout(ctx, metaEncryptionTimeout)
+	defer cancel()
 
-	r.metaEncryption.next = time.Now().Add(metaEncryptionRetry)
+	done, err := r.ensureMetaEncryption(ctx, cachedStatus)
 
-	done, err := r.ensureMetaEncryption(ctx, cachedStatus, store)
-	if done && err == nil {
-		r.metaEncryption.next = time.Now().Add(metaEncryptionInterval)
-	}
+	r.metaEncryption.next = time.Now().Add(util.BoolSwitch(done, metaEncryptionInterval, metaEncryptionRetry))
 
 	return err
 }
 
-func (r *Resources) ensureMetaEncryption(ctx context.Context, cachedStatus inspectorInterface.Inspector, store metaStore) (bool, error) {
-	enabled := features.MetaEncryption().Enabled()
-	name := integrationsSidecar.MetaKeysSecretName(r.context.GetAPIObject().GetName())
+func (r *Resources) ensureMetaEncryption(ctx context.Context, cachedStatus inspectorInterface.Inspector) (bool, error) {
+	deployment, enabled := r.context.GetAPIObject().GetName(), features.MetaEncryption().Enabled()
+	name := integrationsSidecar.MetaKeysSecretName(deployment)
 	secret, exists := cachedStatus.Secret().V1().GetSimple(name)
+	c, known := r.context.GetStatus().Conditions.Get(api.ConditionTypeMetaEncrypted)
 
-	if !exists && !enabled {
-		if _, known := r.context.GetStatus().Conditions.Get(api.ConditionTypeMetaEncrypted); !known {
-			return true, nil
-		}
+	if !exists && !enabled && !known {
+		return true, nil
+	}
+
+	store, err := r.metaEncryption.store(ctx)
+	if err != nil {
+		// The database is not up, there is nothing to report yet.
+		return false, nil
 	}
 
 	ids, err := store.KeyIDs(ctx)
@@ -236,105 +279,139 @@ func (r *Resources) ensureMetaEncryption(ctx context.Context, cachedStatus inspe
 		return false, err
 	}
 
+	var total int
+	for _, documents := range ids {
+		total += len(documents)
+	}
+
 	if !exists {
-		if n := countMetaObjects(ids) - ids[""]; n > 0 {
-			return false, r.reportMetaEncryption(ctx, false, "Key Missing", "Secret %s is missing and %d objects need it. Restore the Secret, a new key cannot read them", name, n)
+		// The sidecars may have missed the last change, so the wait starts again when the Secret is back.
+		r.metaEncryption.changed = time.Time{}
+
+		if n := total - len(ids[""]); n > 0 {
+			return true, r.reportMetaEncryption(ctx, false, "Key Missing", "Secret %s is missing and %d objects need it. Restore the Secret, a new key cannot read them", name, n)
 		}
 
-		return false, nil
+		if enabled {
+			// The new Secret is not in the cache yet. A condition would mean that its active entry was checked.
+			return false, nil
+		}
+
+		return true, r.reportMetaEncryption(ctx, false, "Disabled", "%d objects are in the old format", total)
 	}
 
 	keys := pbImplMetaV1.NewSealKeys(secret.Data)
-	_, marker := secret.Data[pbImplMetaV1.SealActive]
+	propagated := r.metaEncryption.propagated(secret.Data)
 
-	if enabled && keys.Active == "" {
-		id, err := keys.Newest()
-		if err != nil {
-			return false, r.reportMetaEncryption(ctx, false, "Key Invalid", "Secret %s: %s", name, err.Error())
-		}
+	// All objects have to get under this key, or into the old format while it is empty.
+	var next string
 
-		if !marker {
-			// The Secret comes from the customer. Without this entry the sidecars refuse to store a secret.
-			return false, r.setActiveMetaKey(ctx, cachedStatus, secret, "")
-		}
-
-		if pods := metaPodsWithoutKey(cachedStatus.Pod().V1().ListSimple(), r.context.GetAPIObject().GetName(), name, r.context.GetOperatorImage()); len(pods) > 0 {
-			return false, r.reportMetaEncryption(ctx, false, "Waiting For Pods", "%d objects are not wrapped. Restart these pods, their sidecar cannot read wrapped objects: %s", ids[""], joinMetaPods(pods))
-		}
-
-		if !r.metaProfilesAccepted(cachedStatus) {
-			return false, r.reportMetaEncryption(ctx, false, "Waiting For Profiles", "New pods do not get the key yet")
-		}
-
-		r.metaEncryption.switched = time.Now()
-
-		return false, r.setActiveMetaKey(ctx, cachedStatus, secret, id)
-	}
-
-	if !enabled && (keys.Active != "" || !marker) {
-		r.metaEncryption.switched = time.Now()
-
-		return false, r.setActiveMetaKey(ctx, cachedStatus, secret, "")
-	}
-
-	changed, resealErr := store.Reseal(ctx, keys)
-	if changed > 0 {
-		r.log.Int("objects", changed).Bool("wrapped", enabled).Info("Meta objects rewritten")
-
-		// The old version of the objects stays in the files of the database until they are compacted.
-		if err := store.Compact(ctx); err != nil {
-			return false, err
-		}
-
-		if ids, err = store.KeyIDs(ctx); err != nil {
-			return false, err
-		}
-	}
-
-	if resealErr != nil {
-		r.log.Err(resealErr).Warn("Some meta objects cannot be rewritten")
-	}
-
-	plain, lost := ids[""], 0
-	for id, n := range ids {
-		if _, ok := keys.Keys[id]; !ok && id != "" {
-			lost += n
-		}
+	// The sidecars can write the old format at any time. This is also the way out when they cannot store an object with this
+	// entry, or when the customer or an earlier deployment filled it in, because a key needs the checks below first.
+	if _, err := keys.Seal("", &anypb.Any{}); err != nil || (keys.Active != "" && (!enabled || !known)) {
+		return false, r.setMetaKey(ctx, cachedStatus, secret, pbImplMetaV1.SealActive, []byte{})
 	}
 
 	if enabled {
-		if plain > 0 || lost > 0 {
-			return false, r.reportMetaEncryption(ctx, false, "Objects Left", "%d objects are not wrapped, %d objects need a key that Secret %s does not have", plain, lost, name)
+		if next, err = keys.Newest(); err != nil {
+			return true, r.reportMetaEncryption(ctx, false, "Key Invalid", "Secret %s: %s", name, err.Error())
 		}
 
-		msg := fmt.Sprintf("%d objects are wrapped", countMetaObjects(ids))
-		if pods := metaPodsWithoutKey(cachedStatus.Pod().V1().ListSimple(), r.context.GetAPIObject().GetName(), name, ""); len(pods) > 0 {
-			msg = fmt.Sprintf("%s. Restart these pods, their sidecar cannot read them: %s", msg, joinMetaPods(pods))
+		// Another controller would write its own copy of the Secret back, without the new key.
+		if metaKeyExpired(next) && len(secret.GetOwnerReferences()) == 0 {
+			id, key := newMetaKey()
+
+			return false, r.setMetaKey(ctx, cachedStatus, secret, id, key)
 		}
 
-		if !r.context.GetStatus().Conditions.IsTrue(api.ConditionTypeMetaEncrypted) {
-			if !r.metaEncryption.propagated() {
-				return false, r.reportMetaEncryption(ctx, false, "Enabling", "%s. Waiting until all sidecars wrap new ones", msg)
+		if keys.Active == "" || len(ids[""]) > 0 {
+			// Before the first object is wrapped, a pod can have the key and still a sidecar that does not know it.
+			image := util.BoolSwitch(keys.Active == "" && len(ids[""]) == total, r.context.GetOperatorImage(), "")
+
+			if pods := metaPodsWithoutKey(cachedStatus.Pod().V1().ListSimple(), deployment, name, image); len(pods) > 0 {
+				return false, r.reportMetaEncryption(ctx, false, "Waiting For Pods", "%d objects are not wrapped. Restart these pods, their sidecar cannot read wrapped objects: %s", len(ids[""]), joinMetaPods(pods))
 			}
 
-			// An earlier run may have stopped between the rewrite and the compaction.
-			if err := store.Compact(ctx); err != nil {
+			if !r.metaProfilesAccepted(cachedStatus) {
+				return false, r.reportMetaEncryption(ctx, false, "Waiting For Profiles", "New pods do not get the key yet")
+			}
+		}
+	}
+
+	if keys.Active != next && propagated {
+		return false, r.setMetaKey(ctx, cachedStatus, secret, pbImplMetaV1.SealActive, []byte(next))
+	}
+
+	var left []string
+	var lost int
+	for id, documents := range ids {
+		if _, ok := keys.Keys[id]; !ok && id != "" {
+			lost += len(documents)
+			// One is enough to have the name of the missing key in the log
+			documents = documents[:1]
+		}
+		if id != next {
+			left = append(left, documents...)
+		}
+	}
+
+	format := util.BoolSwitch(enabled, "wrapped with key "+next, "in the old format")
+	state := fmt.Sprintf("%d of %d objects are %s", len(ids[next]), total, format)
+
+	ok, reason := enabled && c.IsTrue() && lost+len(ids[""]) == 0, "Enabling"
+	switch {
+	case lost > 0:
+		reason, state = "Objects Left", fmt.Sprintf("%s, Secret %s has no key for %d of them", state, name, lost)
+	case !enabled:
+		reason = "Disabling"
+	case ok:
+		reason = "Rotating"
+	}
+
+	final := util.BoolSwitch(enabled, "Wrapped", "Disabled")
+	done := c.Reason == final && c.Hash == next && keys.Active == next
+
+	if !propagated && !done {
+		return false, r.reportMetaEncryption(ctx, ok, reason, "%s. Waiting until all sidecars have the current Secret", state)
+	}
+
+	if len(left) > 0 {
+		if c.Reason != "Objects Left" {
+			// This also removes the hash, so the compaction below follows even if the Operator stops in between.
+			if err := r.reportMetaEncryption(ctx, ok, reason, "%s", state); err != nil {
 				return false, err
 			}
 		}
 
-		return true, r.reportMetaEncryption(ctx, true, "Wrapped", "%s", msg)
+		changed, err := store.Reseal(ctx, keys, left)
+		if err != nil {
+			r.log.Err(err).Warn("Some meta objects cannot be rewritten")
+
+			if changed == 0 {
+				return true, r.reportMetaEncryption(ctx, false, "Objects Left", "%s", state)
+			}
+		}
+
+		r.log.Int("objects", changed).Str("key", next).Info("Meta objects rewritten")
+
+		return false, nil
 	}
 
-	if n := countMetaObjects(ids) - plain; n > 0 {
-		return false, r.reportMetaEncryption(ctx, false, "Disabling", "%d objects are still wrapped, %d of them need a key that Secret %s does not have", n, lost, name)
+	if enabled && !done {
+		if err := store.Compact(ctx); err != nil {
+			return false, err
+		}
 	}
 
-	if !r.metaEncryption.propagated() {
-		return false, r.reportMetaEncryption(ctx, false, "Disabling", "Waiting until no sidecar wraps objects anymore")
+	msg := fmt.Sprintf("%d objects are %s", total, format)
+	if pods := metaPodsWithoutKey(cachedStatus.Pod().V1().ListSimple(), deployment, name, ""); enabled && len(pods) > 0 {
+		msg = fmt.Sprintf("%s. Restart these pods, their sidecar cannot read them: %s", msg, joinMetaPods(pods))
 	}
 
-	return true, r.reportMetaEncryption(ctx, false, "Disabled", "No object is wrapped")
+	return true, r.context.WithStatusUpdate(ctx, func(s *api.DeploymentStatus) bool {
+		// The hash is the key for which everything is done.
+		return s.Conditions.UpdateWithHash(api.ConditionTypeMetaEncrypted, enabled, final, msg, next)
+	})
 }
 
 func (r *Resources) reportMetaEncryption(ctx context.Context, ok bool, reason, format string, args ...any) error {
@@ -343,14 +420,24 @@ func (r *Resources) reportMetaEncryption(ctx context.Context, ok bool, reason, f
 	})
 }
 
-// setActiveMetaKey names the key for new objects. With an empty id the sidecars write the old format.
-func (r *Resources) setActiveMetaKey(ctx context.Context, cachedStatus inspectorInterface.Inspector, secret *core.Secret, id string) error {
+// setMetaKey changes one entry of the Secret. With an empty active entry the sidecars write the old format.
+func (r *Resources) setMetaKey(ctx context.Context, cachedStatus inspectorInterface.Inspector, secret *core.Secret, entry string, value []byte) error {
 	_, _, err := patcher.Patcher[*core.Secret](ctx, cachedStatus.SecretsModInterface().V1(), secret, meta.PatchOptions{}, func(in *core.Secret) []patch.Item {
-		return []patch.Item{patch.ItemAdd(patch.NewPath("data", pbImplMetaV1.SealActive), []byte(id))}
+		if len(in.Data) == 0 {
+			// This replaces all entries, so it must not apply when somebody has added a key in the meantime
+			return []patch.Item{
+				patch.ItemAdd(patch.NewPath("metadata", "resourceVersion"), in.GetResourceVersion()),
+				patch.ItemAdd(patch.NewPath("data"), map[string][]byte{entry: value}),
+			}
+		}
+
+		return []patch.Item{patch.ItemAdd(patch.NewPath("data", entry), value)}
 	})
 	if err != nil {
 		return err
 	}
+
+	r.log.Str("secret", secret.GetName()).Str("entry", entry).Info("Meta keys updated")
 
 	return errors.Reconcile()
 }
@@ -448,13 +535,4 @@ func joinMetaPods(names []string) string {
 	}
 
 	return goStrings.Join(names, ", ")
-}
-
-func countMetaObjects(ids map[string]int) int {
-	var n int
-	for _, c := range ids {
-		n += c
-	}
-
-	return n
 }

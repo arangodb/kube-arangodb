@@ -37,16 +37,16 @@ type Configuration struct {
 	Prefix string
 	TTL    time.Duration
 
-	// Seal returns the platform keys. Nil disables the platform layer.
-	Seal func() (SealKeys, error)
+	// Keys is the path to the mounted platform keys. Empty disables the platform layer.
+	Keys string
 }
 
 func (c Configuration) sealKeys() (SealKeys, error) {
-	if c.Seal == nil {
+	if c.Keys == "" {
 		return SealKeys{marker: true}, nil
 	}
 
-	return c.Seal()
+	return LoadSealKeys(c.Keys)
 }
 
 func (c Configuration) With(mods ...util.ModR[Configuration]) Configuration {

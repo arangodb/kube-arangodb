@@ -216,12 +216,12 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pb
 
 	if !plain {
 		keys, err := i.cfg.sealKeys()
-		if err != nil {
-			return nil, err
+		if err == nil {
+			nobj, err = keys.Seal(key, nobj)
 		}
-
-		if nobj, err = keys.Seal(key, nobj); err != nil {
-			return nil, status.Errorf(codes.FailedPrecondition, "Sealing failed: %v", err)
+		if err != nil {
+			// Callers take FailedPrecondition for a wrong revision and do not try again.
+			return nil, status.Errorf(codes.Unavailable, "Sealing failed: %v", err)
 		}
 	}
 
@@ -263,12 +263,12 @@ func (i *implementation) response(object *Object) (*pbMetaV1.ObjectResponse, err
 
 	keys, err := i.cfg.sealKeys()
 	if err != nil {
-		return nil, err
+		return nil, status.Errorf(codes.Unavailable, "Unsealing failed: %v", err)
 	}
 
 	obj, err := keys.Open(object.GetKey(), resp.GetObject())
 	if err != nil {
-		return nil, status.Errorf(codes.FailedPrecondition, "Unsealing failed: %v", err)
+		return nil, status.Errorf(codes.Unavailable, "Unsealing failed: %v", err)
 	}
 
 	resp.Object = obj
@@ -306,8 +306,8 @@ func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (*
 		return nil, err
 	}
 
-	// Move only what was checked
-	rev := util.OptionalType(req.Revision, source.GetRevision())
+	// Move only what was checked, a sealed object cannot be opened under another key
+	rev := util.FirstNotDefault(req.GetRevision(), source.GetRevision())
 
 	result, err := i.cache.Move(ctx, from, to, rev)
 	if err != nil {

@@ -38,7 +38,7 @@ const (
 	sealFormat    = "arangodb.com/meta-store/sealed/v1"
 	sealKeyLength = 32
 
-	// SealActive is the entry of the Secret that names the key for new objects. An empty one means not switched on yet.
+	// SealActive is the entry of the Secret that names the key for new objects. An empty one keeps the old format.
 	SealActive = "active"
 )
 
@@ -47,16 +47,19 @@ type SealKeys struct {
 	Active string
 	Keys   map[string][]byte
 
-	// marker tells a Secret that is not switched on yet from one without the active entry, which must not store secrets.
+	// marker tells a Secret that is not switched on yet from one without the active entry, which refuses objects with a secret.
 	marker bool
 }
 
 // LoadSealKeys reads the mounted Secret: one file per raw key, named by its id, plus the active marker.
 func LoadSealKeys(dir string) (SealKeys, error) {
 	for i := 0; ; i++ {
+		before, _ := os.Readlink(filepath.Join(dir, "..data"))
 		content, err := readSealKeys(dir)
-		// The kubelet drops the previous version of the Secret right after it switched ..data
-		if err == nil || i == 2 || !os.IsNotExist(err) {
+		after, _ := os.Readlink(filepath.Join(dir, "..data"))
+
+		// The kubelet deletes the files of the previous version one by one, right after it switched ..data
+		if before == after || i == 2 {
 			return NewSealKeys(content), err
 		}
 	}
@@ -76,10 +79,6 @@ func readSealKeys(dir string) (map[string][]byte, error) {
 	content := map[string][]byte{}
 
 	for _, f := range files {
-		if goStrings.HasPrefix(f.Name(), ".") {
-			continue
-		}
-
 		data, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		if err != nil {
 			return nil, err

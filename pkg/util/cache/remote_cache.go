@@ -110,6 +110,9 @@ func (r *remoteCache[T]) Put(ctx context.Context, key string, obj T) error {
 		return errors.Errorf("Invalid key in the object. Got %s, expected %s", k, key)
 	}
 
+	// Also after a conflict, the cached object has the wrong revision then.
+	defer r.cache.Invalidate(key)
+
 	client, err := r.collection.Get(ctx)
 	if err != nil {
 		return err
