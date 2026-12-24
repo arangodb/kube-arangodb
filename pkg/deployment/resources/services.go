@@ -549,11 +549,7 @@ func CreateServerServicePortsWithSidecars(amInspector generic.Inspector[*api.Ara
 	if am, ok := amInspector.GetSimple(am); ok {
 		if t := am.Status.Template; t != nil {
 			if p := t.PodSpec; p != nil {
-				for _, c := range p.Spec.Containers {
-					if c.Name == api.ServerGroupReservedContainerNameServer {
-						// It is already added.
-						continue
-					}
+				addPorts := func(c core.Container) {
 					for _, port := range c.Ports {
 						ports = append(ports, core.ServicePort{
 							Name:       port.Name,
@@ -562,6 +558,24 @@ func CreateServerServicePortsWithSidecars(amInspector generic.Inspector[*api.Ara
 							TargetPort: intstr.FromString(port.Name),
 						})
 					}
+				}
+
+				for _, c := range p.Spec.Containers {
+					if c.Name == api.ServerGroupReservedContainerNameServer {
+						// It is already added.
+						continue
+					}
+					addPorts(c)
+				}
+
+				// Native sidecars (init containers with the Always restart policy) keep running for the pod
+				// lifetime, so their ports (e.g. the integration sidecar external HTTP endpoint the gateway
+				// routes /_management to) must be exposed as well. Plain init containers are skipped.
+				for _, c := range p.Spec.InitContainers {
+					if !isNativeSidecar(&c) {
+						continue
+					}
+					addPorts(c)
 				}
 			}
 		}
