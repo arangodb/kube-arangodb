@@ -18,6 +18,7 @@
 - (Documentation) Promote the upgrade-version-check-v2 feature to Production (still disabled by default)
 - (Bugfix) Do not wait for the RBAC bootstrap on an unauthenticated deployment with the gateway sidecar enabled: RBAC does not apply without authentication and the sync could never succeed, so the deployment never became UpToDate/Ready
 - (Bugfix) Expose native sidecar ports (init containers with the Always restart policy) on the member Services, so the gateway can reach the integration sidecar external endpoint (/_management) when native-sidecars is enabled
+- (Bugfix) Do not add gateway members before a serving member runs the central services integration sidecar, so enabling the gateway on a running deployment rotates the serving members first instead of blocking on gateways that can not become ready
 - (Maintenance) Fix CVE-2026-37236: bump grpc-gateway to 2.29.0 and ignore the X-HTTP-Method-Override header on the HTTP gateway listeners
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)

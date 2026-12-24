@@ -65,12 +65,47 @@ func (r *Reconciler) createScaleMemberPlan(ctx context.Context, apiObject k8suti
 	plan = append(plan, r.createScalePlan(status, status.Members.SyncMasters, api.ServerGroupSyncMasters, 0, context)...)
 	plan = append(plan, r.createScalePlan(status, status.Members.SyncWorkers, api.ServerGroupSyncWorkers, 0, context)...)
 	if features.IsGatewayEnabled(spec) {
-		plan = append(plan, r.createScalePlan(status, status.Members.Gateways, api.ServerGroupGateways, spec.Gateways.GetCount(), context)...)
+		if len(status.Members.Gateways) < spec.Gateways.GetCount() && !centralServicesServing(spec, status, context) {
+			// The gateway integration sidecar is not ready until it reaches the central services, which run in
+			// the integration sidecar of the serving members. When the gateway is enabled on a running deployment,
+			// those members still have to be rotated to get that sidecar, and the rotation is planned only once the
+			// plan is empty, so adding gateways first would block on them forever. Rotate first, scale up afterwards.
+			r.planLogger.Str("role", api.ServerGroupGateways.AsRole()).Info("Gateway scale up is waiting for the central services")
+		} else {
+			plan = append(plan, r.createScalePlan(status, status.Members.Gateways, api.ServerGroupGateways, spec.Gateways.GetCount(), context)...)
+		}
 	} else {
 		plan = append(plan, r.createScalePlan(status, status.Members.Gateways, api.ServerGroupGateways, 0, context)...)
 	}
 
 	return plan
+}
+
+// centralServicesServing reports whether the central services, needed by the gateway integration sidecar, are
+// served: always when the gateway sidecar is disabled, otherwise when a serving member has a ready pod with the
+// integration sidecar.
+func centralServicesServing(spec api.DeploymentSpec, status api.DeploymentStatus, context PlanBuilderContext) bool {
+	if !status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
+		return true
+	}
+
+	for _, m := range status.Members.MembersOfGroup(spec.GetMode().ServingGroup()) {
+		cache, ok := context.ACS().ClusterCache(m.ClusterID)
+		if !ok {
+			continue
+		}
+
+		pod, ok := cache.Pod().V1().GetSimple(m.Pod.GetName())
+		if !ok {
+			continue
+		}
+
+		if pod.GetLabels()[k8sutil.LabelKeyArangoSidecar] == "yes" && k8sutil.IsPodReady(pod) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // createScalePlan creates a scaling plan for a single server group
