@@ -150,6 +150,9 @@ func (i *implementation) Get(ctx context.Context, req *pbMetaV1.ObjectRequest) (
 
 	obj, err := i.response(object)
 	if err != nil {
+		// The copy in memory can still need a key that is gone, the next call reads the stored object
+		i.cache.Invalidate(ctx, key)
+
 		return nil, err
 	}
 

@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
@@ -132,6 +133,37 @@ func Test_Seal(t *testing.T) {
 	requireGet("before", "1", secret)
 	require.NoError(t, set("plain", "5", nil))
 	requireGet("plain", "5", nil)
+}
+
+func Test_Seal_StaleCache(t *testing.T) {
+	ctx := t.Context()
+	keys := NewSealKeys(map[string][]byte{"k1": bytes.Repeat([]byte{1}, 32), "k2": bytes.Repeat([]byte{2}, 32)})
+	object, err := tokenSecret().Encrypt(mustAny(t, "1"))
+	require.NoError(t, err)
+	sealed := func(id string) *Object {
+		keys.Active = id
+		o, err := keys.Seal("a", object)
+		require.NoError(t, err)
+		return &Object{Key: "a", Object: ObjectProto{Object: o}}
+	}
+
+	store := &staleCache{RemoteCache: tcache.NewRemoteCache[*Object](), stale: sealed("k1")}
+	require.NoError(t, store.Put(ctx, "a", sealed("k2")))
+
+	// k1 was removed after the rotation
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "k2"), keys.Keys["k2"], 0o600))
+	client := Client(t, store, ctx, func(c Configuration) Configuration {
+		c.Keys = dir
+		return c
+	})
+
+	_, err = client.Get(ctx, &pbMetaV1.ObjectRequest{Key: "a", Secret: tokenSecret()})
+	require.EqualError(t, err, `rpc error: code = Unavailable desc = Unsealing failed: Platform key "k1" is not available`)
+
+	resp, err := client.Get(ctx, &pbMetaV1.ObjectRequest{Key: "a", Secret: tokenSecret()})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(mustAny(t, "1"), resp.GetObject()))
 }
 
 // Test_LoadSealKeys_Update reads the folder while the kubelet replaces the Secret: ..data is switched, the links next to it are not.

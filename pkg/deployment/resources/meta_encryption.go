@@ -308,7 +308,7 @@ func (r *Resources) ensureMetaEncryption(ctx context.Context, cachedStatus inspe
 
 	// The sidecars can write the old format at any time. This is also the way out when they cannot store an object with this
 	// entry, or when the customer or an earlier deployment filled it in, because a key needs the checks below first.
-	if _, err := keys.Seal("", &anypb.Any{}); err != nil || (keys.Active != "" && (!enabled || !known)) {
+	if _, err := keys.Seal("", &anypb.Any{}); err != nil || (keys.Active != "" && (!enabled || !known || c.Reason == "Disabled")) {
 		return false, r.setMetaKey(ctx, cachedStatus, secret, pbImplMetaV1.SealActive, []byte{})
 	}
 

@@ -640,6 +640,9 @@ func Test_MetaEncryption_Flow(t *testing.T) {
 		before := m.deleteSecret()
 		m.requireCondition(core.ConditionFalse, "Disabled", "4 objects are in the old format")
 		require.Empty(t, metaKeysSecret("db", m.ctx.GetStatus(), m.cache()))
+
+		// The customer restores a copy from the time when the key was active
+		before.Data[pbImplMetaV1.SealActive] = []byte(id)
 		m.createSecret(before.Data)
 	})
 
@@ -1082,6 +1085,12 @@ func Test_MetaEncryption_CentralVolume(t *testing.T) {
 	require.Nil(t, volume(), "without central services the member does not serve Meta V1")
 	central(true)
 	require.Equal(t, &core.Volume{Name: "meta-encryption", VolumeSource: core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: metaTestSecret}}}, volume())
+
+	c, volumes, err := member.createServingSidecarExporter()
+	require.NoError(t, err)
+	require.Contains(t, c.Command, "--meta.v1.keys=/secrets/meta-encryption")
+	require.Contains(t, c.VolumeMounts, core.VolumeMount{Name: "meta-encryption", MountPath: "/secrets/meta-encryption", ReadOnly: true})
+	require.Contains(t, volumes, *volume())
 
 	require.NoError(t, m.client.Kubernetes().CoreV1().Secrets("ns").Delete(t.Context(), metaTestSecret, meta.DeleteOptions{}))
 	require.Equal(t, &core.Volume{Name: "meta-encryption", VolumeSource: core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: metaTestSecret, Optional: util.NewType(true)}}}, volume())
