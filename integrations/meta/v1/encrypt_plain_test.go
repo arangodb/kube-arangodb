@@ -192,7 +192,9 @@ func (s *staleCache) Get(ctx context.Context, key string) (*Object, bool, error)
 }
 
 func (s *staleCache) Invalidate(ctx context.Context, key string) {
-	s.stale = nil
+	if s.stale != nil && s.stale.Key == key {
+		s.stale = nil
+	}
 }
 
 func Test_Encrypted_WithoutSecret_StaleCache(t *testing.T) {

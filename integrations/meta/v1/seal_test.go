@@ -142,19 +142,19 @@ func Test_Seal_StaleCache(t *testing.T) {
 	require.NoError(t, err)
 	sealed := func(id string) *Object {
 		keys.Active = id
-		o, err := keys.Seal("a", object)
+		o, err := keys.Seal("pre_a", object)
 		require.NoError(t, err)
-		return &Object{Key: "a", Object: ObjectProto{Object: o}}
+		return &Object{Key: "pre_a", Object: ObjectProto{Object: o}}
 	}
 
 	store := &staleCache{RemoteCache: tcache.NewRemoteCache[*Object](), stale: sealed("k1")}
-	require.NoError(t, store.Put(ctx, "a", sealed("k2")))
+	require.NoError(t, store.Put(ctx, "pre_a", sealed("k2")))
 
 	// k1 was removed after the rotation
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "k2"), keys.Keys["k2"], 0o600))
 	client := Client(t, store, ctx, func(c Configuration) Configuration {
-		c.Keys = dir
+		c.Prefix, c.Keys = "pre", dir
 		return c
 	})
 

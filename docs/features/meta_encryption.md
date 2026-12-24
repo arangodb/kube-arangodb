@@ -35,7 +35,7 @@ The flag applies to all ArangoDeployments. Every pod with a sidecar that serves 
 
 The keys are in the Secret `<deployment>-meta-encryption`. Every entry is a key of 32 bytes, and the entry `active`, which the Operator maintains, names the key for new objects. Every object stores the name of its key, so several keys can be in use at the same time.
 
-The Operator creates the Secret and never deletes it or any key in it, also not when the ArangoDeployment is deleted. Without their key the objects cannot be read, also not from a backup of the database. Save a copy of the Secret when it is created and after every rotation, and keep it in a different place than the backups. Before you restore a backup into another ArangoDeployment, add the old keys to its Secret. If the feature is off there, create the Secret with the old keys, and the Operator writes the old format back after the restore.
+The Operator creates the Secret and never deletes it or any key in it, also not when the ArangoDeployment is deleted. Without their key the objects cannot be read, also not from a backup of the database. Save a copy of the Secret when it is created and after every rotation, and keep it in a different place than the backups. Before you restore a backup into another ArangoDeployment, add the old keys without the entry `active` to its Secret. If the feature is off there, create the Secret with the old keys, and the Operator writes the old format back after the restore.
 
 Do not delete the Secret before the condition is `Disabled`, and never change the value of a key, add a new key instead. A tool that manages the Secret has to keep the entry `active` and all keys.
 
@@ -65,9 +65,11 @@ The condition `MetaEncrypted` of the ArangoDeployment shows the state:
 | False | Waiting For Profiles | New pods do not get the key yet. If this stays, check that the Operator runs with `--operator.scheduler` and that `spec.integration.sidecar.image` does not name another image |
 | False | Enabling | The sidecars are changing over to the new format |
 | False | Objects Left | Some objects cannot be moved to the newest key. If their key is not in the Secret, add it. The log of the Operator has the errors |
-| False | Key Missing | The Secret is gone while objects need it, restore it. Running pods still have the keys, do not restart them before that. New pods with a sidecar that serves Meta V1 start only when the Secret is back |
+| False | Key Missing | The Secret is gone while objects need it, restore it as described below |
 | False | Key Invalid | The newest key does not have 32 bytes, or the Secret has no key |
 | False | Disabling, Disabled | The old format is being written back, or is back everywhere |
+
+If the Secret is gone, the running pods still have the keys. Do not restart them before the Secret is back. First compare your copy with the folder `/secrets/meta-encryption` in the sidecar of a running pod and add the keys that your copy does not have, because the restored Secret replaces the keys in the pods. New ArangoDB pods start without the keys, other new pods with a sidecar that serves Meta V1 wait for the Secret.
 
 If the message under `Enabling`, `Rotating` or `Disabling` does not change for more than 10 minutes, check the log of the Operator.
 
