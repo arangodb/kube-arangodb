@@ -46,9 +46,9 @@ kubectl get arangodeployment <name> -o jsonpath='{.status.conditions}' | \
 ### What happens if RBAC is enabled but no policies exist?
 
 All requests are **denied** (deny-by-default). You must create at least one
-policy and role to grant access. Since 1.5.0 RBAC is enforced by default; to
-avoid lockouts while you write policies, start in `central-permissive` mode
-(`--deployment.feature.rbac-enforced=false` on the operator).
+policy and role to grant access. Since 1.5.0 RBAC is enforced as soon as `central-services`
+is enabled; to avoid lockouts while you write policies, start in
+`central-permissive` mode (`--deployment.feature.rbac-enforced=false` on the operator).
 
 ### Can I use RBAC without authentication?
 

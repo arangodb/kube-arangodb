@@ -36,27 +36,29 @@ RBAC requires all of the following on the `ArangoDeployment`:
 
 ## Step 1 — Turn on the feature flags
 
-RBAC is controlled by operator feature flags (all depend on gateway integration). Since 1.5.0 `central-services` and `rbac-enforced` are enabled by default, so RBAC is **enforced** out of the box:
+RBAC is controlled by operator feature flags (all depend on gateway integration). RBAC is off by default (`central-services` is off). Since 1.5.0 `rbac-enforced` is enabled by default, so once you turn on `central-services` RBAC is **enforced**:
 
 | Flag | Default | What it does |
 |---|---|---|
-| [`--deployment.feature.central-services`](../../features/central_services.md) | on | Starts the central authorization service in the sidecar (RBAC in *permissive* mode). |
+| [`--deployment.feature.central-services`](../../features/central_services.md) | off | Starts the central authorization service in the sidecar, which turns RBAC on. |
 | [`--deployment.feature.rbac-enforced`](../../features/enforced_rbac.md) | on | Switches from *permissive* to *enforced* — denied requests are blocked. Set it to `false` to run in *permissive* mode. |
 | [`--deployment.feature.rbac-coredb`](../../features/rbac_coredb.md) | off | Extends enforcement to the **database core** (see [below](#core-database-enforcement-core-rbac)). Requires the two flags above. |
 
-Set them on the **operator** (not the deployment). For example, to start in *permissive* mode, via Helm values:
+Set them on the **operator** (not the deployment), via Helm values:
 
 ```yaml
 operator:
   args:
-    - "--deployment.feature.rbac-enforced=false"
+    - "--deployment.feature.central-services=true"
 ```
 
 or with `--set`:
 
 ```bash
 helm upgrade --install kube-arangodb arangodb/kube-arangodb \
-  --set "operator.args={--deployment.feature.rbac-enforced=false}"
+  --set "operator.args={--deployment.feature.central-services=true}"
+
+To start in *permissive* mode instead, also add `--deployment.feature.rbac-enforced=false`.
 ```
 
 ## Step 2 — Roll out safely (permissive → enforced)
@@ -65,13 +67,13 @@ The mode is chosen automatically from the flags you enabled:
 
 | `central-services` | `rbac-enforced` | Mode | Behavior |
 |---|---|---|---|
-| off | – | `always` | No authorization — every request is allowed (`--deployment.feature.central-services=false`). |
+| off | – | `always` | No authorization — every request is allowed (the default). |
 | on | off | `central-permissive` | Policies are **evaluated and denials logged**, but nothing is blocked - except minting tokens and managing RBAC, see the note below. |
 | on | on | `central` | **Enforced** — denied requests are rejected. |
 
 Recommended rollout:
 
-1. **Start permissive.** Set `rbac-enforced=false` (see above). Exercise your workloads and watch the logs for
+1. **Start permissive.** Enable `central-services` with `rbac-enforced=false` (see above). Exercise your workloads and watch the logs for
    denials (see [Verify](#verify-its-working)). Fix your [roles and policies](policies.md) and
    [bindings](user_bindings.md) until the denials stop.
 2. **Enforce.** Remove the `rbac-enforced=false` override (enforced is the default). Denied requests are now blocked.
