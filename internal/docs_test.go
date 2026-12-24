@@ -44,7 +44,6 @@ import (
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication"
 	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
-	storageApi "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 )
@@ -320,15 +319,6 @@ func Test_GenerateAPIDocs(t *testing.T) {
 					"scheduler/v1/pod",
 					"scheduler/v1/pod/resources",
 					"scheduler/v1/policy",
-				},
-			},
-		},
-		"storage": map[string]inputPackage{
-			"v1alpha": {
-				Types: inputPackageTypes{
-					"ArangoLocalStorage.V1Alpha": {
-						"Spec": storageApi.ArangoLocalStorage{}.Spec,
-					},
 				},
 			},
 		},

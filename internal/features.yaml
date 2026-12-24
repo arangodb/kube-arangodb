@@ -579,14 +579,6 @@ features:
     releases:
       - operatorVersion: 1.4.2
         state: Production
-  - name: Local Storage Pass Reclaim Policy
-    doc: docs/features/local_storage_pass_reclaim_policy.md
-    flag: --deployment.feature.local-storage.pass-reclaim-policy
-    enabled: false
-    remarks: "[LocalStorage] Uses the ReclaimPolicy of the StorageClass instead of the hardcoded Retain"
-    releases:
-      - operatorVersion: 1.2.29
-        state: Production
   - name: Core RBAC
     doc: docs/features/rbac_coredb.md
     flag: --deployment.feature.rbac-coredb

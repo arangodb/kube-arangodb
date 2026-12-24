@@ -6,14 +6,12 @@ The ArangoDB Kubernetes Operator (`kube-arangodb`) is a set of operators
 that you deploy in your Kubernetes cluster to:
 - Manage deployments of the [ArangoDB database](https://arangodb.com/)
 - Manage backups
-- Provide `PersistentVolumes` on local storage of your nodes for optimal storage performance.
 - Configure ArangoDB Datacenter-to-Datacenter Replication
 
 Each of these uses involves a different custom resource:
 - Use an [ArangoDeployment](docs/deployment-resource-reference.md) resource to create an ArangoDB database deployment.
 - Use an [ArangoMember](docs/api/ArangoMember.V1.md) resource to observe and adjust individual deployment members.
 - Use an [ArangoBackup](docs/backup-resource.md) and [ArangoBackupPolicy](docs/backuppolicy-resource.md) resources to create ArangoDB backups.
-- Use an [ArangoLocalStorage](docs/storage-resource.md) resource to provide local `PersistentVolumes` for optimal I/O performance.
 - Use an [ArangoPlatformChart](docs/arango-platform-chart-resource.md) and [ArangoProfile](docs/arango-profile-resource.md) resources to customize [ArangoDB Platform](docs/platform.md) deployments.
 
 Continue with [Using the ArangoDB Kubernetes Operator](docs/using-the-operator.md)
@@ -129,7 +127,6 @@ covers individual newer features separately.
 | [Version Check V2](docs/features/version_check_v2.md) | 1.2.31 | 1.2.31 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.upgrade-version-check-v2 | Enable initContainer with pre version check based by Operator |
 | [Operator Ephemeral Volumes](docs/features/ephemeral_volumes.md) | 1.2.31 | 1.2.2 | >= 3.8.0 | Any | Community, Enterprise | Beta | False | --deployment.feature.ephemeral-volumes | N/A |
 | [Agency Poll](docs/features/agency_poll.md) | 1.2.30 | 1.2.30 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.agency-poll | Enable Agency Poll for Enterprise deployments |
-| [Local Storage Pass Reclaim Policy](docs/features/local_storage_pass_reclaim_policy.md) | 1.2.29 | 1.2.29 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.local-storage.pass-reclaim-policy | [LocalStorage] Uses the ReclaimPolicy of the StorageClass instead of the hardcoded Retain |
 | [Local Volume Replacement Check](docs/features/local_volume_replacement_check.md) | 1.2.28 | 1.2.28 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.local-volume-replacement-check | Replace volume for local-storage if volume is unschedulable (ex. node is gone) |
 | [Force Rebuild Out Synced Shards](docs/features/rebuild_out_synced_shards.md) | 1.2.27 | 1.2.27 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.force-rebuild-out-synced-shards | It should be used only if user is aware of the risks. |
 | [Spec Default Restore](docs/features/deployment_spec_defaults.md) | 1.2.25 | 1.2.21 | >= 3.8.0 | Any | Community, Enterprise | Beta | True | --deployment.feature.deployment-spec-defaults-restore | If set to False Operator will not change ArangoDeployment Spec |
@@ -215,7 +212,6 @@ Flags:
       --deployment.feature.init-containers-copy-resources         Copy resources spec to built-in init containers if they are not specified - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.init-containers-upscale-resources      Copy resources spec to built-in init containers if they are not specified or lower - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.jwt-asymmetric-key                     Uses Asymmetric Key as a default in ArangoDB - Required ArangoDB >= 3.12.8
-      --deployment.feature.local-storage.pass-reclaim-policy      [LocalStorage] Pass ReclaimPolicy from StorageClass instead of using hardcoded Retain - Required ArangoDB >= 3.8.0
       --deployment.feature.local-volume-replacement-check         Replace volume for local-storage if volume is unschedulable (ex. node is gone) - Required ArangoDB >= 3.8.0
       --deployment.feature.native-sidecars                        Run the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready - Required ArangoDB >= 3.8.0
       --deployment.feature.platform-workflow-discovery            Defines if the operator discovers existing platform service Helm releases by label and creates a chart-less ArangoPlatformWorkflow for each - Required ArangoDB >= 3.8.0 (default true)
@@ -247,7 +243,7 @@ Flags:
       --kubernetes.qps float32                                    Number of queries per second for k8s API. If set to 0 or less, API calls won't be throttled (default 32)
       --leader.label.skip                                         Skips Leader Label for the Pod
       --log.format string                                         Set log format. Allowed values: 'pretty', 'JSON'. If empty, default format is used (default "pretty")
-      --log.level stringArray                                     Set log levels in format <level> or <logger>=<level>. Possible loggers: action, agency, arangod-request, assertion, authz-pool-client, backup-operator, backup-policy-operator, chaos-monkey, cli-utils, collector, connector-v1, crd, deployment, deployment-ci, deployment-reconcile, deployment-resilience, deployment-resources, deployment-storage, deployment-storage-pc, deployment-storage-service, generic-parent-operator, grpc-service, helm, http, inspector, integration-authn-v1, integration-authorization-v1, integration-config-v1, integration-debug-output-v1, integration-envoy-auth-v3, integration-envoy-auth-v3-impl-auth-bearer, integration-envoy-auth-v3-impl-auth-cookie, integration-envoy-auth-v3-impl-auth-custom-alb, integration-envoy-auth-v3-impl-custom-openid, integration-envoy-auth-v3-impl-pass-mode, integration-envoy-config-v1, integration-events-v1, integration-meta-v1, integration-pong-v1, integration-scheduler-v2, integration-shutdown-v1, integration-storage-v1-s3, integration-storage-v2, integrations, k8s-client, kubernetes, kubernetes-access, kubernetes-admission, kubernetes-client, kubernetes-informer, monitor, networking-route-operator, operator, operator-v2, operator-v2-event, operator-v2-worker, panics, permission-role-group-binding-operator, permission-role-user-binding-operator, permission-token-operator, permission-token-webhook, platform-chart-operator, platform-link-operator, platform-pod-shutdown, platform-service-operator, platform-storage-operator, platform-workflow-operator, pod_compare, root, root-event-recorder, scheduler-batchjob-operator, scheduler-cronjob-operator, scheduler-deployment-operator, scheduler-pod-operator, scheduler-profile-operator, sidecar, sidecar-authz, sidecar-authz-pool, sidecar-service-client-authentication, webhook (default [info])
+      --log.level stringArray                                     Set log levels in format <level> or <logger>=<level>. Possible loggers: action, agency, arangod-request, assertion, authz-pool-client, backup-operator, backup-policy-operator, chaos-monkey, cli-utils, collector, connector-v1, crd, deployment, deployment-ci, deployment-reconcile, deployment-resilience, deployment-resources, generic-parent-operator, grpc-service, helm, http, inspector, integration-authn-v1, integration-authorization-v1, integration-config-v1, integration-debug-output-v1, integration-envoy-auth-v3, integration-envoy-auth-v3-impl-auth-bearer, integration-envoy-auth-v3-impl-auth-cookie, integration-envoy-auth-v3-impl-auth-custom-alb, integration-envoy-auth-v3-impl-custom-openid, integration-envoy-auth-v3-impl-pass-mode, integration-envoy-config-v1, integration-events-v1, integration-meta-v1, integration-pong-v1, integration-scheduler-v2, integration-shutdown-v1, integration-storage-v1-s3, integration-storage-v2, integrations, k8s-client, kubernetes, kubernetes-access, kubernetes-admission, kubernetes-client, kubernetes-informer, monitor, networking-route-operator, operator, operator-v2, operator-v2-event, operator-v2-worker, panics, permission-role-group-binding-operator, permission-role-user-binding-operator, permission-token-operator, permission-token-webhook, platform-chart-operator, platform-link-operator, platform-pod-shutdown, platform-service-operator, platform-storage-operator, platform-workflow-operator, pod_compare, root, root-event-recorder, scheduler-batchjob-operator, scheduler-cronjob-operator, scheduler-deployment-operator, scheduler-pod-operator, scheduler-profile-operator, sidecar, sidecar-authz, sidecar-authz-pool, sidecar-service-client-authentication, webhook (default [info])
       --log.sampling                                              If true, operator will try to minimize duplication of logging events (default true)
       --log.stdout                                                If true, operator will log to the stdout (default true)
       --memory-limit uint                                         Define memory limit for hard shutdown and the dump of goroutines. Used for testing
@@ -260,7 +256,6 @@ Flags:
       --operator.reconciliation.retry.count int                   Count of retries during Object Update operations in the Reconciliation loop (default 25)
       --operator.reconciliation.retry.delay duration              Delay between Object Update operations in the Reconciliation loop (default 1s)
       --operator.scheduler                                        Enable to run the Scheduler operator
-      --operator.storage                                          Enable to run the ArangoLocalStorage operator
       --operator.version                                          Enable only version endpoint in Operator
       --reconciliation.delay duration                             Delay between reconciliation loops (<= 0 -> Disabled)
       --shutdown.delay duration                                   The delay before running shutdown handlers (default 2s)
@@ -300,16 +295,12 @@ running ArangoDB deployments.
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/arango-crd.yaml
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/arango-deployment.yaml
-# To use `ArangoLocalStorage`, also run
-kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/arango-storage.yaml
 ```
 
 ##### Enterprise Edition
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/enterprise-crd.yaml
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/enterprise-deployment.yaml
-# To use `ArangoLocalStorage`, also run
-kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/enterprise-storage.yaml
 ```
 
 ### Installation of latest release using kustomize
@@ -359,15 +350,11 @@ helm repo add kube-arangodb https://arangodb.github.io/kube-arangodb
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm install --generate-name kube-arangodb/kube-arangodb
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name kube-arangodb/kube-arangodb --set "operator.features.storage=true"
 ```
 
 ##### Enterprise Edition
 ```bash
 helm install --generate-name kube-arangodb/kube-arangodb-enterprise
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name kube-arangodb/kube-arangodb-enterprise --set "operator.features.storage=true"
 ```
 
 #### From Chart Release
@@ -376,16 +363,12 @@ helm install --generate-name kube-arangodb/kube-arangodb-enterprise --set "opera
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 ##### Enterprise Edition
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 #### Supporting charts
@@ -412,16 +395,12 @@ helm upgrade --install kube-arangodb-1-1696919877 https://github.com/arangodb/ku
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 ##### Enterprise Edition
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 ## Building
@@ -429,6 +408,4 @@ helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases
 ```bash
 DOCKERNAMESPACE=<your dockerhub account> make
 kubectl apply -f manifests/arango-deployment-dev.yaml
-# To use `ArangoLocalStorage`, also run
-kubectl apply -f manifests/arango-storage-dev.yaml
 ```

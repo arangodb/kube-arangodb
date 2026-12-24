@@ -80,24 +80,20 @@ EOF
 
 ## Create PV and PVC
 
-1. We need to create ArangoLocalStorage first:
+1. We need to create the `my-local-ssd` StorageClass first:
 
     ```yaml
     cat <<EOF | kubectl apply -f -
-    apiVersion: "storage.arangodb.com/v1alpha"
-    kind: "ArangoLocalStorage"
+    apiVersion: storage.k8s.io/v1
+    kind: StorageClass
     metadata:
-      name: "local-storage"
-    spec:
-      storageClass:
-        name: my-local-ssd
-        isDefault: true
-      localPath:
-      - /mnt/data
+      name: my-local-ssd
+    provisioner: kubernetes.io/no-provisioner
+    volumeBindingMode: WaitForFirstConsumer
     EOF
     ```
 
-3. Now create PV and PVC for every directory listed above
+2. Now create PV and PVC for every directory listed above
 
     - **Agents** - here is an example for `AGNT-pntg5yc8`(`f9rs2htwc9e0bzme` directory)
 

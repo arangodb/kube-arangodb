@@ -50,8 +50,6 @@ import (
 	fakeschedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1alpha1/fake"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1beta1"
 	fakeschedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1beta1/fake"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/storage/v1alpha"
-	fakestoragev1alpha "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/storage/v1alpha/fake"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
@@ -188,9 +186,4 @@ func (c *Clientset) SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Inter
 // SchedulerV1beta1 retrieves the SchedulerV1beta1Client
 func (c *Clientset) SchedulerV1beta1() schedulerv1beta1.SchedulerV1beta1Interface {
 	return &fakeschedulerv1beta1.FakeSchedulerV1beta1{Fake: &c.Fake}
-}
-
-// StorageV1alpha retrieves the StorageV1alphaClient
-func (c *Clientset) StorageV1alpha() storagev1alpha.StorageV1alphaInterface {
-	return &fakestoragev1alpha.FakeStorageV1alpha{Fake: &c.Fake}
 }

@@ -31,8 +31,6 @@ operator:
   threads: 8
   features:
     deployment: true
-    storage: false
-    storageCRD: true
     backup: false
     k8sToK8sClusterSync: false
     networking: true
