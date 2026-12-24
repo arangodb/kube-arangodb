@@ -67,7 +67,7 @@ The mode is chosen automatically from the flags you enabled:
 | `central-services` | `rbac-enforced` | Mode | Behavior |
 |---|---|---|---|
 | off | – | `always` | No authorization — every request is allowed. |
-| on | off | `central-permissive` | Policies are **evaluated and denials logged**, but nothing is blocked - except minting tokens and managing RBAC, see the note below. |
+| on | off | `central-permissive` | Policies are **evaluated and denials logged**, but nothing is blocked - except minting tokens, managing RBAC and Meta calls that carry a secret, see the note below. |
 | on | on | `central` | **Enforced** — denied requests are rejected. |
 
 Recommended rollout:
@@ -81,10 +81,12 @@ Recommended rollout:
 > **Heads-up:** `central-permissive` mode relaxes authorization for ordinary requests only. Two things
 > stay enforced in every mode, because being allowed them would let a caller become any user or rewrite
 > the rules before they are enforced: **minting tokens** (`authentication:CreateToken`) and the **RBAC
-> management API** (`rbac:*`) always require a valid token and the matching permission. A server token
-> and the built-in `root` binding have both; anyone else needs a grant. The other central services still
-> accept a request **without** a token in permissive mode (it is evaluated as `system:anonymous` and
-> allowed), so don't treat permissive mode as secure.
+> management API** (`rbac:*`) always require a valid token and the matching permission. **Meta calls that
+> carry a secret** (`meta:GetKey`, `meta:UpdateKey`, `meta:DeleteKey`) require both in permissive mode too.
+> A server token and the built-in `root` binding have both; anyone else needs a grant. The services of the
+> ArangoDB Platform come with theirs since release 4.3.0. Other requests to the central services are still
+> accepted **without** a token in permissive mode (they are evaluated as `system:anonymous` and allowed),
+> so don't treat permissive mode as secure.
 
 ## Core database enforcement (core-rbac)
 

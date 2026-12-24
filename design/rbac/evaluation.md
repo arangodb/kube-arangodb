@@ -130,9 +130,9 @@ for the authorization integration (see
 The authorization integration runs in `always` mode unless `central-services`
 is enabled and the gateway sidecar is enabled for the deployment.
 
-The management API of the sidecar is always authorized strictly in `central`
-and `central-permissive` mode; permissive mode applies to evaluations and to the
-pool streams only.
+The management API of the sidecar, minting tokens and Meta calls that carry a
+secret are always authorized strictly in `central` and `central-permissive` mode;
+permissive mode applies to other evaluations and to the pool streams only.
 
 The mode cannot be changed at runtime - changing it requires a pod restart
 (the operator updates the sidecar container args and the pod is recreated).

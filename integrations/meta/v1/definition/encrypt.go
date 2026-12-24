@@ -40,6 +40,10 @@ func (o *ObjectSecret) Encrypt(in *anypb.Any) (*anypb.Any, error) {
 		return t.Encrypt(in)
 	}
 
+	if IsEncryptedObject(in) {
+		return nil, errors.Errorf("Object encrypted, but secret is missing")
+	}
+
 	return in, nil
 }
 

@@ -174,6 +174,14 @@ func (i *implementation) GetBatch(ctx context.Context, request *pbMetaV1.ObjectB
 func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pbMetaV1.ObjectResponse, error) {
 	key := i.cfg.Key(req.GetKey())
 
+	plain := req.GetSecret().GetToken() == nil
+
+	if plain {
+		if _, err := i.getPlain(ctx, req.GetKey()); err != nil && status.Code(err) != codes.NotFound {
+			return nil, err
+		}
+	}
+
 	var objMeta ObjectMeta
 
 	objMeta.Updated = meta.Now()
@@ -210,6 +218,10 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pb
 		return nil, err
 	}
 
+	if plain {
+		return i.getPlain(ctx, req.GetKey())
+	}
+
 	nObj, exists, err := i.cache.Get(ctx, key)
 	if err != nil {
 		return nil, err
@@ -224,6 +236,12 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pb
 
 func (i *implementation) Delete(ctx context.Context, req *pbMetaV1.ObjectRequest) (*pbSharedV1.Empty, error) {
 	key := i.cfg.Key(req.GetKey())
+
+	if req.GetSecret().GetToken() == nil {
+		if _, err := i.getPlain(ctx, req.GetKey()); err != nil {
+			return nil, err
+		}
+	}
 
 	removed, err := i.cache.Remove(ctx, key)
 	if err != nil {
@@ -241,7 +259,15 @@ func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (*
 	from := i.cfg.Key(req.GetSource())
 	to := i.cfg.Key(req.GetDestination())
 
-	result, err := i.cache.Move(ctx, from, to, util.OptionalType(req.Revision, ""))
+	source, err := i.getPlain(ctx, req.GetSource())
+	if err != nil {
+		return nil, err
+	}
+
+	// Move only what was checked
+	rev := util.OptionalType(req.Revision, source.GetRevision())
+
+	result, err := i.cache.Move(ctx, from, to, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -250,21 +276,21 @@ func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (*
 	case cache.MoveResultSourceNotFound:
 		return nil, status.Errorf(codes.NotFound, "Key %s not found", from)
 	case cache.MoveResultRevisionConflict:
-		return nil, status.Errorf(codes.FailedPrecondition, "Key %s cannot be moved with revision %s", from, req.GetRevision())
+		return nil, status.Errorf(codes.FailedPrecondition, "Key %s cannot be moved with revision %s", from, rev)
 	case cache.MoveResultDestinationExists:
 		return nil, status.Errorf(codes.AlreadyExists, "Key %s already exists", to)
 	}
 
-	nObj, exists, err := i.cache.Get(ctx, to)
-	if err != nil {
-		return nil, err
-	}
+	return i.getPlain(ctx, req.GetDestination())
+}
 
-	if !exists {
-		return nil, status.Errorf(codes.NotFound, "Key %s not found", to)
-	}
+// getPlain reads an object for a request without a secret. Get refuses an encrypted one, so such a request
+// cannot change, delete or move it either.
+func (i *implementation) getPlain(ctx context.Context, key string) (*pbMetaV1.ObjectResponse, error) {
+	// An object with a TTL can be cached
+	i.cache.Invalidate(ctx, i.cfg.Key(key))
 
-	return nObj.AsResponse(), nil
+	return i.Get(ctx, &pbMetaV1.ObjectRequest{Key: key})
 }
 
 func (i *implementation) List(req *pbMetaV1.ListRequest, server pbMetaV1.MetaV1_ListServer) error {

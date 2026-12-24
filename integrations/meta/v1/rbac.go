@@ -24,6 +24,8 @@ import (
 	"context"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
 	pbMetaV1 "github.com/arangodb/kube-arangodb/integrations/meta/v1/definition"
@@ -51,23 +53,46 @@ const (
 type rbac struct {
 	Interface
 
-	authz pbImplAuthorizationV1Shared.Evaluator
+	authz  pbImplAuthorizationV1Shared.Evaluator
+	strict pbImplAuthorizationV1Shared.Evaluator
 }
 
 var _ Interface = &rbac{}
 
-// WithRBAC wraps the given MetaV1 integration with RBAC enforcement backed by the authorization evaluator
-// provided in the context (AuthZClientPlugin).
+// WithRBAC wraps the given MetaV1 integration with RBAC enforcement backed by the authorization evaluators
+// provided in the context (AuthZClientPlugin and AuthZClientStrictPlugin).
 func WithRBAC(ctx context.Context, in Interface) (Interface, error) {
 	authz, ok := utilConstantsContext.AuthZClientPlugin.Get(ctx)
 	if !ok {
 		return nil, errors.Errorf("Unable to get AuthZ Client Plugin")
 	}
 
+	strict, ok := utilConstantsContext.AuthZClientStrictPlugin.Get(ctx)
+	if !ok {
+		return nil, errors.Errorf("Unable to get AuthZ Client Strict Plugin")
+	}
+
 	return &rbac{
 		Interface: in,
 		authz:     authz,
+		strict:    strict,
 	}, nil
+}
+
+// authorize authorizes a call that carries a secret with the strict evaluator, so it stays enforced even
+// while RBAC runs in permissive mode, like minting a token. Other calls follow the configured mode.
+func (r *rbac) authorize(ctx context.Context, secret *pbMetaV1.ObjectSecret, action, key string) error {
+	identity, authz := authenticator.GetIdentity(ctx), r.authz
+
+	if secret != nil {
+		if identity.IsAnonymous() {
+			return status.Error(codes.Unauthenticated, "Unauthenticated")
+		}
+
+		authz = r.strict
+	}
+
+	return identity.EvaluatePermission(ctx, authz, action, r.Key(key))
 }
 
 // Register registers the RBAC wrapper (not the wrapped parent) as the gRPC server, so incoming calls
@@ -77,7 +102,7 @@ func (r *rbac) Register(registrar *grpc.Server) {
 }
 
 func (r *rbac) Get(ctx context.Context, req *pbMetaV1.ObjectRequest) (*pbMetaV1.ObjectResponse, error) {
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, r.authz, ActionGetKey, r.Key(req.GetKey())); err != nil {
+	if err := r.authorize(ctx, req.GetSecret(), ActionGetKey, req.GetKey()); err != nil {
 		return nil, err
 	}
 
@@ -88,10 +113,8 @@ func (r *rbac) GetBatch(ctx context.Context, request *pbMetaV1.ObjectBatchReques
 	// Authorize every key before reading any: a batch with a key the caller may not read is denied as a
 	// whole, and the denial is reported as such. Checking inside the parallel read instead would wrap the
 	// error of the denied item and lose its status code, and read the other keys for nothing.
-	identity := authenticator.GetIdentity(ctx)
-
 	for _, item := range request.GetItems() {
-		if err := identity.EvaluatePermission(ctx, r.authz, ActionGetKey, r.Key(item.GetKey())); err != nil {
+		if err := r.authorize(ctx, item.GetSecret(), ActionGetKey, item.GetKey()); err != nil {
 			return nil, err
 		}
 	}
@@ -107,7 +130,7 @@ func (r *rbac) GetBatch(ctx context.Context, request *pbMetaV1.ObjectBatchReques
 }
 
 func (r *rbac) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pbMetaV1.ObjectResponse, error) {
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, r.authz, ActionUpdateKey, r.Key(req.GetKey())); err != nil {
+	if err := r.authorize(ctx, req.GetSecret(), ActionUpdateKey, req.GetKey()); err != nil {
 		return nil, err
 	}
 
@@ -115,7 +138,7 @@ func (r *rbac) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pbMetaV1.Obj
 }
 
 func (r *rbac) Delete(ctx context.Context, req *pbMetaV1.ObjectRequest) (*pbSharedV1.Empty, error) {
-	if err := authenticator.GetIdentity(ctx).EvaluatePermission(ctx, r.authz, ActionDeleteKey, r.Key(req.GetKey())); err != nil {
+	if err := r.authorize(ctx, req.GetSecret(), ActionDeleteKey, req.GetKey()); err != nil {
 		return nil, err
 	}
 
