@@ -1,5 +1,5 @@
 operator:
-  image: arangodb/kube-arangodb-enterprise:1.4.8
+  image: arangodb/kube-arangodb-enterprise:1.4.9
   imagePullPolicy: IfNotPresent
   imagePullSecrets: []
   scope: legacy
@@ -31,8 +31,6 @@ operator:
   threads: 8
   features:
     deployment: true
-    storage: false
-    storageCRD: true
     backup: false
     k8sToK8sClusterSync: false
     networking: true

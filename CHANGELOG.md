@@ -1,6 +1,17 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Remove the ArangoLocalStorage CRD, its storage.arangodb.com API and its operator: the --operator.storage flag and the local-storage.pass-reclaim-policy feature are deprecated and ignored, and the chart fails while operator.features.storage is set, since the provisioned PersistentVolumes are owned by their ArangoLocalStorage
+- (Maintenance) Pass the Go and proto source lists of the license and style make targets through xargs, so they no longer fail with "Argument list too long" once the file list exceeds the 128 KiB argument limit
+- (Maintenance) Print the ci-check diff without a pager so a mismatch in CI fails at once instead of hanging until the no-output timeout
+- (Bugfix) Never show environment values as CLI flag defaults, so credentials such as the LicenseManager client ID and secret do not appear in the help or in the generated docs
+- (Bugfix) Bind the ArangoPermissionToken spec.roles to the token user (they were never resolved into status.roles) and apply a changed scope (spec.roles[].scope, spec.scope) to the existing user role binding
+- (Documentation) Document the feature flags missing from the feature table (and fix the Graceful Restart flag), list all CRDs, add the ArangoTask/ArangoClusterSynchronization references, the Scheduler resources page and the missing integration pages, and remove the docs of the removed ArangoDeploymentReplication and ArangoPlatformConnector
+- (Feature) Promote ArangoProfile to scheduler.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoProfile v1alpha1/v1beta1 and the v1beta1 ArangoSchedulerPod, ArangoSchedulerDeployment, ArangoSchedulerBatchJob and ArangoSchedulerCronJob
+- (Feature) Promote ArangoRoute to networking.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoRoute v1alpha1/v1beta1
+- (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
+
+## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target
 - (Maintenance) Fix CVEs: bump Go to 1.27.5, klauspost/compress to 1.20.2 and OpenTelemetry to 1.47.0, and apply the base image package updates in every image build
 - (Maintenance) Take the Go toolchain from the toolchain line of go.mod, in the Makefile and in every go command

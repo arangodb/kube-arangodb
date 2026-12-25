@@ -39,12 +39,11 @@ import (
 
 	backupApi "github.com/arangodb/kube-arangodb/pkg/apis/backup/v1"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	storageApi "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 )
@@ -266,6 +265,12 @@ func Test_GenerateAPIDocs(t *testing.T) {
 					"ArangoMember.V1": {
 						"Spec": api.ArangoMember{}.Spec,
 					},
+					"ArangoTask.V1": {
+						"Spec": api.ArangoTask{}.Spec,
+					},
+					"ArangoClusterSynchronization.V1": {
+						"Spec": api.ArangoClusterSynchronization{}.Spec,
+					},
 				},
 				Shared: []string{
 					"scheduler/v1beta1",
@@ -291,9 +296,9 @@ func Test_GenerateAPIDocs(t *testing.T) {
 			},
 		},
 		"networking": map[string]inputPackage{
-			"v1beta1": {
+			"v1": {
 				Types: inputPackageTypes{
-					"ArangoRoute.V1Beta1": {
+					"ArangoRoute.V1": {
 						"Spec": networkingApi.ArangoRoute{}.Spec,
 					},
 				},
@@ -301,58 +306,49 @@ func Test_GenerateAPIDocs(t *testing.T) {
 			},
 		},
 		"scheduler": map[string]inputPackage{
-			"v1beta1": {
+			"v1": {
 				Types: inputPackageTypes{
-					"ArangoProfile.V1Beta1": {
+					"ArangoProfile.V1": {
 						"Spec": schedulerApi.ArangoProfile{}.Spec,
 					},
 				},
 				Shared: []string{
-					"scheduler/v1beta1/container",
-					"scheduler/v1beta1/container/resources",
-					"scheduler/v1beta1/integration",
-					"scheduler/v1beta1/pod",
-					"scheduler/v1beta1/pod/resources",
-					"scheduler/v1beta1/policy",
-				},
-			},
-		},
-		"storage": map[string]inputPackage{
-			"v1alpha": {
-				Types: inputPackageTypes{
-					"ArangoLocalStorage.V1Alpha": {
-						"Spec": storageApi.ArangoLocalStorage{}.Spec,
-					},
+					"scheduler/v1/container",
+					"scheduler/v1/container/resources",
+					"scheduler/v1/integration",
+					"scheduler/v1/pod",
+					"scheduler/v1/pod/resources",
+					"scheduler/v1/policy",
 				},
 			},
 		},
 		"platform": map[string]inputPackage{
-			"v1beta1": {
+			"v1": {
 				Types: inputPackageTypes{
-					"ArangoPlatformStorage.V1Beta1": {
+					"ArangoPlatformStorage.V1": {
 						"Spec": platformApi.ArangoPlatformStorage{}.Spec,
 					},
-					"ArangoPlatformChart.V1Beta1": {
+					"ArangoPlatformChart.V1": {
 						"Spec": platformApi.ArangoPlatformChart{}.Spec,
 					},
-					"ArangoPlatformService.V1Beta1": {
+					"ArangoPlatformService.V1": {
 						"Spec": platformApi.ArangoPlatformService{}.Spec,
 					},
-					"ArangoPlatformLink.V1Beta1": {
+					"ArangoPlatformLink.V1": {
 						"Spec": platformApi.ArangoPlatformLink{}.Spec,
 					},
-					"ArangoPlatformWorkflow.V1Beta1": {
+					"ArangoPlatformWorkflow.V1": {
 						"Spec": platformApi.ArangoPlatformWorkflow{}.Spec,
 					},
 				},
 				Shared: []string{},
 			},
-			"v1beta1/authentication": {
+			"v1/authentication": {
 				Types: inputPackageTypes{
-					"ArangoPlatform.V1Beta1.Authentication.OpenID": {
+					"ArangoPlatform.V1.Authentication.OpenID": {
 						"": platformAuthenticationApi.OpenID{},
 					},
-					"ArangoPlatform.V1Beta1.Authentication.ALB": {
+					"ArangoPlatform.V1.Authentication.ALB": {
 						"": platformAuthenticationApi.ALB{},
 					},
 				},

@@ -6,42 +6,12 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
 # Do not auto-mount the token on every pod using this ServiceAccount; the operator pod opts in explicitly.
 automountServiceAccountToken: false
----
-# Source: kube-arangodb/templates/storage-operator/crd.yaml
-apiVersion: apiextensions.k8s.io/v1
-kind: CustomResourceDefinition
-metadata:
-  name: arangolocalstorages.storage.arangodb.com
-  labels:
-    app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
-    app.kubernetes.io/managed-by: Tiller
-    app.kubernetes.io/instance: all
-    release: all
-spec:
-  group: storage.arangodb.com
-  names:
-    kind: ArangoLocalStorage
-    listKind: ArangoLocalStorageList
-    plural: arangolocalstorages
-    shortNames:
-      - arangostorage
-    singular: arangolocalstorage
-  scope: Cluster
-  versions:
-    - name: v1alpha
-      served: true
-      storage: true
-      schema:
-        openAPIV3Schema:
-          type: object
-          x-kubernetes-preserve-unknown-fields: true
 ---
 # Source: kube-arangodb/templates/backup-operator/cluster-role.yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -50,7 +20,7 @@ metadata:
   name: arango-all-operator-rbac-backup
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -71,7 +41,7 @@ metadata:
   name: arango-all-operator-rbac-crd
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -149,7 +119,7 @@ metadata:
   name: arango-all-operator-rbac-deployment
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -179,7 +149,7 @@ metadata:
   name: arango-all-operator-rbac-k2kclustersync
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -200,7 +170,7 @@ metadata:
   name: arango-all-operator-rbac-networking
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -221,7 +191,7 @@ metadata:
   name: arango-all-operator-rbac-platform
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -242,7 +212,7 @@ metadata:
   name: arango-all-operator-rbac-scheduler
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -254,87 +224,6 @@ rules:
     verbs:
       - "get"
       - "list"
-      - "watch"
----
-# Source: kube-arangodb/templates/storage-operator/cluster-role.yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: arango-all-operator-rbac-storage
-  labels:
-    app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
-    app.kubernetes.io/managed-by: Tiller
-    app.kubernetes.io/instance: all
-    release: all
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - "persistentvolumes"
-      - "persistentvolumeclaims"
-      - "events"
-      - "services"
-    verbs:
-      - "get"
-      - "list"
-      - "create"
-      - "update"
-      - "patch"
-      - "delete"
-      - "watch"
-  - apiGroups:
-      - "discovery.k8s.io"
-    resources:
-      - "endpointslices"
-    verbs:
-      - "get"
-      - "list"
-      - "create"
-      - "update"
-      - "patch"
-      - "delete"
-      - "watch"
-  - apiGroups:
-      - "apiextensions.k8s.io"
-    resources:
-      - "customresourcedefinitions"
-    verbs:
-      - "get"
-      - "list"
-      - "watch"
-  - apiGroups:
-      - ""
-    resources:
-      - "namespaces"
-      - "nodes"
-    verbs:
-      - "get"
-      - "list"
-      - "watch"
-  - apiGroups:
-      - "storage.k8s.io"
-    resources:
-      - "storageclasses"
-    verbs:
-      - "get"
-      - "list"
-      - "create"
-      - "update"
-      - "patch"
-      - "delete"
-      - "watch"
-  - apiGroups:
-      - "storage.arangodb.com"
-    resources:
-      - "arangolocalstorages"
-    verbs:
-      - "get"
-      - "list"
-      - "create"
-      - "update"
-      - "patch"
-      - "delete"
       - "watch"
 ---
 # Source: kube-arangodb/templates/webhook/cluster-role.yaml
@@ -344,7 +233,7 @@ metadata:
   name: arango-all-operator-rbac-webhook
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -367,7 +256,7 @@ metadata:
   name: arango-all-operator-rbac-backup
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -387,7 +276,7 @@ metadata:
   name: arango-all-operator-rbac-crd
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -407,7 +296,7 @@ metadata:
   name: arango-all-operator-rbac-deployment
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -427,7 +316,7 @@ metadata:
   name: arango-all-operator-rbac-k2kclustersync
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -447,7 +336,7 @@ metadata:
   name: arango-all-operator-rbac-networking
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -467,7 +356,7 @@ metadata:
   name: arango-all-operator-rbac-platform
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -487,7 +376,7 @@ metadata:
   name: arango-all-operator-rbac-scheduler
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -500,26 +389,6 @@ subjects:
     name: arango-all-operator
     namespace: default
 ---
-# Source: kube-arangodb/templates/storage-operator/cluster-role-binding.yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: arango-all-operator-rbac-storage
-  labels:
-    app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
-    app.kubernetes.io/managed-by: Tiller
-    app.kubernetes.io/instance: all
-    release: all
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: arango-all-operator-rbac-storage
-subjects:
-  - kind: ServiceAccount
-    name: arango-all-operator
-    namespace: default
----
 # Source: kube-arangodb/templates/webhook/cluster-role-binding.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -527,7 +396,7 @@ metadata:
   name: arango-all-operator-rbac-webhook
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -548,7 +417,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -625,7 +494,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -645,7 +514,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -817,7 +686,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -880,7 +749,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -927,7 +796,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1068,7 +937,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1150,54 +1019,6 @@ rules:
       - "list"
       - "watch"
 ---
-# Source: kube-arangodb/templates/storage-operator/role.yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: arango-all-operator-rbac-storage
-  namespace: default
-  labels:
-    app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
-    app.kubernetes.io/managed-by: Tiller
-    app.kubernetes.io/instance: all
-    release: all
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - "pods"
-    verbs:
-      - "get"
-      - "update"
-      - "watch"
-      - "list"
-  - apiGroups:
-      - ""
-    resources:
-      - "secrets"
-    verbs:
-      - "get"
-  - apiGroups:
-      - "apps"
-    resources:
-      - "daemonsets"
-    verbs:
-      - "get"
-      - "list"
-      - "create"
-      - "update"
-      - "patch"
-      - "delete"
-      - "watch"
-  - apiGroups:
-      - "apps"
-    resources:
-      - "deployments"
-      - "replicasets"
-    verbs:
-      - "get"
----
 # Source: kube-arangodb/templates/backup-operator/role-binding.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -1206,7 +1027,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1227,7 +1048,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1248,7 +1069,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1269,7 +1090,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1290,7 +1111,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1311,7 +1132,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1332,7 +1153,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1340,27 +1161,6 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: arango-all-operator-rbac-scheduler
-subjects:
-  - kind: ServiceAccount
-    name: arango-all-operator
-    namespace: default
----
-# Source: kube-arangodb/templates/storage-operator/role-binding.yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: arango-all-operator-rbac-storage
-  namespace: default
-  labels:
-    app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
-    app.kubernetes.io/managed-by: Tiller
-    app.kubernetes.io/instance: all
-    release: all
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: arango-all-operator-rbac-storage
 subjects:
   - kind: ServiceAccount
     name: arango-all-operator
@@ -1374,7 +1174,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1408,7 +1208,7 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: kube-arangodb
-    helm.sh/chart: kube-arangodb-1.4.8
+    helm.sh/chart: kube-arangodb-1.4.9
     app.kubernetes.io/managed-by: Tiller
     app.kubernetes.io/instance: all
     release: all
@@ -1426,7 +1226,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: kube-arangodb
-        helm.sh/chart: kube-arangodb-1.4.8
+        helm.sh/chart: kube-arangodb-1.4.9
         app.kubernetes.io/managed-by: Tiller
         app.kubernetes.io/instance: all
         release: all
@@ -1474,13 +1274,12 @@ spec:
       containers:
         - name: operator
           imagePullPolicy: Always
-          image: arangodb/kube-arangodb:1.4.8
+          image: arangodb/kube-arangodb:1.4.9
           args:
             - --threads=8
             - --api.secondary-name=arango-all-operator
             - --api.secondary-name=arango-all-operator.default.svc
             - --operator.deployment
-            - --operator.storage
             - --operator.backup
             - --mode.single
             - --operator.networking
@@ -1539,55 +1338,3 @@ spec:
         - key: "kubernetes.io/arch"
           operator: "Exists"
           effect: "NoSchedule"
-
-# Source: kube-arangodb/templates/certificates/ca.yaml
----
-
-
-# Source: kube-arangodb/templates/certificates/certificate.yaml
----
-
-
-# Source: kube-arangodb/templates/certificates/issuer.ca.yaml
----
-
-
-# Source: kube-arangodb/templates/certificates/issuer.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/cluster-role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/cluster-role.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/role-binding.yaml
----
-
-
-# Source: kube-arangodb/templates/debug/role.yaml
----
-
-
-# Source: kube-arangodb/templates/pod-disruption-budget.yaml
----
-
-
-# Source: kube-arangodb/templates/service-webhooks.yaml
----
-
-
-# Source: kube-arangodb/templates/webhook/certificate.yaml
----
-
-
-# Source: kube-arangodb/templates/webhook/mutation.yaml
----
-
-
-# Source: kube-arangodb/templates/webhook/validation.yaml
----
-

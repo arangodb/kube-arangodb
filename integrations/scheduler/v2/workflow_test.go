@@ -61,7 +61,7 @@ func Test_Workflow(t *testing.T) {
 	values, err := helm.NewValues(map[string]string{"A": "B"})
 	require.NoError(t, err)
 
-	workflows := client.Arango().PlatformV1beta1().ArangoPlatformWorkflows(ns)
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
 
 	t.Run("InstallV2 creates the workflow instead of calling Helm", func(t *testing.T) {
 		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,19 +24,19 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/scheduler"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 )
 
 // ArangoProfile
 const (
-	ArangoProfileGroup          = scheduler.ArangoSchedulerGroupName
-	ArangoProfileResource       = scheduler.ArangoProfileResourcePlural
-	ArangoProfileKind           = scheduler.ArangoProfileResourceKind
-	ArangoProfileVersionV1Beta1 = schedulerApi.ArangoSchedulerVersion
+	ArangoProfileGroup     = scheduler.ArangoSchedulerGroupName
+	ArangoProfileResource  = scheduler.ArangoProfileResourcePlural
+	ArangoProfileKind      = scheduler.ArangoProfileResourceKind
+	ArangoProfileVersionV1 = schedulerApi.ArangoSchedulerVersion
 )
 
 func init() {
-	register[*schedulerApi.ArangoProfile](ArangoProfileGKv1Beta1(), ArangoProfileGRv1Beta1())
+	register[*schedulerApi.ArangoProfile](ArangoProfileGKv1(), ArangoProfileGRv1())
 }
 
 func ArangoProfileGK() schema.GroupKind {
@@ -46,11 +46,11 @@ func ArangoProfileGK() schema.GroupKind {
 	}
 }
 
-func ArangoProfileGKv1Beta1() schema.GroupVersionKind {
+func ArangoProfileGKv1() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   ArangoProfileGroup,
 		Kind:    ArangoProfileKind,
-		Version: ArangoProfileVersionV1Beta1,
+		Version: ArangoProfileVersionV1,
 	}
 }
 
@@ -61,10 +61,10 @@ func ArangoProfileGR() schema.GroupResource {
 	}
 }
 
-func ArangoProfileGRv1Beta1() schema.GroupVersionResource {
+func ArangoProfileGRv1() schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    ArangoProfileGroup,
 		Resource: ArangoProfileResource,
-		Version:  ArangoProfileVersionV1Beta1,
+		Version:  ArangoProfileVersionV1,
 	}
 }

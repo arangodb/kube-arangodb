@@ -30,22 +30,26 @@ import (
 	fakedatabasev1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/deployment/v1/fake"
 	databasev2alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/deployment/v2alpha1"
 	fakedatabasev2alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/deployment/v2alpha1/fake"
+	networkingv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1"
+	fakenetworkingv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1/fake"
 	networkingv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1alpha1"
 	fakenetworkingv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1alpha1/fake"
 	networkingv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1beta1"
 	fakenetworkingv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1beta1/fake"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/permission/v1alpha1"
 	fakepermissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/permission/v1alpha1/fake"
+	platformv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1"
+	fakeplatformv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1/fake"
 	platformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1alpha1"
 	fakeplatformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1alpha1/fake"
 	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1beta1"
 	fakeplatformv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1beta1/fake"
+	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1"
+	fakeschedulerv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1/fake"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1alpha1"
 	fakeschedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1alpha1/fake"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1beta1"
 	fakeschedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1beta1/fake"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/storage/v1alpha"
-	fakestoragev1alpha "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/storage/v1alpha/fake"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
@@ -134,6 +138,11 @@ func (c *Clientset) DatabaseV2alpha1() databasev2alpha1.DatabaseV2alpha1Interfac
 	return &fakedatabasev2alpha1.FakeDatabaseV2alpha1{Fake: &c.Fake}
 }
 
+// NetworkingV1 retrieves the NetworkingV1Client
+func (c *Clientset) NetworkingV1() networkingv1.NetworkingV1Interface {
+	return &fakenetworkingv1.FakeNetworkingV1{Fake: &c.Fake}
+}
+
 // NetworkingV1alpha1 retrieves the NetworkingV1alpha1Client
 func (c *Clientset) NetworkingV1alpha1() networkingv1alpha1.NetworkingV1alpha1Interface {
 	return &fakenetworkingv1alpha1.FakeNetworkingV1alpha1{Fake: &c.Fake}
@@ -149,6 +158,11 @@ func (c *Clientset) PermissionV1alpha1() permissionv1alpha1.PermissionV1alpha1In
 	return &fakepermissionv1alpha1.FakePermissionV1alpha1{Fake: &c.Fake}
 }
 
+// PlatformV1 retrieves the PlatformV1Client
+func (c *Clientset) PlatformV1() platformv1.PlatformV1Interface {
+	return &fakeplatformv1.FakePlatformV1{Fake: &c.Fake}
+}
+
 // PlatformV1alpha1 retrieves the PlatformV1alpha1Client
 func (c *Clientset) PlatformV1alpha1() platformv1alpha1.PlatformV1alpha1Interface {
 	return &fakeplatformv1alpha1.FakePlatformV1alpha1{Fake: &c.Fake}
@@ -159,6 +173,11 @@ func (c *Clientset) PlatformV1beta1() platformv1beta1.PlatformV1beta1Interface {
 	return &fakeplatformv1beta1.FakePlatformV1beta1{Fake: &c.Fake}
 }
 
+// SchedulerV1 retrieves the SchedulerV1Client
+func (c *Clientset) SchedulerV1() schedulerv1.SchedulerV1Interface {
+	return &fakeschedulerv1.FakeSchedulerV1{Fake: &c.Fake}
+}
+
 // SchedulerV1alpha1 retrieves the SchedulerV1alpha1Client
 func (c *Clientset) SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Interface {
 	return &fakeschedulerv1alpha1.FakeSchedulerV1alpha1{Fake: &c.Fake}
@@ -167,9 +186,4 @@ func (c *Clientset) SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Inter
 // SchedulerV1beta1 retrieves the SchedulerV1beta1Client
 func (c *Clientset) SchedulerV1beta1() schedulerv1beta1.SchedulerV1beta1Interface {
 	return &fakeschedulerv1beta1.FakeSchedulerV1beta1{Fake: &c.Fake}
-}
-
-// StorageV1alpha retrieves the StorageV1alphaClient
-func (c *Clientset) StorageV1alpha() storagev1alpha.StorageV1alphaInterface {
-	return &fakestoragev1alpha.FakeStorageV1alpha{Fake: &c.Fake}
 }

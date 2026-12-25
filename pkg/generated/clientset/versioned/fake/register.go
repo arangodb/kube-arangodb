@@ -26,14 +26,16 @@ import (
 	backupv1 "github.com/arangodb/kube-arangodb/pkg/apis/backup/v1"
 	databasev1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	databasev2alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v2alpha1"
+	networkingv1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	networkingv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
 	networkingv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
+	platformv1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
 	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"
@@ -48,14 +50,16 @@ var localSchemeBuilder = runtime.SchemeBuilder{
 	backupv1.AddToScheme,
 	databasev1.AddToScheme,
 	databasev2alpha1.AddToScheme,
+	networkingv1.AddToScheme,
 	networkingv1alpha1.AddToScheme,
 	networkingv1beta1.AddToScheme,
 	permissionv1alpha1.AddToScheme,
+	platformv1.AddToScheme,
 	platformv1alpha1.AddToScheme,
 	platformv1beta1.AddToScheme,
+	schedulerv1.AddToScheme,
 	schedulerv1alpha1.AddToScheme,
 	schedulerv1beta1.AddToScheme,
-	storagev1alpha.AddToScheme,
 }
 
 // AddToScheme adds all types of this clientset into the given scheme. This allows composition

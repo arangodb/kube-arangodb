@@ -32,7 +32,7 @@ import (
 // RegisterInformer into operator
 func RegisterInformer(operator operator.Operator, recorder event.Recorder, client kclient.Client, informer arangoInformer.SharedInformerFactory, kubeInformer informers.SharedInformerFactory) error {
 
-	if err := operator.RegisterInformer(informer.Scheduler().V1beta1().ArangoProfiles().Informer(),
+	if err := operator.RegisterInformer(informer.Scheduler().V1().ArangoProfiles().Informer(),
 		Group(),
 		Version(),
 		Kind()); err != nil {

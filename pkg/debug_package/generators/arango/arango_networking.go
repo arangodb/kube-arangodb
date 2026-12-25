@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -23,7 +23,7 @@ package arango
 import (
 	"context"
 
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	"github.com/arangodb/kube-arangodb/pkg/debug_package/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/list"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
@@ -35,7 +35,7 @@ func Networking(f shared.FactoryGen) {
 }
 
 func arangoNetworkingV1beta1ArangoRouteList(ctx context.Context, client kclient.Client, namespace string) ([]*networkingApi.ArangoRoute, error) {
-	return list.ListObjects[*networkingApi.ArangoRouteList, *networkingApi.ArangoRoute](ctx, client.Arango().NetworkingV1beta1().ArangoRoutes(namespace), func(result *networkingApi.ArangoRouteList) []*networkingApi.ArangoRoute {
+	return list.ListObjects[*networkingApi.ArangoRouteList, *networkingApi.ArangoRoute](ctx, client.Arango().NetworkingV1().ArangoRoutes(namespace), func(result *networkingApi.ArangoRouteList) []*networkingApi.ArangoRoute {
 		q := make([]*networkingApi.ArangoRoute, len(result.Items))
 
 		for id, e := range result.Items {

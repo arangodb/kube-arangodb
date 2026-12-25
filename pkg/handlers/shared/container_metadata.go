@@ -25,14 +25,14 @@ import (
 
 	core "k8s.io/api/core/v1"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerContainerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container"
 	schedulerContainerResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
 
-func AddMetadataToContainers(secret *sharedApi.Object, envs map[string]string, containers ...string) (*schedulerApi.ProfileTemplate, error) {
+func AddMetadataToContainers(secret *sharedApi.Object, envs map[string]string, containers ...string) (*schedulerApiv1beta1.ProfileTemplate, error) {
 	cenvs := []core.EnvVar{
 		{
 			Name:  "SECRET_METADATA_CHECKSUM",
@@ -48,8 +48,8 @@ func AddMetadataToContainers(secret *sharedApi.Object, envs map[string]string, c
 	sort.Slice(cenvs, func(i, j int) bool {
 		return cenvs[i].Name < cenvs[j].Name
 	})
-	var r schedulerApi.ProfileTemplate
-	r.Container = &schedulerApi.ProfileContainerTemplate{Containers: make(schedulerContainerApi.Containers)}
+	var r schedulerApiv1beta1.ProfileTemplate
+	r.Container = &schedulerApiv1beta1.ProfileContainerTemplate{Containers: make(schedulerContainerApi.Containers)}
 	r.Container.Containers.ExtendContainers(&schedulerContainerApi.Container{
 		Environments: &schedulerContainerResourcesApi.Environments{
 			EnvFrom: []core.EnvFromSource{

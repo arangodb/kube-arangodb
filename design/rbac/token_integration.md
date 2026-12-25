@@ -10,66 +10,68 @@ signed JWT tokens.
 
 The token spec defines what the token grants access to:
 
+- **`spec.deployment`** (required) — The ArangoDB deployment.
 - **`spec.roles[]`** — List of `ArangoPermissionScopedBindingRef` entries. Each
-  entry binds an `ArangoPermissionRole` CRD with a **required scope boundary**
+  entry references a role (`name` of an `ArangoPermissionRole` CRD, or `direct`
+  sidecar name, e.g. a predefined role) with a **required scope boundary**
   (`ArangoPermissionScope`). The scope can be an inline policy or a reference to
   an `ArangoPermissionPolicy` CRD. Resolved role references are tracked in
   `status.roles`.
 - **`spec.policy`** — Optional inline `Policy` definition. When set, the operator
-  reconciles it as a dedicated sidecar policy and records the reference in
-  `status.managedPolicy`.
-- **`spec.scope`** — Boundary policy for the inline `spec.policy` on the token's
-  managed group.
+  reconciles it as a dedicated sidecar policy (`status.managedPolicy`) and a
+  managed role (`status.role`) that references it.
+- **`spec.scope`** — Boundary policy of the token user's binding to the managed role.
 - **`spec.ttl`** — Token lifetime (default 1h, minimum 15m).
 
-For fine-grained RBAC management, use the dedicated binding CRDs:
+For fine-grained RBAC management, use the dedicated CRDs:
 
 - **ArangoPermissionPolicy** — Define reusable policies
 - **ArangoPermissionRole** — Define roles (policy containers)
 - **ArangoPermissionPolicyRoleBinding** — Attach policies to roles
 - **ArangoPermissionRoleUserBinding** — Assign roles to users with per-user scope
+- **ArangoPermissionRoleGroupBinding** — Assign roles to groups with per-group scope
 
-## Groups and the JWT
+## Roles, Bindings and the JWT
 
-A **group** is the evaluation unit carried in JWTs. Each group bundles roles
-(resolved to policies) with a required scope boundary. The JWT `groups` claim
-carries group names (strings).
+The token's permissions are **not** carried in its JWT. The operator creates an
+ArangoDB user for the token and binds roles to that user in the sidecar through
+the UserRoleBinding API (`HandleUserGroupBindings`):
 
-When the token handler reconciles `spec.roles`, each
-`ArangoPermissionScopedBindingRef` produces a group in the sidecar. The scope
-on each entry acts as the group's boundary — the token's permissions through
-that role are restricted to what the scope allows.
+| Role | Scope of the binding |
+|---|---|
+| Each role resolved from `spec.roles` | The rendered `scope` of the entry |
+| The managed role `managed:operator:<uid>` (when `spec.policy` is set) | The rendered `spec.scope` |
+| `managed:system:rbac-sync` (every token) | Only the `rbac:Pool*` actions |
 
-The managed group (`managed:operator:<uid>`) is created when `spec.policy` is
-set. It references the managed policy and uses `spec.scope` as its boundary.
+Missing bindings are created and bindings that are no longer desired are
+removed. When the scope of an existing `spec.roles` entry or of `spec.scope`
+changes, the scope of the existing binding is replaced with it. An entry
+without a scope is bound with an empty scope, which grants nothing. Evaluation
+then resolves the bindings of the token's user like those of any other user (see
+[Evaluation](evaluation.md)).
 
 ### JWT Claims
 
 The JWT contains:
 
-- `user` — username string
-- `groups` — array of group name strings
+- `id` — a random token ID
+- the username (`status.user`)
 - Standard claims: `iss`, `exp`, `iat`
 
-The JWT does **not** contain the scope. Scopes are stored server-side on the
-group objects. The authorization service resolves groups to their scopes at
-evaluation time. Changing a scope takes effect without re-issuing the JWT.
-
-Example:
-
-```json
-{"user": "alice", "groups": ["managed:operator:abc123"]}
-```
+The JWT does **not** contain roles, groups or scopes. They are stored
+server-side as user role bindings, so adding or removing roles, and changing
+the policies of a role, take effect without re-issuing the JWT.
 
 ## Scope as Permission Boundary
 
-Every group requires a scope. The scope acts as an **intersection boundary**:
+Every binding requires a scope. The scope acts as an **intersection boundary**:
 
-1. **Policies** — Named policy references that define what permissions exist
+1. **Policies** — The policies of the bound role define what permissions exist
 2. **Scope** — A policy that limits what those policies can grant
 
-A permission is granted only when **both** the policies allow it AND the scope
-allows it. The scope cannot expand permissions — it can only restrict them.
+A permission is granted through a binding only when **both** the policies allow
+it AND the scope allows it. The scope cannot expand permissions — it can only
+restrict them.
 
 The `ArangoPermissionScope` type supports two forms:
 - **Inline** — `scope.policy` with statements directly
@@ -77,8 +79,8 @@ The `ArangoPermissionScope` type supports two forms:
 
 Exactly one must be set (mutually exclusive).
 
-**A group without a scope is skipped during evaluation.** To grant unrestricted
-access through a group's policies, set the scope to allow all
+**A binding without a scope does not grant anything.** To grant unrestricted
+access through a role's policies, set the scope to allow all
 (`effect: allow, actions: ["*"], resources: ["*"]`).
 
 ## CRD vs Database Storage
@@ -87,10 +89,12 @@ The RBAC system uses two storage layers:
 
 - **CRDs (Kubernetes)** define the declarative configuration: policies
   (`ArangoPermissionPolicy`), roles (`ArangoPermissionRole`), and their bindings
-  (`ArangoPermissionPolicyRoleBinding`, `ArangoPermissionRoleUserBinding`). These
-  are the source of truth for operator-managed RBAC objects.
+  (`ArangoPermissionPolicyRoleBinding`, `ArangoPermissionRoleUserBinding`,
+  `ArangoPermissionRoleGroupBinding`). These are the source of truth for
+  operator-managed RBAC objects.
 
-- **ArangoDB collections** (`_policies`, `_roles`, `_user_role_bindings`) are the
+- **ArangoDB collections** (`_policies`, `_roles`, `_user_role_bindings`,
+  `_group_role_bindings`) are the
   runtime store used by the authorization sidecar for evaluation. The operator
   reconciles CRDs into these collections.
 
@@ -104,11 +108,8 @@ The handler runs three sequential chains via `HandleP4`:
    password. Stores the user reference in `status.user`.
 
 2. **HandleArangoSecret** — Creates a Kubernetes Secret and generates a signed
-   JWT token containing:
-   - Username from `status.user`
-   - Group names from resolved `spec.roles` + the managed group name
-     `managed:operator:<uid>` (if `status.role` is set)
-   - Expiration based on `spec.ttl`
+   JWT token containing the username from `status.user` and an expiration based
+   on `spec.ttl`.
 
 ### Chain 2: HandleArangoDBPolicy
 
@@ -120,25 +121,37 @@ The handler runs three sequential chains via `HandleP4`:
 4. **HandleManagedPolicy** — If `spec.policy` is set, reconciles the inline
    policy into the sidecar and records the reference in `status.managedPolicy`.
 
-5. **HandleArangoDBRole** — Creates a managed group in the sidecar
-   (`managed:operator:<uid>`) that references all policy names from
-   `status.managedPolicy`, and uses the rendered `spec.scope` as its scope.
+5. **HandleArangoDBRole** — If `spec.policy` is set, creates the managed role in
+   the sidecar (`managed:operator:<uid>`) that references the managed policy,
+   and records it in `status.role`. Otherwise removes it.
+
+6. **HandleTokenRoles** — Resolves `spec.roles` into `status.roles`: a `direct`
+   reference as-is, an `ArangoPermissionRole` to its sidecar role (named after
+   the CRD) once it is ready. A missing or not ready role stops the chain, so the
+   token is not ready until every referenced role is.
+
+7. **HandleUserGroupBindings** — Binds the resolved `spec.roles`, the managed
+   role and `managed:system:rbac-sync` to the token's user with their scopes
+   (see [Roles, Bindings and the JWT](#roles-bindings-and-the-jwt)), and removes
+   bindings that are no longer desired. The scope of an existing binding is
+   replaced when it differs from the desired one.
 
 ## JWT Regeneration
 
-The JWT includes a hash computed from:
+The JWT is regenerated when the hash stored on the secret changes or the token
+reaches its refresh time. The hash is computed from:
 - Username
 - Signing secret hash
 - TTL
-- Group names list
 
-When `HandleArangoDBRole` sets `status.role` (after creating the group), the
-hash changes on the next reconcile cycle. `HandleArangoSecret` detects the
-mismatch and regenerates the JWT with the managed group included.
+Roles and scopes are not part of the hash: they are not in the JWT, so changing
+them does not regenerate the token.
 
-**Important:** There is a one-cycle delay between group creation and the JWT
-containing the managed group. Clients should wait for the `ReadyRole` condition
-before using the token for RBAC-protected operations.
+## Pod Integration
+
+The `webhooks/tokens` Pod mutation webhook attaches a ready
+ArangoPermissionToken of the same deployment to a Pod. It rejects the Pod when
+the token does not exist, is not ready, or belongs to another deployment.
 
 ## Spec Hashing
 
@@ -159,7 +172,7 @@ with the hash via `UpdateWithHash`. This allows:
 
 The token handler registers finalizers for cleanup:
 - `FinalizerArangoPermissionUser` — Deletes the ArangoDB user
-- `FinalizerArangoPermissionRole` — Deletes the group from the sidecar
+- `FinalizerArangoPermissionRole` — Deletes the managed role from the sidecar
 - `FinalizerArangoPermissionPolicy` — Deletes the managed policy from the sidecar
 
 ## Key Files
@@ -167,5 +180,7 @@ The token handler registers finalizers for cleanup:
 - `pkg/apis/permission/v1alpha1/token_spec.go` — Token spec (deployment, roles, ttl, policy, scope)
 - `pkg/apis/permission/v1alpha1/binding_ref.go` — `ArangoPermissionScopedBindingRef`, `ArangoPermissionScope`, list types with `Hash()`
 - `pkg/handlers/permission/token/handler.go` — Main handler, JWT generation
-- `pkg/handlers/permission/token/handler_role.go` — Group CRUD in sidecar
+- `pkg/handlers/permission/token/handler_role.go` — Managed role CRUD in the sidecar, scope rendering
+- `pkg/handlers/permission/token/handler_user_groups.go` — User role bindings of the token user
+- `pkg/handlers/permission/webhooks/tokens/handler.go` — Pod mutation webhook
 - `pkg/handlers/permission/token/handler_managed_policy.go` — Inline policy reconciliation

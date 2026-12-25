@@ -180,20 +180,20 @@ func (i *inspectorState) RegisterInformers(k8s informers.SharedInformerFactory, 
 		arango.Database().V1().ArangoTasks().Informer().AddEventHandler(i.eventHandler(definitions.ArangoTask))
 	}
 
-	if _, err := i.ArangoProfile().V1Beta1(); err == nil {
-		arango.Scheduler().V1beta1().ArangoProfiles().Informer().AddEventHandler(i.eventHandler(definitions.ArangoProfile))
+	if _, err := i.ArangoProfile().V1(); err == nil {
+		arango.Scheduler().V1().ArangoProfiles().Informer().AddEventHandler(i.eventHandler(definitions.ArangoProfile))
 	}
 
-	if _, err := i.ArangoPlatformStorage().V1Beta1(); err == nil {
-		arango.Platform().V1beta1().ArangoPlatformStorages().Informer().AddEventHandler(i.eventHandler(definitions.ArangoPlatformStorage))
+	if _, err := i.ArangoPlatformStorage().V1(); err == nil {
+		arango.Platform().V1().ArangoPlatformStorages().Informer().AddEventHandler(i.eventHandler(definitions.ArangoPlatformStorage))
 	}
 
-	if _, err := i.ArangoPlatformService().V1Beta1(); err == nil {
-		arango.Platform().V1beta1().ArangoPlatformServices().Informer().AddEventHandler(i.eventHandler(definitions.ArangoPlatformService))
+	if _, err := i.ArangoPlatformService().V1(); err == nil {
+		arango.Platform().V1().ArangoPlatformServices().Informer().AddEventHandler(i.eventHandler(definitions.ArangoPlatformService))
 	}
 
-	if _, err := i.ArangoRoute().V1Beta1(); err == nil {
-		arango.Networking().V1beta1().ArangoRoutes().Informer().AddEventHandler(i.eventHandler(definitions.ArangoRoute))
+	if _, err := i.ArangoRoute().V1(); err == nil {
+		arango.Networking().V1().ArangoRoutes().Informer().AddEventHandler(i.eventHandler(definitions.ArangoRoute))
 	}
 
 	if _, err := i.ArangoClusterSynchronization().V1(); err == nil {

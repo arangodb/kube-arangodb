@@ -32,7 +32,6 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/apis/permission"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
 	"github.com/arangodb/kube-arangodb/pkg/apis/scheduler"
-	"github.com/arangodb/kube-arangodb/pkg/apis/storage"
 )
 
 func ensureCRDCompliance(t *testing.T, name string, crdDef *apiextensions.CustomResourceDefinition, schemaExpected, preserveExpected bool) {
@@ -86,7 +85,6 @@ func Test_CRD(t *testing.T) {
 		{deployment.ArangoDeploymentCRDName, DatabaseDeploymentDefinitionWithOptions},
 		{deployment.ArangoMemberCRDName, DatabaseMemberDefinitionWithOptions},
 		{deployment.ArangoTaskCRDName, DatabaseTaskDefinitionWithOptions},
-		{storage.ArangoLocalStorageCRDName, StorageLocalStorageDefinitionWithOptions},
 		{scheduler.ArangoProfileCRDName, SchedulerProfileDefinitionWithOptions},
 		{scheduler.PodCRDName, SchedulerPodDefinitionWithOptions},
 		{scheduler.DeploymentCRDName, SchedulerDeploymentDefinitionWithOptions},
@@ -164,7 +162,6 @@ func Test_CRDGetters(t *testing.T) {
 		DatabaseDeploymentWithOptions,
 		DatabaseMemberWithOptions,
 		DatabaseTaskWithOptions,
-		StorageLocalStorageWithOptions,
 		SchedulerProfileWithOptions,
 		SchedulerPodWithOptions,
 		SchedulerDeploymentWithOptions,

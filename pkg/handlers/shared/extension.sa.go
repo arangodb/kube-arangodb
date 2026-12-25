@@ -21,18 +21,18 @@
 package shared
 
 import (
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerPodApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/pod"
 	schedulerPodResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/pod/resources"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
 
-func AddServiceAccount(obj *sharedApi.ServiceAccount, automount bool) *schedulerApi.ProfileTemplate {
+func AddServiceAccount(obj *sharedApi.ServiceAccount, automount bool) *schedulerApiv1beta1.ProfileTemplate {
 	if obj == nil || obj.Object == nil {
 		return nil
 	}
-	return &schedulerApi.ProfileTemplate{
+	return &schedulerApiv1beta1.ProfileTemplate{
 		Pod: &schedulerPodApi.Pod{
 			ServiceAccount: &schedulerPodResourcesApi.ServiceAccount{
 				ServiceAccountName:           obj.Object.GetName(),

@@ -41,14 +41,15 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/apis/deployment"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/networking"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/permission"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/apis/scheduler"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	arangoClientSet "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned"
 	operator "github.com/arangodb/kube-arangodb/pkg/operatorV2"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
@@ -226,27 +227,27 @@ func CreateObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.SchedulerV1beta1().ArangoProfiles(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
+			_, err := arango.SchedulerV1().ArangoProfiles(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerPod:
+		case **schedulerApiv1beta1.ArangoSchedulerPod:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerPods(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerDeployment:
+		case **schedulerApiv1beta1.ArangoSchedulerDeployment:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerDeployments(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerBatchJob:
+		case **schedulerApiv1beta1.ArangoSchedulerBatchJob:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerBatchJobs(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerCronJob:
+		case **schedulerApiv1beta1.ArangoSchedulerCronJob:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -256,25 +257,25 @@ func CreateObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
+			_, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformStorages(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformStorages(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformChart:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformCharts(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformCharts(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformService:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformServices(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformServices(vl.GetNamespace()).Create(context.Background(), vl, meta.CreateOptions{})
 			require.NoError(t, err)
 		case **permissionApi.ArangoPermissionToken:
 			require.NotNil(t, v)
@@ -441,27 +442,27 @@ func UpdateObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.SchedulerV1beta1().ArangoProfiles(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.SchedulerV1().ArangoProfiles(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerPod:
+		case **schedulerApiv1beta1.ArangoSchedulerPod:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerPods(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerDeployment:
+		case **schedulerApiv1beta1.ArangoSchedulerDeployment:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerDeployments(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerBatchJob:
+		case **schedulerApiv1beta1.ArangoSchedulerBatchJob:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerBatchJobs(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerCronJob:
+		case **schedulerApiv1beta1.ArangoSchedulerCronJob:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -471,25 +472,25 @@ func UpdateObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformStorages(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformStorages(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformChart:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformCharts(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformCharts(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformService:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformServices(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformServices(vl.GetNamespace()).Update(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **permissionApi.ArangoPermissionToken:
 			require.NotNil(t, v)
@@ -590,27 +591,27 @@ func UpdateStatusObjects(t *testing.T, k8s kubernetes.Interface, arango arangoCl
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.SchedulerV1beta1().ArangoProfiles(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.SchedulerV1().ArangoProfiles(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerPod:
+		case **schedulerApiv1beta1.ArangoSchedulerPod:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerPods(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerDeployment:
+		case **schedulerApiv1beta1.ArangoSchedulerDeployment:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerDeployments(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerBatchJob:
+		case **schedulerApiv1beta1.ArangoSchedulerBatchJob:
 			require.NotNil(t, v)
 
 			vl := *v
 			_, err := arango.SchedulerV1beta1().ArangoSchedulerBatchJobs(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
-		case **schedulerApi.ArangoSchedulerCronJob:
+		case **schedulerApiv1beta1.ArangoSchedulerCronJob:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -620,25 +621,25 @@ func UpdateStatusObjects(t *testing.T, k8s kubernetes.Interface, arango arangoCl
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformStorages(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformStorages(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformChart:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformCharts(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformCharts(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **platformApi.ArangoPlatformService:
 			require.NotNil(t, v)
 
 			vl := *v
-			_, err := arango.PlatformV1beta1().ArangoPlatformServices(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
+			_, err := arango.PlatformV1().ArangoPlatformServices(vl.GetNamespace()).UpdateStatus(context.Background(), vl, meta.UpdateOptions{})
 			require.NoError(t, err)
 		case **permissionApi.ArangoPermissionToken:
 			require.NotNil(t, v)
@@ -758,23 +759,23 @@ func DeleteObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			require.NoError(t, arango.SchedulerV1beta1().ArangoProfiles(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
-		case **schedulerApi.ArangoSchedulerPod:
+			require.NoError(t, arango.SchedulerV1().ArangoProfiles(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
+		case **schedulerApiv1beta1.ArangoSchedulerPod:
 			require.NotNil(t, v)
 
 			vl := *v
 			require.NoError(t, arango.SchedulerV1beta1().ArangoSchedulerPods(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
-		case **schedulerApi.ArangoSchedulerDeployment:
+		case **schedulerApiv1beta1.ArangoSchedulerDeployment:
 			require.NotNil(t, v)
 
 			vl := *v
 			require.NoError(t, arango.SchedulerV1beta1().ArangoSchedulerDeployments(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
-		case **schedulerApi.ArangoSchedulerBatchJob:
+		case **schedulerApiv1beta1.ArangoSchedulerBatchJob:
 			require.NotNil(t, v)
 
 			vl := *v
 			require.NoError(t, arango.SchedulerV1beta1().ArangoSchedulerBatchJobs(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
-		case **schedulerApi.ArangoSchedulerCronJob:
+		case **schedulerApiv1beta1.ArangoSchedulerCronJob:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -783,22 +784,22 @@ func DeleteObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientSe
 			require.NotNil(t, v)
 
 			vl := *v
-			require.NoError(t, arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
+			require.NoError(t, arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
 		case **platformApi.ArangoPlatformStorage:
 			require.NotNil(t, v)
 
 			vl := *v
-			require.NoError(t, arango.PlatformV1beta1().ArangoPlatformStorages(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
+			require.NoError(t, arango.PlatformV1().ArangoPlatformStorages(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
 		case **platformApi.ArangoPlatformChart:
 			require.NotNil(t, v)
 
 			vl := *v
-			require.NoError(t, arango.PlatformV1beta1().ArangoPlatformCharts(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
+			require.NoError(t, arango.PlatformV1().ArangoPlatformCharts(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
 		case **platformApi.ArangoPlatformService:
 			require.NotNil(t, v)
 
 			vl := *v
-			require.NoError(t, arango.PlatformV1beta1().ArangoPlatformServices(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
+			require.NoError(t, arango.PlatformV1().ArangoPlatformServices(vl.GetNamespace()).Delete(context.Background(), vl.GetName(), meta.DeleteOptions{}))
 		case **permissionApi.ArangoPermissionToken:
 			require.NotNil(t, v)
 
@@ -1125,7 +1126,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 
 			vl := *v
 
-			vn, err := arango.SchedulerV1beta1().ArangoProfiles(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
+			vn, err := arango.SchedulerV1().ArangoProfiles(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
 			if err != nil {
 				if kerrors.IsNotFound(err) {
 					*v = nil
@@ -1135,7 +1136,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 			} else {
 				*v = vn
 			}
-		case **schedulerApi.ArangoSchedulerPod:
+		case **schedulerApiv1beta1.ArangoSchedulerPod:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -1150,7 +1151,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 			} else {
 				*v = vn
 			}
-		case **schedulerApi.ArangoSchedulerDeployment:
+		case **schedulerApiv1beta1.ArangoSchedulerDeployment:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -1165,7 +1166,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 			} else {
 				*v = vn
 			}
-		case **schedulerApi.ArangoSchedulerBatchJob:
+		case **schedulerApiv1beta1.ArangoSchedulerBatchJob:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -1180,7 +1181,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 			} else {
 				*v = vn
 			}
-		case **schedulerApi.ArangoSchedulerCronJob:
+		case **schedulerApiv1beta1.ArangoSchedulerCronJob:
 			require.NotNil(t, v)
 
 			vl := *v
@@ -1200,7 +1201,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 
 			vl := *v
 
-			vn, err := arango.NetworkingV1beta1().ArangoRoutes(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
+			vn, err := arango.NetworkingV1().ArangoRoutes(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
 			if err != nil {
 				if kerrors.IsNotFound(err) {
 					*v = nil
@@ -1215,7 +1216,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 
 			vl := *v
 
-			vn, err := arango.PlatformV1beta1().ArangoPlatformStorages(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
+			vn, err := arango.PlatformV1().ArangoPlatformStorages(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
 			if err != nil {
 				if kerrors.IsNotFound(err) {
 					*v = nil
@@ -1230,7 +1231,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 
 			vl := *v
 
-			vn, err := arango.PlatformV1beta1().ArangoPlatformCharts(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
+			vn, err := arango.PlatformV1().ArangoPlatformCharts(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
 			if err != nil {
 				if kerrors.IsNotFound(err) {
 					*v = nil
@@ -1245,7 +1246,7 @@ func RefreshObjects(t *testing.T, k8s kubernetes.Interface, arango arangoClientS
 
 			vl := *v
 
-			vn, err := arango.PlatformV1beta1().ArangoPlatformServices(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
+			vn, err := arango.PlatformV1().ArangoPlatformServices(vl.GetNamespace()).Get(context.Background(), vl.GetName(), meta.GetOptions{})
 			if err != nil {
 				if kerrors.IsNotFound(err) {
 					*v = nil
@@ -1442,41 +1443,41 @@ func SetMetaBasedOnType(t *testing.T, object meta.Object) {
 			object.GetName()))
 	case *schedulerApi.ArangoProfile:
 		v.Kind = scheduler.ArangoProfileResourceKind
-		v.APIVersion = schedulerApi.SchemeGroupVersion.String()
+		v.APIVersion = schedulerApiv1beta1.SchemeGroupVersion.String()
 		v.SetSelfLink(fmt.Sprintf("/api/%s/%s/%s/%s",
-			schedulerApi.SchemeGroupVersion.String(),
+			schedulerApiv1beta1.SchemeGroupVersion.String(),
 			scheduler.ArangoProfileResourcePlural,
 			object.GetNamespace(),
 			object.GetName()))
-	case *schedulerApi.ArangoSchedulerPod:
+	case *schedulerApiv1beta1.ArangoSchedulerPod:
 		v.Kind = scheduler.PodResourceKind
-		v.APIVersion = schedulerApi.SchemeGroupVersion.String()
+		v.APIVersion = schedulerApiv1beta1.SchemeGroupVersion.String()
 		v.SetSelfLink(fmt.Sprintf("/api/%s/%s/%s/%s",
-			schedulerApi.SchemeGroupVersion.String(),
+			schedulerApiv1beta1.SchemeGroupVersion.String(),
 			scheduler.PodResourcePlural,
 			object.GetNamespace(),
 			object.GetName()))
-	case *schedulerApi.ArangoSchedulerDeployment:
+	case *schedulerApiv1beta1.ArangoSchedulerDeployment:
 		v.Kind = scheduler.DeploymentResourceKind
-		v.APIVersion = schedulerApi.SchemeGroupVersion.String()
+		v.APIVersion = schedulerApiv1beta1.SchemeGroupVersion.String()
 		v.SetSelfLink(fmt.Sprintf("/api/%s/%s/%s/%s",
-			schedulerApi.SchemeGroupVersion.String(),
+			schedulerApiv1beta1.SchemeGroupVersion.String(),
 			scheduler.DeploymentResourcePlural,
 			object.GetNamespace(),
 			object.GetName()))
-	case *schedulerApi.ArangoSchedulerBatchJob:
+	case *schedulerApiv1beta1.ArangoSchedulerBatchJob:
 		v.Kind = scheduler.BatchJobResourceKind
-		v.APIVersion = schedulerApi.SchemeGroupVersion.String()
+		v.APIVersion = schedulerApiv1beta1.SchemeGroupVersion.String()
 		v.SetSelfLink(fmt.Sprintf("/api/%s/%s/%s/%s",
-			schedulerApi.SchemeGroupVersion.String(),
+			schedulerApiv1beta1.SchemeGroupVersion.String(),
 			scheduler.BatchJobResourcePlural,
 			object.GetNamespace(),
 			object.GetName()))
-	case *schedulerApi.ArangoSchedulerCronJob:
+	case *schedulerApiv1beta1.ArangoSchedulerCronJob:
 		v.Kind = scheduler.CronJobResourceKind
-		v.APIVersion = schedulerApi.SchemeGroupVersion.String()
+		v.APIVersion = schedulerApiv1beta1.SchemeGroupVersion.String()
 		v.SetSelfLink(fmt.Sprintf("/api/%s/%s/%s/%s",
-			schedulerApi.SchemeGroupVersion.String(),
+			schedulerApiv1beta1.SchemeGroupVersion.String(),
 			scheduler.CronJobResourcePlural,
 			object.GetNamespace(),
 			object.GetName()))

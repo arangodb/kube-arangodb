@@ -30,8 +30,8 @@ import (
 	core "k8s.io/api/core/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
@@ -635,7 +635,7 @@ func (m *MemberArangoDPod) getInternalSidecarStorage() *platformApi.ArangoPlatfo
 		return nil
 	}
 
-	if v, err := m.context.ACS().CurrentClusterCache().ArangoPlatformStorage().V1Beta1(); err == nil {
+	if v, err := m.context.ACS().CurrentClusterCache().ArangoPlatformStorage().V1(); err == nil {
 		if p, ok := v.GetSimple(m.context.GetAPIObject().GetName()); ok {
 			if p.Status.Conditions.IsTrue(platformApi.ReadyCondition) {
 				return p
@@ -721,7 +721,7 @@ func (m *MemberArangoDPod) Annotations() map[string]string {
 	return result
 }
 
-func (m *MemberArangoDPod) Profiles() (schedulerApi.ProfileTemplates, error) {
+func (m *MemberArangoDPod) Profiles() (schedulerApiv1beta1.ProfileTemplates, error) {
 	return nil, nil
 }
 

@@ -36,14 +36,16 @@ import (
 	backupv1 "github.com/arangodb/kube-arangodb/pkg/apis/backup/v1"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	deploymentv2alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v2alpha1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	networkingApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerApiv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 )
 
 func (def DocDefinition) ApplyToSchema(s *apiextensions.JSONSchemaProps) {
@@ -149,15 +151,6 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 				},
 			},
 		},
-		"storage-localstorage": {
-			fmt.Sprintf("%s/pkg/apis/storage", root): {
-				"v1alpha": {
-					objects: map[string]interface{}{
-						"spec": storagev1alpha.ArangoLocalStorage{}.Spec,
-					},
-				},
-			},
-		},
 		"scheduler-profile": {
 			fmt.Sprintf("%s/pkg/apis/scheduler", root): {
 				"v1alpha1": {
@@ -173,7 +166,7 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 				},
 				"v1beta1": {
 					objects: map[string]interface{}{
-						"spec": schedulerApi.ArangoProfile{}.Spec,
+						"spec": schedulerApiv1beta1.ArangoProfile{}.Spec,
 					},
 					shared: []string{
 						fmt.Sprintf("%s/pkg/apis/scheduler/v1beta1/container", root),
@@ -184,13 +177,26 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 						fmt.Sprintf("%s/pkg/apis/scheduler/v1beta1/policy", root),
 					},
 				},
+				"v1": {
+					objects: map[string]interface{}{
+						"spec": schedulerApi.ArangoProfile{}.Spec,
+					},
+					shared: []string{
+						fmt.Sprintf("%s/pkg/apis/scheduler/v1/container", root),
+						fmt.Sprintf("%s/pkg/apis/scheduler/v1/container/resources", root),
+						fmt.Sprintf("%s/pkg/apis/scheduler/v1/integration", root),
+						fmt.Sprintf("%s/pkg/apis/scheduler/v1/pod", root),
+						fmt.Sprintf("%s/pkg/apis/scheduler/v1/pod/resources", root),
+						fmt.Sprintf("%s/pkg/apis/scheduler/v1/policy", root),
+					},
+				},
 			},
 		},
 		"scheduler-pod": {
 			fmt.Sprintf("%s/pkg/apis/scheduler", root): {
 				"v1beta1": {
 					objects: map[string]interface{}{
-						"spec": schedulerApi.ArangoSchedulerPod{}.Spec,
+						"spec": schedulerApiv1beta1.ArangoSchedulerPod{}.Spec,
 					},
 				},
 			},
@@ -199,7 +205,7 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 			fmt.Sprintf("%s/pkg/apis/scheduler", root): {
 				"v1beta1": {
 					objects: map[string]interface{}{
-						"spec": schedulerApi.ArangoSchedulerDeployment{}.Spec,
+						"spec": schedulerApiv1beta1.ArangoSchedulerDeployment{}.Spec,
 					},
 				},
 			},
@@ -208,7 +214,7 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 			fmt.Sprintf("%s/pkg/apis/scheduler", root): {
 				"v1beta1": {
 					objects: map[string]interface{}{
-						"spec": schedulerApi.ArangoSchedulerBatchJob{}.Spec,
+						"spec": schedulerApiv1beta1.ArangoSchedulerBatchJob{}.Spec,
 					},
 				},
 			},
@@ -217,7 +223,7 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 			fmt.Sprintf("%s/pkg/apis/scheduler", root): {
 				"v1beta1": {
 					objects: map[string]interface{}{
-						"spec": schedulerApi.ArangoSchedulerCronJob{}.Spec,
+						"spec": schedulerApiv1beta1.ArangoSchedulerCronJob{}.Spec,
 					},
 				},
 			},
@@ -230,6 +236,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 					},
 				},
 				"v1beta1": {
+					objects: map[string]interface{}{
+						"spec": networkingApiv1beta1.ArangoRoute{}.Spec,
+					},
+				},
+				"v1": {
 					objects: map[string]interface{}{
 						"spec": networkingApi.ArangoRoute{}.Spec,
 					},
@@ -245,6 +256,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 				},
 				"v1beta1": {
 					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformStorage{}.Spec,
+					},
+				},
+				"v1": {
+					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformStorage{}.Spec,
 					},
 				},
@@ -258,6 +274,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 					},
 				},
 				"v1beta1": {
+					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformChart{}.Spec,
+					},
+				},
+				"v1": {
 					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformChart{}.Spec,
 					},
@@ -273,6 +294,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 				},
 				"v1beta1": {
 					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformService{}.Spec,
+					},
+				},
+				"v1": {
+					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformService{}.Spec,
 					},
 				},
@@ -282,6 +308,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 			fmt.Sprintf("%s/pkg/apis/platform", root): {
 				"v1beta1": {
 					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformLink{}.Spec,
+					},
+				},
+				"v1": {
+					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformLink{}.Spec,
 					},
 				},
@@ -290,6 +321,11 @@ func Test_GenerateCRValidationSchemas(t *testing.T) {
 		"platform-workflow": {
 			fmt.Sprintf("%s/pkg/apis/platform", root): {
 				"v1beta1": {
+					objects: map[string]interface{}{
+						"spec": platformApiv1beta1.ArangoPlatformWorkflow{}.Spec,
+					},
+				},
+				"v1": {
 					objects: map[string]interface{}{
 						"spec": platformApi.ArangoPlatformWorkflow{}.Spec,
 					},

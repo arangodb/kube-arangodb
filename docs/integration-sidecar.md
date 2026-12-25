@@ -163,6 +163,93 @@ metadata:
     integration.profiles.arangodb.com/events: v1
 ```
 
+#### [Authorization V1](./integration/authorization.v1.md)
+
+Authorization Integration Sidecar (ArangoPlatform RBAC)
+
+To enable:
+
+```yaml
+metadata:
+  labels:
+    profiles.arangodb.com/deployment: << deployment name >>
+    integration.profiles.arangodb.com/authz: v1
+```
+
+#### [Authorization V0](./integration/authorization.v0.md)
+
+Legacy Authorization Integration Sidecar (allows every request)
+
+To enable:
+
+```yaml
+metadata:
+  labels:
+    profiles.arangodb.com/deployment: << deployment name >>
+    integration.profiles.arangodb.com/authz: v0
+```
+
+#### [Scheduler V1](./integration/scheduler.v1.md)
+
+Scheduler resources Integration Sidecar
+
+To enable:
+
+```yaml
+metadata:
+  labels:
+    profiles.arangodb.com/deployment: << deployment name >>
+    integration.profiles.arangodb.com/sched: v1
+```
+
+#### [Envoy Auth V3](./integration/envoy.auth.v3.md)
+
+Envoy external authorization Integration Sidecar
+
+To enable:
+
+```yaml
+metadata:
+  labels:
+    profiles.arangodb.com/deployment: << deployment name >>
+    integration.profiles.arangodb.com/envoy: v3
+```
+
+#### [Link V1](./integration/link.v1.md)
+
+Platform Link Integration Sidecar
+
+To enable:
+
+```yaml
+metadata:
+  labels:
+    profiles.arangodb.com/deployment: << deployment name >>
+    integration.profiles.arangodb.com/link: v1
+```
+
+#### [Debug Output V1](./integration/debug-output.v1.md)
+
+Uploads the debug output directory on shutdown
+
+To enable:
+
+```yaml
+metadata:
+  labels:
+    profiles.arangodb.com/deployment: << deployment name >>
+    integration.profiles.arangodb.com/shutdown: v1
+    shutdown.integration.profiles.arangodb.com/debug: enabled
+```
+
+#### [Envoy Config V1](./integration/envoy.config.v1.md)
+
+Gateway sidecar control channel, enabled by the operator in the gateway
+
+#### [Config V1](./integration/config.v1.md)
+
+Read-only access to configuration modules, enabled with `--integration.config.v1`
+
 ### Envs
 
 #### INTEGRATION_API_ADDRESS

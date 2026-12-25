@@ -133,7 +133,7 @@ Create two Kubernetes resources in your Helm chart's `templates/` directory:
 {% raw %}
 ```yaml
 # templates/route.yaml
-apiVersion: networking.arangodb.com/v1beta1
+apiVersion: networking.arangodb.com/v1
 kind: ArangoRoute
 metadata:
   name: {{ .Release.Name }}-route
@@ -148,7 +148,7 @@ spec:
       port: 9193
 ---
 # templates/connector.yaml
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: platform.arangodb.com/v1
 kind: ArangoPlatformLink
 metadata:
   name: {{ .Release.Name }}
@@ -324,7 +324,7 @@ to the integration sidecar:
 {% raw %}
 ```yaml
 # templates/profile.yaml
-apiVersion: scheduler.arangodb.com/v1beta1
+apiVersion: scheduler.arangodb.com/v1
 kind: ArangoProfile
 metadata:
   name: {{ .Release.Name }}-link

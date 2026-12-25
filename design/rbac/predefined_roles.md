@@ -14,11 +14,13 @@ regular `ArangoPermissionRole` objects, see
 
 - **Default deny.** No access is granted unless a scoped role explicitly allows
   it. A predefined role grants nothing until it is bound to a user (via an
-  `ArangoPermissionRoleUserBinding`) with a scope.
+  `ArangoPermissionRoleUserBinding`) or a group (via an
+  `ArangoPermissionRoleGroupBinding`) with a scope.
 - **Predefined only (MVP).** Users assign and scope roles; they do not create
   predefined roles.
-- **Deny and allow effects** with deny taking precedence.
-- **Scoping** is applied per user-role binding at resource-type level, with one,
+- **Deny and allow effects**; a Deny takes precedence within a binding (see
+  [Evaluation](evaluation.md#evaluation-algorithm)).
+- **Scoping** is applied per user-role or group-role binding at resource-type level, with one,
   many, and pattern (URN) matching (see [Data Model](data_model.md)).
 
 ### Granularity of resource types
@@ -46,7 +48,7 @@ operator-managed, which is why it is visible but not editable.
 
 | Role (`managed:predefined:…`) | Description | Access |
 |---|---|---|
-| `super-admin` | Reserved role providing full access to all functionality. **Cannot be assigned by the customer** - the operator rejects (`SpecValid: false`) any `ArangoPermissionRoleUserBinding`/`ArangoPermissionPolicyRoleBinding` that references it (`permission.IsReservedRoleName`). | Allow `*` on `*`. Bound automatically to the deployment `root` user with an Allow-all scope. |
+| `super-admin` | Reserved role providing full access to all functionality. **Cannot be assigned by the customer** - the operator rejects (`SpecValid: false`) any `ArangoPermissionRoleUserBinding`/`ArangoPermissionRoleGroupBinding`/`ArangoPermissionPolicyRoleBinding` that references it (`permission.IsReservedRoleName`). | Allow `*` on `*`. Bound automatically to the deployment `root` user with an Allow-all scope. |
 | `tenant-admin` | Manages users and role bindings. | Assign and scope roles; read users, roles, and resources. |
 | `coredb-reader` | Reads scoped resources and executes read-only database operations. | Read-only on scoped `Database`/`Collection`. |
 | `coredb-developer` | Reads and writes scoped resources and executes read and write database operations. | Read and write on scoped `Database`/`Collection`. |
@@ -72,14 +74,14 @@ permissions; the concrete action set for each service is service-defined.
 
 ## Lifecycle
 
-Predefined roles are synced by the deployment reconciler:
+Predefined roles (and the [system roles](#system-roles)) are synced by the deployment reconciler:
 
 1. After the deployment bootstrap completes (the `root` user is created) and the
    gateway/authorization sidecar is enabled, the reconciler runs the
    `SyncRBACPermissions` action.
 2. The action connects to the authorization sidecar and upserts every predefined
-   role directly through the management API - it does **not** create
-   intermediate `ArangoPermission*` custom resources. Each role's policy set is
+   role (and system role) directly through the management API - it does **not**
+   create intermediate `ArangoPermission*` custom resources. Each role's policy set is
    its bundled policy (for `super-admin`) merged with any policies attached via
    `ArangoPermissionPolicyRoleBindings` (see [Extending](#extending)).
 3. `super-admin` additionally gets its Allow-all policy and a binding of the
@@ -101,16 +103,39 @@ Predefined roles cannot be renamed or deleted, but they are **extensible**:
   may reference a predefined role through the reference's `direct` field, which
   holds the exact sidecar name (e.g. `managed:predefined:coredb-reader`). There is
   no `ArangoPermissionRole` CRD, so `direct` is used instead of `name`; the
-  `role_user_binding`/`policy_role_binding` handlers resolve it as-is
+  `role_user_binding`/`role_group_binding`/`policy_role_binding` handlers resolve it as-is
   (`ArangoPermissionBindingRef.IsDirect`). The reconciler discovers such bindings
   (`collectBoundPolicies`), resolves their policies to sidecar names, and merges
   them into the predefined role. Drift-repair targets the merged set, so bound
   policies are preserved; unbinding removes them again.
-- **Per-user composition.** A user's effective permissions are the union of all
-  their role bindings (with `Deny` precedence), so a user can be granted an
-  additional custom `ArangoPermissionRole` on top of a predefined one.
+- **Per-user composition.** A user's effective permissions are the union of what
+  each of their role bindings (and the bindings of their groups) allows, so a
+  user can be granted an additional custom `ArangoPermissionRole` on top of a
+  predefined one. A `Deny` statement only applies within its own binding and
+  does not revoke what another binding allows.
 
 See [docs/platform/rbac/predefined_roles.md](../../docs/platform/rbac/predefined_roles.md#extending-predefined-roles).
+
+## System roles
+
+System roles are operator-managed roles that are **not** part of the catalog
+offered to customers. They live under the reserved prefix `managed:system:`
+(`permission.ManagedSystemPrefix`); the role and its bundled policy share the
+name. Customers cannot bind them: `permission.IsReservedRoleName` covers every
+`managed:system:` role as well as `managed:predefined:super-admin`.
+
+| Role | Bundled policy | Bound by |
+|---|---|---|
+| `managed:system:rbac-sync` | Allow `rbac:PoolPolicy`, `rbac:PoolRole`, `rbac:PoolUserRoleBinding`, `rbac:PoolGroupRoleBinding` on `*` | The ArangoPermissionToken handler, to the user of every token, with a scope limited to the same actions |
+
+The authorization integration of a Pod evaluates permissions on a copy of the
+RBAC state it syncs from the sidecar's pool service using the Pod's token. The
+`rbac-sync` binding lets every token sync that state, whatever the token is
+otherwise allowed to do; the scope keeps the token from gaining anything else
+through it.
+
+The catalog is `systemRoles` in `pkg/deployment/reconcile/plan_builder_rbac.go`;
+names and actions are in `pkg/apis/permission/system_roles.go`.
 
 ## Machine users
 

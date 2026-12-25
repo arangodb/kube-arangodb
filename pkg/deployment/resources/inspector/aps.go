@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 	"context"
 	"time"
 
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/arangoplatformstorage"
@@ -50,10 +50,10 @@ func (p arangoPlatformStoragesInspectorLoader) Component() definitions.Component
 func (p arangoPlatformStoragesInspectorLoader) Load(ctx context.Context, i *inspectorState) {
 	var q arangoPlatformStoragesInspector
 
-	q.v1beta1 = newInspectorVersion[*platformApi.ArangoPlatformStorageList, *platformApi.ArangoPlatformStorage](ctx,
-		inspectorConstants.ArangoPlatformStorageGRv1Beta1(),
-		inspectorConstants.ArangoPlatformStorageGKv1Beta1(),
-		i.client.Arango().PlatformV1beta1().ArangoPlatformStorages(i.namespace),
+	q.v1 = newInspectorVersion[*platformApi.ArangoPlatformStorageList, *platformApi.ArangoPlatformStorage](ctx,
+		inspectorConstants.ArangoPlatformStorageGRv1(),
+		inspectorConstants.ArangoPlatformStorageGKv1(),
+		i.client.Arango().PlatformV1().ArangoPlatformStorages(i.namespace),
 		arangoplatformstorage.List())
 
 	i.arangoPlatformStorages = &q
@@ -85,7 +85,7 @@ type arangoPlatformStoragesInspector struct {
 
 	last time.Time
 
-	v1beta1 *inspectorVersion[*platformApi.ArangoPlatformStorage]
+	v1 *inspectorVersion[*platformApi.ArangoPlatformStorage]
 }
 
 func (p *arangoPlatformStoragesInspector) LastRefresh() time.Time {
@@ -98,7 +98,7 @@ func (p *arangoPlatformStoragesInspector) Refresh(ctx context.Context) error {
 }
 
 func (p *arangoPlatformStoragesInspector) Version() utilConstants.Version {
-	return utilConstants.VersionV1Beta1
+	return utilConstants.VersionV1
 }
 
 func (p *arangoPlatformStoragesInspector) Throttle(c throttle.Components) throttle.Throttle {
@@ -114,13 +114,13 @@ func (p *arangoPlatformStoragesInspector) validate() error {
 		return errors.Errorf("Parent is nil")
 	}
 
-	return p.v1beta1.validate()
+	return p.v1.validate()
 }
 
-func (p *arangoPlatformStoragesInspector) V1Beta1() (generic.Inspector[*platformApi.ArangoPlatformStorage], error) {
-	if p.v1beta1.err != nil {
-		return nil, p.v1beta1.err
+func (p *arangoPlatformStoragesInspector) V1() (generic.Inspector[*platformApi.ArangoPlatformStorage], error) {
+	if p.v1.err != nil {
+		return nil, p.v1.err
 	}
 
-	return p.v1beta1, nil
+	return p.v1, nil
 }

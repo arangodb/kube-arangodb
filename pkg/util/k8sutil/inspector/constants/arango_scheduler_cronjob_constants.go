@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/scheduler"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 )
 
 // ArangoSchedulerCronJob
@@ -32,11 +32,11 @@ const (
 	ArangoSchedulerCronJobGroup          = scheduler.ArangoSchedulerGroupName
 	ArangoSchedulerCronJobResource       = scheduler.CronJobResourcePlural
 	ArangoSchedulerCronJobKind           = scheduler.CronJobResourceKind
-	ArangoSchedulerCronJobVersionV1Beta1 = schedulerApi.ArangoSchedulerVersion
+	ArangoSchedulerCronJobVersionV1Beta1 = schedulerApiv1beta1.ArangoSchedulerVersion
 )
 
 func init() {
-	register[*schedulerApi.ArangoSchedulerCronJob](ArangoSchedulerCronJobGKv1Beta1(), ArangoSchedulerCronJobGRv1Beta1())
+	register[*schedulerApiv1beta1.ArangoSchedulerCronJob](ArangoSchedulerCronJobGKv1Beta1(), ArangoSchedulerCronJobGRv1Beta1())
 }
 
 func ArangoSchedulerCronJobGK() schema.GroupKind {

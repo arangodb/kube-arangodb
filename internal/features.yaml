@@ -122,7 +122,7 @@ features:
         state: Production
   - name: Graceful Restart
     doc: docs/features/graceful_restart.md
-    flag: '---deployment.feature.graceful-shutdown'
+    flag: --deployment.feature.graceful-shutdown
     enabled: true
     releases:
       - operatorVersion: 1.0.7
@@ -292,6 +292,28 @@ features:
         state: Alpha
       - operatorVersion: 1.2.49
         state: Beta
+      - operatorVersion: 1.5.0
+        state: Production
+  - name: ArangoProfile
+    doc: docs/arango-profile-resource.md
+    remarks: ArangoProfile templates injected into pods (scheduler.arangodb.com/v1)
+    releases:
+      - operatorVersion: 1.2.40
+        state: Alpha
+      - operatorVersion: 1.2.41
+        state: Beta
+      - operatorVersion: 1.5.0
+        state: Production
+  - name: ArangoRoute
+    doc: docs/api/ArangoRoute.V1.md
+    remarks: ArangoRoute gateway routes (networking.arangodb.com/v1)
+    releases:
+      - operatorVersion: 1.2.43
+        state: Alpha
+      - operatorVersion: 1.3.0
+        state: Beta
+      - operatorVersion: 1.5.0
+        state: Production
   - name: ArangoPlatform OpenID SSO
     doc: docs/features/arangoplatform_openid_sso.md
     remarks: Support for ArangoPlatform SSO with OpenID
@@ -492,3 +514,86 @@ features:
     releases:
       - operatorVersion: 1.5.0
         state: Alpha
+  - name: Gateway Config Push
+    doc: docs/features/gateway_config_push.md
+    flag: --deployment.feature.gateway-config-push
+    enabled: true
+    remarks: Delivers the dynamic gateway config to the gateway sidecar over ADS instead of the mounted ConfigMap
+    releases:
+      - operatorVersion: 1.4.6
+        state: Production
+  - name: Gateway WebSockets
+    doc: docs/features/gateway_websockets.md
+    flag: --deployment.feature.gateway-websockets
+    enabled: true
+    remarks: Enables WebSocket upgrades over HTTP/2 (RFC 8441 Extended CONNECT) on the gateway downstream listener
+    releases:
+      - operatorVersion: 1.4.5
+        state: Production
+  - name: Gateway Default HTTP2
+    doc: docs/features/gateway_default_http2.md
+    flag: --deployment.feature.gateway-default-http2
+    enabled: true
+    remarks: Uses HTTP/2 for the gateway default upstream to ArangoDB
+    releases:
+      - operatorVersion: 1.4.4
+        state: Production
+  - name: Collector
+    doc: docs/features/collector.md
+    flag: --deployment.feature.collector
+    enabled: true
+    remarks: Adds the collector postStart lifecycle hook to members, which records the member startup values
+    releases:
+      - operatorVersion: 1.4.5
+        state: Production
+  - name: Pass Sidecar Debug Options
+    doc: docs/features/pass_sidecar_debug_options.md
+    flag: --deployment.feature.pass-sidecar-debug-options
+    enabled: false
+    remarks: Propagates the operator --log.level options to the integration and internal authorization sidecars (diagnostics only)
+    releases:
+      - operatorVersion: 1.4.9
+        state: Production
+  - name: Upgrade Index Order Issue
+    doc: docs/features/upgrade_index_order_issue.md
+    flag: --deployment.feature.upgrade-index-order-issue
+    enabled: true
+    arangoDBVersion: ">= 3.12.2"
+    remarks: Changes the default DBServer upgrade mode to rotate while upgrading from 3.12.2/3.12.3 to 3.12.4+
+    releases:
+      - operatorVersion: 1.2.45
+        state: Production
+  - name: Upgrade Alternative Order
+    doc: docs/features/upgrade_alternative_order.md
+    flag: --deployment.feature.upgrade-alternative-order
+    enabled: false
+    remarks: Upgrades the Coordinators before the DBServers
+    releases:
+      - operatorVersion: 1.2.43
+        state: Production
+  - name: Upgrade Check Skip
+    doc: docs/features/upgrade_check_skip.md
+    flag: --deployment.feature.upgrade-check-skip
+    enabled: false
+    remarks: Upgrades the deployment even if the internal upgrade checks do not allow it
+    releases:
+      - operatorVersion: 1.4.2
+        state: Production
+  - name: Core RBAC
+    doc: docs/features/rbac_coredb.md
+    flag: --deployment.feature.rbac-coredb
+    enabled: false
+    arangoDBVersion: ">= 3.12.0"
+    remarks: Points the serving member's arangod at the local authorization integration sidecar (--server.external-rbac-service), so database operations are authorized through ArangoPlatform RBAC
+    releases:
+      - operatorVersion: 1.4.5
+        state: Alpha
+  - name: ArangoDB 3.10 Support
+    doc: docs/features/version_3_10.md
+    flag: --deployment.feature.version.3-10
+    enabled: true
+    arangoDBVersion: ">= 3.10.0"
+    remarks: Uses ArangoDB 3.10+ capabilities (DBServer member maintenance during restarts, startup progress in the DBServer probes)
+    releases:
+      - operatorVersion: 1.2.16
+        state: Production

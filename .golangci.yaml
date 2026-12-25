@@ -123,20 +123,26 @@ linters:
           alias: api
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1
           alias: networkingApiv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1
           alias: networkingApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1
+          alias: networkingApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1/policy
           alias: permissionApiPolicy
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1
           alias: permissionApi
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1
           alias: platformApiv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1
           alias: platformApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1
+          alias: platformApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1/authentication
           alias: platformAuthenticationApiv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication
           alias: platformAuthenticationApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1/authentication
+          alias: platformAuthenticationApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1
           alias: schedulerApiv1alpha1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1/container
@@ -149,8 +155,10 @@ linters:
           alias: schedulerPodResourcesApiv1alpha1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1/profiles
           alias: schedulerProfilesv1alpha1
-        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1
           alias: schedulerApi
+        - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1
+          alias: schedulerApiv1beta1
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container
           alias: schedulerContainerApi
         - pkg: github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources

@@ -30,12 +30,13 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/topology"
 	integrationsSidecar "github.com/arangodb/kube-arangodb/pkg/integrations/sidecar"
+	"github.com/arangodb/kube-arangodb/pkg/scheduler"
 	"github.com/arangodb/kube-arangodb/pkg/util/collection"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -198,7 +199,7 @@ func (m *MemberGatewayPod) Validate(cachedStatus interfaces.Inspector) error {
 		return err
 	}
 
-	if c, err := cachedStatus.ArangoProfile().V1Beta1(); err != nil {
+	if c, err := cachedStatus.ArangoProfile().V1(); err != nil {
 		return err
 	} else {
 		if _, ok := c.GetSimple(fmt.Sprintf("%s-int", m.context.GetName())); !ok {
@@ -238,8 +239,8 @@ func (m *MemberGatewayPod) Labels() map[string]string {
 	return l
 }
 
-func (m *MemberGatewayPod) Profiles() (schedulerApi.ProfileTemplates, error) {
-	c, err := m.cachedStatus.ArangoProfile().V1Beta1()
+func (m *MemberGatewayPod) Profiles() (schedulerApiv1beta1.ProfileTemplates, error) {
+	c, err := m.cachedStatus.ArangoProfile().V1()
 	if err != nil {
 		return nil, err
 	}
@@ -290,5 +291,10 @@ func (m *MemberGatewayPod) Profiles() (schedulerApi.ProfileTemplates, error) {
 
 	shutdownAnnotation := integrationsSidecar.NewShutdownAnnotations([]string{shared.ServerContainerName})
 
-	return []*schedulerApi.ProfileTemplate{integrationsSidecar.NewResourceAppend(resources), integration.Status.Accepted.Template, integrations, shutdownAnnotation}, nil
+	accepted, err := scheduler.ProfileAcceptedTemplateFromV1(*integration.Status.Accepted)
+	if err != nil {
+		return nil, err
+	}
+
+	return []*schedulerApiv1beta1.ProfileTemplate{integrationsSidecar.NewResourceAppend(resources), accepted.Template, integrations, shutdownAnnotation}, nil
 }

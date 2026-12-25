@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,7 +29,7 @@ import (
 
 // RegisterInformer into operator
 func RegisterInformer(operator operator.Operator, recorder event.Recorder, client kclient.Client, informer arangoInformer.SharedInformerFactory) error {
-	if err := operator.RegisterInformer(informer.Platform().V1beta1().ArangoPlatformStorages().Informer(),
+	if err := operator.RegisterInformer(informer.Platform().V1().ArangoPlatformStorages().Informer(),
 		Group(),
 		Version(),
 		Kind()); err != nil {

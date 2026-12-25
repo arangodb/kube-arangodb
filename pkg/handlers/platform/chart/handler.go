@@ -28,7 +28,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	arangoClientSet "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned"
 	platform "github.com/arangodb/kube-arangodb/pkg/handlers/platform"
 	"github.com/arangodb/kube-arangodb/pkg/logging"
@@ -59,7 +59,7 @@ func (h *handler) Name() string {
 
 func (h *handler) Handle(ctx context.Context, item operation.Item) error {
 	// Get Backup object. It also covers NotFound case
-	object, err := util.WithKubernetesContextTimeoutP2A2(ctx, h.client.PlatformV1beta1().ArangoPlatformCharts(item.Namespace).Get, item.Name, meta.GetOptions{})
+	object, err := util.WithKubernetesContextTimeoutP2A2(ctx, h.client.PlatformV1().ArangoPlatformCharts(item.Namespace).Get, item.Name, meta.GetOptions{})
 	if err != nil {
 		if apiErrors.IsNotFound(err) {
 			h.Charts().Invalidate(item.ItemName)
@@ -93,7 +93,7 @@ func (h *handler) Handle(ctx context.Context, item operation.Item) error {
 		item.Namespace,
 		item.Name)
 
-	updated, err := operator.WithArangoPlatformChartUpdateStatusInterfaceRetry(context.Background(), h.client.PlatformV1beta1().ArangoPlatformCharts(object.GetNamespace()), object, *status, meta.UpdateOptions{})
+	updated, err := operator.WithArangoPlatformChartUpdateStatusInterfaceRetry(context.Background(), h.client.PlatformV1().ArangoPlatformCharts(object.GetNamespace()), object, *status, meta.UpdateOptions{})
 	if err != nil {
 		return err
 	}

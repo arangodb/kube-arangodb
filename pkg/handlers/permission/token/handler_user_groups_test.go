@@ -26,9 +26,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/arangodb/kube-arangodb/pkg/apis/permission"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
+	permissionApiPolicy "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1/policy"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	operator "github.com/arangodb/kube-arangodb/pkg/operatorV2"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
@@ -46,6 +49,10 @@ type fakeBindingsClient struct {
 	bindings map[string]*sidecarSvcAuthzTypes.Policy
 
 	writes int
+
+	// replaces counts the scope replacements; replaceNotFound makes them fail as if the binding was gone.
+	replaces        int
+	replaceNotFound bool
 }
 
 func (f *fakeBindingsClient) APIListUserRoleBindings(_ context.Context, _ *sidecarSvcAuthzDefinition.AuthorizationAPIUserRequest, _ ...grpc.CallOption) (*sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingListResponse, error) {
@@ -67,6 +74,24 @@ func (f *fakeBindingsClient) APIAssignUserRole(_ context.Context, in *sidecarSvc
 func (f *fakeBindingsClient) APIRemoveUserRole(_ context.Context, in *sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleRequest, _ ...grpc.CallOption) (*sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingResponse, error) {
 	f.writes++
 	delete(f.bindings, in.GetRole())
+
+	return &sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingResponse{}, nil
+}
+
+func (f *fakeBindingsClient) APIReplaceUserRoleScope(_ context.Context, in *sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingRequest, _ ...grpc.CallOption) (*sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingResponse, error) {
+	f.writes++
+	f.replaces++
+
+	if f.replaceNotFound {
+		delete(f.bindings, in.GetRole())
+		return nil, status.Error(codes.NotFound, "User role binding not found")
+	}
+
+	if _, ok := f.bindings[in.GetRole()]; !ok {
+		return nil, status.Error(codes.NotFound, "User role binding not found")
+	}
+
+	f.bindings[in.GetRole()] = in.GetScope()
 
 	return &sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingResponse{}, nil
 }
@@ -135,5 +160,146 @@ func Test_HandleUserGroupBindings_RBACSync(t *testing.T) {
 		require.False(t, changed)
 		require.NoError(t, err)
 		require.Empty(t, f.bindings)
+	})
+}
+
+// Test_HandleUserGroupBindings_ScopeUpdate asserts a changed scope of a spec.roles entry or of spec.scope is
+// applied to the existing binding of the token user, and that an unchanged scope causes no writes.
+func Test_HandleUserGroupBindings_ScopeUpdate(t *testing.T) {
+	const roleName = "my-role"
+
+	syncRole := permission.ManagedSystemRoleName(permission.SystemRoleRBACSync)
+
+	inline := func(resources ...string) *permissionApiPolicy.Policy {
+		var r permissionApiPolicy.Resources
+		for _, res := range resources {
+			r = append(r, permissionApiPolicy.Resource(res))
+		}
+
+		return &permissionApiPolicy.Policy{
+			Statements: permissionApiPolicy.Statements{
+				{
+					Effect:    permissionApiPolicy.EffectAllow,
+					Actions:   permissionApiPolicy.Actions{"database:read"},
+					Resources: r,
+				},
+			},
+		}
+	}
+
+	token := func(scope *permissionApi.ArangoPermissionScope, managedScope *permissionApiPolicy.Policy) *permissionApi.ArangoPermissionToken {
+		return &permissionApi.ArangoPermissionToken{
+			Spec: permissionApi.ArangoPermissionTokenSpec{
+				Roles: permissionApi.ArangoPermissionScopedBindingRefList{
+					{
+						Role:  &permissionApi.ArangoPermissionBindingRef{Name: roleName},
+						Scope: scope,
+					},
+				},
+				Scope: managedScope,
+			},
+		}
+	}
+
+	status := func(managed bool) *permissionApi.ArangoPermissionTokenStatus {
+		st := &permissionApi.ArangoPermissionTokenStatus{
+			User:  &sharedApi.Object{Name: "token-user"},
+			Roles: sharedApi.Objects{{Name: roleName}},
+		}
+		if managed {
+			st.Role = &sharedApi.Object{Name: "managed:operator:uid"}
+		}
+		return st
+	}
+
+	handle := func(f *fakeBindingsClient, tok *permissionApi.ArangoPermissionToken, st *permissionApi.ArangoPermissionTokenStatus) (bool, error) {
+		return (&handler{}).HandleUserGroupBindings(context.Background(), operation.Item{}, tok, st, nil, f)
+	}
+
+	resourcesOf := func(p *sidecarSvcAuthzTypes.Policy) []string {
+		require.Len(t, p.GetStatements(), 1)
+		return p.GetStatements()[0].GetResources()
+	}
+
+	t.Run("a changed spec.roles scope replaces the binding scope", func(t *testing.T) {
+		f := &fakeBindingsClient{bindings: map[string]*sidecarSvcAuthzTypes.Policy{}}
+
+		_, _ = handle(f, token(&permissionApi.ArangoPermissionScope{Policy: inline("db:a")}, nil), status(false))
+		require.Equal(t, []string{"db:a"}, resourcesOf(f.bindings[roleName]))
+		f.writes = 0
+
+		changed, err := handle(f, token(&permissionApi.ArangoPermissionScope{Policy: inline("db:b")}, nil), status(false))
+		require.True(t, changed)
+		require.True(t, operator.IsReconcile(err))
+		require.Equal(t, 1, f.replaces)
+		require.Equal(t, 1, f.writes, "only the changed binding is written")
+		require.Equal(t, []string{"db:b"}, resourcesOf(f.bindings[roleName]))
+		require.Contains(t, f.bindings, syncRole)
+
+		// Converged: no further writes
+		f.writes = 0
+		changed, err = handle(f, token(&permissionApi.ArangoPermissionScope{Policy: inline("db:b")}, nil), status(false))
+		require.False(t, changed)
+		require.NoError(t, err)
+		require.Equal(t, 0, f.writes)
+	})
+
+	t.Run("a changed spec.scope replaces the managed role binding scope", func(t *testing.T) {
+		f := &fakeBindingsClient{bindings: map[string]*sidecarSvcAuthzTypes.Policy{}}
+		scope := &permissionApi.ArangoPermissionScope{Policy: inline("db:a")}
+
+		_, _ = handle(f, token(scope, inline("db:x")), status(true))
+		require.Equal(t, []string{"db:x"}, resourcesOf(f.bindings["managed:operator:uid"]))
+
+		changed, err := handle(f, token(scope, inline("db:y")), status(true))
+		require.True(t, changed)
+		require.True(t, operator.IsReconcile(err))
+		require.Equal(t, 1, f.replaces)
+		require.Equal(t, []string{"db:y"}, resourcesOf(f.bindings["managed:operator:uid"]))
+		require.Equal(t, []string{"db:a"}, resourcesOf(f.bindings[roleName]))
+	})
+
+	t.Run("a scope stored in cleaned form is not replaced", func(t *testing.T) {
+		f := &fakeBindingsClient{bindings: map[string]*sidecarSvcAuthzTypes.Policy{
+			syncRole: rbacSyncScope(),
+			roleName: {Statements: []*sidecarSvcAuthzTypes.PolicyStatement{{
+				Effect:    sidecarSvcAuthzTypes.Effect_Allow,
+				Actions:   []string{"database:read"},
+				Resources: []string{"db:a", "db:b"},
+			}}},
+		}}
+
+		changed, err := handle(f, token(&permissionApi.ArangoPermissionScope{Policy: inline("db:b", "db:a", "db:b")}, nil), status(false))
+		require.False(t, changed)
+		require.NoError(t, err)
+		require.Equal(t, 0, f.writes)
+	})
+
+	t.Run("a missing scope matches an empty stored scope", func(t *testing.T) {
+		f := &fakeBindingsClient{bindings: map[string]*sidecarSvcAuthzTypes.Policy{
+			syncRole: rbacSyncScope(),
+			roleName: nil,
+		}}
+
+		changed, err := handle(f, token(nil, nil), status(false))
+		require.False(t, changed)
+		require.NoError(t, err)
+		require.Equal(t, 0, f.writes)
+	})
+
+	t.Run("a binding removed concurrently is re-attached on the next reconcile", func(t *testing.T) {
+		f := &fakeBindingsClient{bindings: map[string]*sidecarSvcAuthzTypes.Policy{}}
+
+		_, _ = handle(f, token(&permissionApi.ArangoPermissionScope{Policy: inline("db:a")}, nil), status(false))
+
+		f.replaceNotFound = true
+		changed, err := handle(f, token(&permissionApi.ArangoPermissionScope{Policy: inline("db:b")}, nil), status(false))
+		require.True(t, changed)
+		require.True(t, operator.IsReconcile(err))
+		require.NotContains(t, f.bindings, roleName)
+
+		f.replaceNotFound = false
+		_, _ = handle(f, token(&permissionApi.ArangoPermissionScope{Policy: inline("db:b")}, nil), status(false))
+		require.Equal(t, []string{"db:b"}, resourcesOf(f.bindings[roleName]))
 	})
 }

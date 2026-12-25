@@ -27,9 +27,9 @@ import (
 	policy "k8s.io/api/policy/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/generic"
 )
 
@@ -74,11 +74,11 @@ type ArangoMemberMods interface {
 }
 
 type ArangoPlatformStorageMods interface {
-	V1Beta1() generic.ModStatusClient[*platformApi.ArangoPlatformStorage]
+	V1() generic.ModStatusClient[*platformApi.ArangoPlatformStorage]
 }
 
 type ArangoPlatformServiceMods interface {
-	V1Beta1() generic.ModStatusClient[*platformApi.ArangoPlatformService]
+	V1() generic.ModStatusClient[*platformApi.ArangoPlatformService]
 }
 
 type ArangoTaskMods interface {
@@ -90,11 +90,11 @@ type ArangoClusterSynchronizationMods interface {
 }
 
 type ArangoRouteMods interface {
-	V1Alpha1() generic.ModStatusClient[*networkingApi.ArangoRoute]
+	V1() generic.ModStatusClient[*networkingApi.ArangoRoute]
 }
 
 type ArangoProfileMods interface {
-	V1Beta1() generic.ModStatusClient[*schedulerApi.ArangoProfile]
+	V1() generic.ModStatusClient[*schedulerApi.ArangoProfile]
 }
 
 type Mods interface {

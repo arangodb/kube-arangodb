@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -21,7 +21,7 @@
 package inspector
 
 import (
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/definitions"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/generic"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/inspector/mods"
@@ -37,10 +37,10 @@ type arangoPlatformStorageMod struct {
 	i *inspectorState
 }
 
-func (p arangoPlatformStorageMod) V1Beta1() generic.ModStatusClient[*platformApi.ArangoPlatformStorage] {
-	return wrapMod[*platformApi.ArangoPlatformStorage](definitions.ArangoPlatformStorage, p.i.GetThrottles, p.clientv1beta1)
+func (p arangoPlatformStorageMod) V1() generic.ModStatusClient[*platformApi.ArangoPlatformStorage] {
+	return wrapMod[*platformApi.ArangoPlatformStorage](definitions.ArangoPlatformStorage, p.i.GetThrottles, p.clientv1)
 }
 
-func (p arangoPlatformStorageMod) clientv1beta1() generic.ModStatusClient[*platformApi.ArangoPlatformStorage] {
-	return p.i.Client().Arango().PlatformV1beta1().ArangoPlatformStorages(p.i.Namespace())
+func (p arangoPlatformStorageMod) clientv1() generic.ModStatusClient[*platformApi.ArangoPlatformStorage] {
+	return p.i.Client().Arango().PlatformV1().ArangoPlatformStorages(p.i.Namespace())
 }

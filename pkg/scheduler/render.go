@@ -23,14 +23,14 @@ package scheduler
 import (
 	core "k8s.io/api/core/v1"
 
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 )
 
 // RenderProfilesOnTemplate applies the resolved ArangoProfile templates onto the pod template. When the
 // apply-profile-all-to-init-containers feature is enabled, the ArangoProfile container.all (generic)
 // template is applied to the pod's init containers as well as its regular containers.
-func RenderProfilesOnTemplate(templates schedulerApi.ProfileTemplates, pod *core.PodTemplateSpec) error {
+func RenderProfilesOnTemplate(templates schedulerApiv1beta1.ProfileTemplates, pod *core.PodTemplateSpec) error {
 	if features.ProfileAllInitContainers().Enabled() {
 		return templates.RenderOnTemplateWithInitContainers(pod)
 	}

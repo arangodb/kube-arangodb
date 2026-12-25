@@ -26,7 +26,7 @@ import (
 	core "k8s.io/api/core/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	schedulerContainerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container"
 	schedulerContainerResourcesApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/container/resources"
 	schedulerPodApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1/pod"
@@ -36,11 +36,11 @@ import (
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 )
 
-func AddDeploymentCATemplate(deployment *api.ArangoDeployment, containers ...string) *schedulerApi.ProfileTemplate {
+func AddDeploymentCATemplate(deployment *api.ArangoDeployment, containers ...string) *schedulerApiv1beta1.ProfileTemplate {
 	if !deployment.GetAcceptedSpec().TLS.IsSecure() {
 		return nil
 	}
-	pt := &schedulerApi.ProfileTemplate{
+	pt := &schedulerApiv1beta1.ProfileTemplate{
 		Pod: &schedulerPodApi.Pod{
 			Volumes: &schedulerPodResourcesApi.Volumes{
 				Volumes: []core.Volume{
@@ -55,7 +55,7 @@ func AddDeploymentCATemplate(deployment *api.ArangoDeployment, containers ...str
 				},
 			},
 		},
-		Container: &schedulerApi.ProfileContainerTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			Containers: make(schedulerContainerApi.Containers),
 		},
 	}
@@ -72,8 +72,8 @@ func AddDeploymentCATemplate(deployment *api.ArangoDeployment, containers ...str
 	}, containers...)
 	return pt
 }
-func AddTLSSecretTemplate(tls *sharedApi.Object, containers ...string) *schedulerApi.ProfileTemplate {
-	pt := &schedulerApi.ProfileTemplate{
+func AddTLSSecretTemplate(tls *sharedApi.Object, containers ...string) *schedulerApiv1beta1.ProfileTemplate {
+	pt := &schedulerApiv1beta1.ProfileTemplate{
 		Pod: &schedulerPodApi.Pod{
 			Volumes: &schedulerPodResourcesApi.Volumes{
 				Volumes: []core.Volume{
@@ -88,7 +88,7 @@ func AddTLSSecretTemplate(tls *sharedApi.Object, containers ...string) *schedule
 				},
 			},
 		},
-		Container: &schedulerApi.ProfileContainerTemplate{
+		Container: &schedulerApiv1beta1.ProfileContainerTemplate{
 			Containers: make(schedulerContainerApi.Containers),
 		},
 	}

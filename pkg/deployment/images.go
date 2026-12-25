@@ -29,7 +29,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	schedulerApiv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/pod"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/resources"
@@ -503,7 +503,7 @@ func (a *ImageUpdatePod) AsInput() pod.Input {
 	}
 }
 
-func (i *ImageUpdatePod) Profiles() (schedulerApi.ProfileTemplates, error) {
+func (i *ImageUpdatePod) Profiles() (schedulerApiv1beta1.ProfileTemplates, error) {
 	return nil, nil
 }
 

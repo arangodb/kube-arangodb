@@ -32,18 +32,18 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	permissionApi "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 )
 
 func Test_GVK(t *testing.T) {
 	testGVK(t, ArangoClusterSynchronizationGKv1(), &api.ArangoClusterSynchronization{})
 	testGVK(t, ArangoMemberGKv1(), &api.ArangoMember{})
 	testGVK(t, ArangoTaskGKv1(), &api.ArangoTask{})
-	testGVK(t, ArangoRouteGKv1Beta1(), &networkingApi.ArangoRoute{})
-	testGVK(t, ArangoProfileGKv1Beta1(), &schedulerApi.ArangoProfile{})
+	testGVK(t, ArangoRouteGKv1(), &networkingApi.ArangoRoute{})
+	testGVK(t, ArangoProfileGKv1(), &schedulerApi.ArangoProfile{})
 	testGVK(t, ArangoTaskGKv1(), &api.ArangoTask{})
 	testGVK(t, EndpointSlicesGKv1(), &discovery.EndpointSlice{})
 	testGVK(t, NodeGKv1(), &core.Node{})
@@ -55,7 +55,7 @@ func Test_GVK(t *testing.T) {
 	testGVK(t, SecretGKv1(), &core.Secret{})
 	testGVK(t, ServiceMonitorGKv1(), &monitoringApi.ServiceMonitor{})
 	testGVK(t, ArangoDeploymentGKv1(), &api.ArangoDeployment{})
-	testGVK(t, ArangoPlatformStorageGKv1Beta1(), &platformApi.ArangoPlatformStorage{})
+	testGVK(t, ArangoPlatformStorageGKv1(), &platformApi.ArangoPlatformStorage{})
 	testGVK(t, ArangoPermissionTokenGKv1Alpha1(), &permissionApi.ArangoPermissionToken{})
 }
 

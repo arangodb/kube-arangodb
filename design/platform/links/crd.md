@@ -3,7 +3,7 @@
 ## Resource
 
 ```
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: platform.arangodb.com/v1
 kind: ArangoPlatformLink
 ```
 
@@ -51,7 +51,7 @@ to `/_integration/connector/v1/`. This gives each connector a clean URL.
 ## Example
 
 ```yaml
-apiVersion: networking.arangodb.com/v1beta1
+apiVersion: networking.arangodb.com/v1
 kind: ArangoRoute
 metadata:
   name: aql-connector-route
@@ -62,7 +62,7 @@ spec:
   destination:
     path: /_integration/connector/v1/
 ---
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: platform.arangodb.com/v1
 kind: ArangoPlatformLink
 metadata:
   name: aql-connector

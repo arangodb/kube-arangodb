@@ -28,14 +28,16 @@ import (
 	v1 "github.com/arangodb/kube-arangodb/pkg/apis/backup/v1"
 	deploymentv1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	v2alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v2alpha1"
+	networkingv1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	v1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1alpha1"
 	v1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/permission/v1alpha1"
+	platformv1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	platformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1alpha1"
 	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1alpha1"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
-	v1alpha "github.com/arangodb/kube-arangodb/pkg/apis/storage/v1alpha"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	cache "k8s.io/client-go/tools/cache"
 )
@@ -92,6 +94,10 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 	case v2alpha1.SchemeGroupVersion.WithResource("arangotasks"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Database().V2alpha1().ArangoTasks().Informer()}, nil
 
+		// Group=networking.arangodb.com, Version=v1
+	case networkingv1.SchemeGroupVersion.WithResource("arangoroutes"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Networking().V1().ArangoRoutes().Informer()}, nil
+
 		// Group=networking.arangodb.com, Version=v1alpha1
 	case v1alpha1.SchemeGroupVersion.WithResource("arangoroutes"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Networking().V1alpha1().ArangoRoutes().Informer()}, nil
@@ -114,6 +120,18 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 	case permissionv1alpha1.SchemeGroupVersion.WithResource("arangopermissiontokens"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Permission().V1alpha1().ArangoPermissionTokens().Informer()}, nil
 
+		// Group=platform.arangodb.com, Version=v1
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformcharts"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformCharts().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformlinks"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformLinks().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformservices"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformServices().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformstorages"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformStorages().Informer()}, nil
+	case platformv1.SchemeGroupVersion.WithResource("arangoplatformworkflows"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1().ArangoPlatformWorkflows().Informer()}, nil
+
 		// Group=platform.arangodb.com, Version=v1alpha1
 	case platformv1alpha1.SchemeGroupVersion.WithResource("arangoplatformcharts"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1alpha1().ArangoPlatformCharts().Informer()}, nil
@@ -134,6 +152,10 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 	case platformv1beta1.SchemeGroupVersion.WithResource("arangoplatformworkflows"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Platform().V1beta1().ArangoPlatformWorkflows().Informer()}, nil
 
+		// Group=scheduler.arangodb.com, Version=v1
+	case schedulerv1.SchemeGroupVersion.WithResource("arangoprofiles"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Scheduler().V1().ArangoProfiles().Informer()}, nil
+
 		// Group=scheduler.arangodb.com, Version=v1alpha1
 	case schedulerv1alpha1.SchemeGroupVersion.WithResource("arangoprofiles"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Scheduler().V1alpha1().ArangoProfiles().Informer()}, nil
@@ -149,10 +171,6 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Scheduler().V1beta1().ArangoSchedulerDeployments().Informer()}, nil
 	case schedulerv1beta1.SchemeGroupVersion.WithResource("arangoschedulerpods"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Scheduler().V1beta1().ArangoSchedulerPods().Informer()}, nil
-
-		// Group=storage.arangodb.com, Version=v1alpha
-	case v1alpha.SchemeGroupVersion.WithResource("arangolocalstorages"):
-		return &genericInformer{resource: resource.GroupResource(), informer: f.Storage().V1alpha().ArangoLocalStorages().Informer()}, nil
 
 	}
 

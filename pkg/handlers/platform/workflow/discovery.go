@@ -31,7 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	platformLabels "github.com/arangodb/kube-arangodb/pkg/platform/labels"
@@ -139,7 +139,7 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 	// workflow name.
 	name := release.Name
 
-	if _, err := h.client.PlatformV1beta1().ArangoPlatformWorkflows(depl.GetNamespace()).Get(ctx, name, meta.GetOptions{}); err == nil {
+	if _, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Get(ctx, name, meta.GetOptions{}); err == nil {
 		// Already owned by a workflow.
 		return nil
 	} else if !apiErrors.IsNotFound(err) {
@@ -161,7 +161,7 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 	// release as a fully managed workflow by referencing the chart. Otherwise create a chart-less workflow
 	// that only reflects the release in its status.
 	if chartName := platformLabels.Chart(release); chartName != "" {
-		chart, err := h.client.PlatformV1beta1().ArangoPlatformCharts(depl.GetNamespace()).Get(ctx, chartName, meta.GetOptions{})
+		chart, err := h.client.PlatformV1().ArangoPlatformCharts(depl.GetNamespace()).Get(ctx, chartName, meta.GetOptions{})
 		if err != nil {
 			if !apiErrors.IsNotFound(err) {
 				return err
@@ -182,7 +182,7 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 		Spec: spec,
 	}
 
-	if _, err := h.client.PlatformV1beta1().ArangoPlatformWorkflows(depl.GetNamespace()).Create(ctx, wf, meta.CreateOptions{}); err != nil {
+	if _, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Create(ctx, wf, meta.CreateOptions{}); err != nil {
 		if apiErrors.IsAlreadyExists(err) {
 			return nil
 		}

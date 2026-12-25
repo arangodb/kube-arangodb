@@ -28,7 +28,7 @@ import (
 	core "k8s.io/api/core/v1"
 
 	pbImplStorageV1 "github.com/arangodb/kube-arangodb/integrations/storage/v1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util/aws"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"

@@ -29,7 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
@@ -89,7 +89,7 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 
 		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, release("app", "")))
 
-		wf, err := h.client.PlatformV1beta1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+		wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
 		require.NoError(t, err)
 		require.Nil(t, wf.Spec.Chart)
 		require.NotNil(t, wf.Spec.Deployment)
@@ -102,7 +102,7 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 
 		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, release("app", "gral")))
 
-		wf, err := h.client.PlatformV1beta1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+		wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
 		require.NoError(t, err)
 		require.Nil(t, wf.Spec.Chart)
 	})
@@ -110,14 +110,14 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 	t.Run("Chart label with an existing chart CR adopts the release", func(t *testing.T) {
 		h := newHandler()
 
-		_, err := h.client.PlatformV1beta1().ArangoPlatformCharts(ns).Create(context.Background(), &platformApi.ArangoPlatformChart{
+		_, err := h.client.PlatformV1().ArangoPlatformCharts(ns).Create(context.Background(), &platformApi.ArangoPlatformChart{
 			ObjectMeta: meta.ObjectMeta{Name: "gral", Namespace: ns},
 		}, meta.CreateOptions{})
 		require.NoError(t, err)
 
 		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, release("app", "gral")))
 
-		wf, err := h.client.PlatformV1beta1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+		wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
 		require.NoError(t, err)
 		require.NotNil(t, wf.Spec.Chart)
 		require.Equal(t, "gral", wf.Spec.Chart.GetName())
@@ -126,20 +126,20 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 	t.Run("Existing workflow is left untouched", func(t *testing.T) {
 		h := newHandler()
 
-		_, err := h.client.PlatformV1beta1().ArangoPlatformWorkflows(ns).Create(context.Background(), &platformApi.ArangoPlatformWorkflow{
+		_, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Create(context.Background(), &platformApi.ArangoPlatformWorkflow{
 			ObjectMeta: meta.ObjectMeta{Name: "app", Namespace: ns},
 		}, meta.CreateOptions{})
 		require.NoError(t, err)
 
 		// Even with a resolvable chart label, an existing workflow must not be modified.
-		_, err = h.client.PlatformV1beta1().ArangoPlatformCharts(ns).Create(context.Background(), &platformApi.ArangoPlatformChart{
+		_, err = h.client.PlatformV1().ArangoPlatformCharts(ns).Create(context.Background(), &platformApi.ArangoPlatformChart{
 			ObjectMeta: meta.ObjectMeta{Name: "gral", Namespace: ns},
 		}, meta.CreateOptions{})
 		require.NoError(t, err)
 
 		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, release("app", "gral")))
 
-		wf, err := h.client.PlatformV1beta1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+		wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
 		require.NoError(t, err)
 		require.Nil(t, wf.Spec.Chart)
 	})

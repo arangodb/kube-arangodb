@@ -29,14 +29,16 @@ import (
 	backupv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/backup/v1"
 	databasev1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/deployment/v1"
 	databasev2alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/deployment/v2alpha1"
+	networkingv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1"
 	networkingv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1alpha1"
 	networkingv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/networking/v1beta1"
 	permissionv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/permission/v1alpha1"
+	platformv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1"
 	platformv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1alpha1"
 	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1beta1"
+	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1alpha1"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1beta1"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/storage/v1alpha"
 	discovery "k8s.io/client-go/discovery"
 	rest "k8s.io/client-go/rest"
 	flowcontrol "k8s.io/client-go/util/flowcontrol"
@@ -47,14 +49,16 @@ type Interface interface {
 	BackupV1() backupv1.BackupV1Interface
 	DatabaseV1() databasev1.DatabaseV1Interface
 	DatabaseV2alpha1() databasev2alpha1.DatabaseV2alpha1Interface
+	NetworkingV1() networkingv1.NetworkingV1Interface
 	NetworkingV1alpha1() networkingv1alpha1.NetworkingV1alpha1Interface
 	NetworkingV1beta1() networkingv1beta1.NetworkingV1beta1Interface
 	PermissionV1alpha1() permissionv1alpha1.PermissionV1alpha1Interface
+	PlatformV1() platformv1.PlatformV1Interface
 	PlatformV1alpha1() platformv1alpha1.PlatformV1alpha1Interface
 	PlatformV1beta1() platformv1beta1.PlatformV1beta1Interface
+	SchedulerV1() schedulerv1.SchedulerV1Interface
 	SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Interface
 	SchedulerV1beta1() schedulerv1beta1.SchedulerV1beta1Interface
-	StorageV1alpha() storagev1alpha.StorageV1alphaInterface
 }
 
 // Clientset contains the clients for groups.
@@ -63,14 +67,16 @@ type Clientset struct {
 	backupV1           *backupv1.BackupV1Client
 	databaseV1         *databasev1.DatabaseV1Client
 	databaseV2alpha1   *databasev2alpha1.DatabaseV2alpha1Client
+	networkingV1       *networkingv1.NetworkingV1Client
 	networkingV1alpha1 *networkingv1alpha1.NetworkingV1alpha1Client
 	networkingV1beta1  *networkingv1beta1.NetworkingV1beta1Client
 	permissionV1alpha1 *permissionv1alpha1.PermissionV1alpha1Client
+	platformV1         *platformv1.PlatformV1Client
 	platformV1alpha1   *platformv1alpha1.PlatformV1alpha1Client
 	platformV1beta1    *platformv1beta1.PlatformV1beta1Client
+	schedulerV1        *schedulerv1.SchedulerV1Client
 	schedulerV1alpha1  *schedulerv1alpha1.SchedulerV1alpha1Client
 	schedulerV1beta1   *schedulerv1beta1.SchedulerV1beta1Client
-	storageV1alpha     *storagev1alpha.StorageV1alphaClient
 }
 
 // BackupV1 retrieves the BackupV1Client
@@ -88,6 +94,11 @@ func (c *Clientset) DatabaseV2alpha1() databasev2alpha1.DatabaseV2alpha1Interfac
 	return c.databaseV2alpha1
 }
 
+// NetworkingV1 retrieves the NetworkingV1Client
+func (c *Clientset) NetworkingV1() networkingv1.NetworkingV1Interface {
+	return c.networkingV1
+}
+
 // NetworkingV1alpha1 retrieves the NetworkingV1alpha1Client
 func (c *Clientset) NetworkingV1alpha1() networkingv1alpha1.NetworkingV1alpha1Interface {
 	return c.networkingV1alpha1
@@ -103,6 +114,11 @@ func (c *Clientset) PermissionV1alpha1() permissionv1alpha1.PermissionV1alpha1In
 	return c.permissionV1alpha1
 }
 
+// PlatformV1 retrieves the PlatformV1Client
+func (c *Clientset) PlatformV1() platformv1.PlatformV1Interface {
+	return c.platformV1
+}
+
 // PlatformV1alpha1 retrieves the PlatformV1alpha1Client
 func (c *Clientset) PlatformV1alpha1() platformv1alpha1.PlatformV1alpha1Interface {
 	return c.platformV1alpha1
@@ -113,6 +129,11 @@ func (c *Clientset) PlatformV1beta1() platformv1beta1.PlatformV1beta1Interface {
 	return c.platformV1beta1
 }
 
+// SchedulerV1 retrieves the SchedulerV1Client
+func (c *Clientset) SchedulerV1() schedulerv1.SchedulerV1Interface {
+	return c.schedulerV1
+}
+
 // SchedulerV1alpha1 retrieves the SchedulerV1alpha1Client
 func (c *Clientset) SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Interface {
 	return c.schedulerV1alpha1
@@ -121,11 +142,6 @@ func (c *Clientset) SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Inter
 // SchedulerV1beta1 retrieves the SchedulerV1beta1Client
 func (c *Clientset) SchedulerV1beta1() schedulerv1beta1.SchedulerV1beta1Interface {
 	return c.schedulerV1beta1
-}
-
-// StorageV1alpha retrieves the StorageV1alphaClient
-func (c *Clientset) StorageV1alpha() storagev1alpha.StorageV1alphaInterface {
-	return c.storageV1alpha
 }
 
 // Discovery retrieves the DiscoveryClient
@@ -184,6 +200,10 @@ func NewForConfigAndClient(c *rest.Config, httpClient *http.Client) (*Clientset,
 	if err != nil {
 		return nil, err
 	}
+	cs.networkingV1, err = networkingv1.NewForConfigAndClient(&configShallowCopy, httpClient)
+	if err != nil {
+		return nil, err
+	}
 	cs.networkingV1alpha1, err = networkingv1alpha1.NewForConfigAndClient(&configShallowCopy, httpClient)
 	if err != nil {
 		return nil, err
@@ -196,6 +216,10 @@ func NewForConfigAndClient(c *rest.Config, httpClient *http.Client) (*Clientset,
 	if err != nil {
 		return nil, err
 	}
+	cs.platformV1, err = platformv1.NewForConfigAndClient(&configShallowCopy, httpClient)
+	if err != nil {
+		return nil, err
+	}
 	cs.platformV1alpha1, err = platformv1alpha1.NewForConfigAndClient(&configShallowCopy, httpClient)
 	if err != nil {
 		return nil, err
@@ -204,15 +228,15 @@ func NewForConfigAndClient(c *rest.Config, httpClient *http.Client) (*Clientset,
 	if err != nil {
 		return nil, err
 	}
+	cs.schedulerV1, err = schedulerv1.NewForConfigAndClient(&configShallowCopy, httpClient)
+	if err != nil {
+		return nil, err
+	}
 	cs.schedulerV1alpha1, err = schedulerv1alpha1.NewForConfigAndClient(&configShallowCopy, httpClient)
 	if err != nil {
 		return nil, err
 	}
 	cs.schedulerV1beta1, err = schedulerv1beta1.NewForConfigAndClient(&configShallowCopy, httpClient)
-	if err != nil {
-		return nil, err
-	}
-	cs.storageV1alpha, err = storagev1alpha.NewForConfigAndClient(&configShallowCopy, httpClient)
 	if err != nil {
 		return nil, err
 	}
@@ -240,14 +264,16 @@ func New(c rest.Interface) *Clientset {
 	cs.backupV1 = backupv1.New(c)
 	cs.databaseV1 = databasev1.New(c)
 	cs.databaseV2alpha1 = databasev2alpha1.New(c)
+	cs.networkingV1 = networkingv1.New(c)
 	cs.networkingV1alpha1 = networkingv1alpha1.New(c)
 	cs.networkingV1beta1 = networkingv1beta1.New(c)
 	cs.permissionV1alpha1 = permissionv1alpha1.New(c)
+	cs.platformV1 = platformv1.New(c)
 	cs.platformV1alpha1 = platformv1alpha1.New(c)
 	cs.platformV1beta1 = platformv1beta1.New(c)
+	cs.schedulerV1 = schedulerv1.New(c)
 	cs.schedulerV1alpha1 = schedulerv1alpha1.New(c)
 	cs.schedulerV1beta1 = schedulerv1beta1.New(c)
-	cs.storageV1alpha = storagev1alpha.New(c)
 
 	cs.DiscoveryClient = discovery.NewDiscoveryClient(c)
 	return &cs

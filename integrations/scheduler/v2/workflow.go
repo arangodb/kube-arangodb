@@ -33,10 +33,10 @@ import (
 
 	pbSchedulerV2 "github.com/arangodb/kube-arangodb/integrations/scheduler/v2/definition"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
-	platformv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1beta1"
+	platformv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -92,8 +92,8 @@ func (i *implementation) checkWorkflowPermissions(ctx context.Context) error {
 	return nil
 }
 
-func (i *implementation) workflows() platformv1beta1.ArangoPlatformWorkflowInterface {
-	return i.kclient.Arango().PlatformV1beta1().ArangoPlatformWorkflows(i.cfg.Namespace)
+func (i *implementation) workflows() platformv1.ArangoPlatformWorkflowInterface {
+	return i.kclient.Arango().PlatformV1().ArangoPlatformWorkflows(i.cfg.Namespace)
 }
 
 // installV2Workflow ensures the desired ArangoPlatformWorkflow and returns immediately.

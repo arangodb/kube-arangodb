@@ -1,7 +1,7 @@
 {{- if .Values.deployment.name }}
 ---
 
-apiVersion: platform.arangodb.com/v1beta1
+apiVersion: {{ include "platform-storage.storageAPIVersion" . }}
 kind: ArangoPlatformStorage
 metadata:
   name: "{{ .Values.deployment.name }}"

@@ -35,9 +35,9 @@ import (
 	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
 	pbInventoryV1 "github.com/arangodb/kube-arangodb/integrations/inventory/v1/definition"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1beta1"
-	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1beta1"
-	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1beta1"
+	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	schedulerApi "github.com/arangodb/kube-arangodb/pkg/apis/scheduler/v1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/resources/gateway"
@@ -147,7 +147,7 @@ func (r *Resources) ensureGatewayConfig(ctx context.Context, cachedStatus inspec
 	inventory.Security = pbInventoryV1.NewInventorySecurity(r.context.GetSpec(), r.context.GetStatus())
 
 	// List connectors from the namespace
-	if connectorList, err := r.context.ACS().CurrentClusterCache().Client().Arango().PlatformV1beta1().ArangoPlatformLinks(r.context.GetAPIObject().GetNamespace()).List(ctx, meta.ListOptions{}); err == nil {
+	if connectorList, err := r.context.ACS().CurrentClusterCache().Client().Arango().PlatformV1().ArangoPlatformLinks(r.context.GetAPIObject().GetNamespace()).List(ctx, meta.ListOptions{}); err == nil {
 		connectors := make(map[string]*pbInventoryV1.InventoryConnector)
 		for idx := range connectorList.Items {
 			c := &connectorList.Items[idx]
@@ -533,7 +533,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 	// Check ArangoRoutes
 	cfg.Destinations = gateway.ConfigDestinations{}
-	if c, err := cachedStatus.ArangoRoute().V1Beta1(); err == nil {
+	if c, err := cachedStatus.ArangoRoute().V1(); err == nil {
 		var routes = make(map[string]*pbInventoryV1.InventoryNetworkingRoute)
 
 		if err := c.Iterate(func(at *networkingApi.ArangoRoute) error {
@@ -646,7 +646,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 		inventory.Networking.Routes = routes
 	}
-	if c, err := cachedStatus.ArangoPlatformService().V1Beta1(); err == nil {
+	if c, err := cachedStatus.ArangoPlatformService().V1(); err == nil {
 		var services = make(map[string]*pbInventoryV1.InventoryPlatformService)
 
 		if err := c.Iterate(func(at *platformApi.ArangoPlatformService) error {
@@ -669,7 +669,7 @@ func (r *Resources) renderGatewayConfig(cachedStatus inspectorInterface.Inspecto
 
 		inventory.Platform.Services = services
 	}
-	if c, err := cachedStatus.ArangoProfile().V1Beta1(); err == nil {
+	if c, err := cachedStatus.ArangoProfile().V1(); err == nil {
 		var profiles = make(map[string]*pbInventoryV1.InventoryProfile)
 
 		if err := c.Iterate(func(at *schedulerApi.ArangoProfile) error {
