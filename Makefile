@@ -64,11 +64,6 @@ GOVERSION ?= $(GOBASEVERSION)-alpine3.24
 DISTRIBUTION ?= alpine:3.15
 GOCOMPAT := $(shell sed -En 's/^go (.*)$$/\1/p' go.mod)
 
-# Pinned by tag. golang/vuln stopped publishing GitHub releases at v1.1.4 but kept
-# tagging, so a "latest release" lookup reports v1.1.4. Check the tags or the module
-# proxy when bumping.
-GOVULNCHECK_VERSION := v1.11.0
-
 GOBUILDTAGS :=
 
 ifeq ($(TEST_BUILD),1)
@@ -416,17 +411,18 @@ protolint:
 protolint-fix:
 	@$(GOPATH)/bin/protolint lint --fix $(PROTOSOURCES)
 
-# govulncheck asks the go on PATH for the standard library's language version with
-# GO111MODULE=off, which skips the toolchain switch, and the runner image sets GOROOT.
-# Both have to point at the go.mod toolchain, or its standard library fails to type-check.
+# go run starts govulncheck on the go.mod toolchain. An installed binary uses the go on
+# PATH, which is older on the CI runner image and cannot load the standard library.
+GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
 .PHONY: vulncheck vulncheck-optional
 vulncheck:
 	@echo ">> Checking for known vulnerabilities (required)"
-	export GOROOT="$$(go env GOROOT)" && PATH="$$GOROOT/bin:$$PATH" $(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	$(GOVULNCHECK) --tags "testing,$(GOBUILDTAGS)" ./...
 
 vulncheck-optional:
 	@echo ">> Checking for known vulnerabilities (optional)"
-	-export GOROOT="$$(go env GOROOT)" && PATH="$$GOROOT/bin:$$PATH" $(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	-$(GOVULNCHECK) --tags "testing,$(GOBUILDTAGS)" ./...
 
 .PHONY: build
 build: docker manifests
@@ -870,13 +866,8 @@ tools-protolint:
 	@echo ">> Fetching protolinter"
 	@GOBIN=$(GOPATH)/bin go install github.com/yoheimuta/protolint/cmd/protolint@v0.56.4
 
-.PHONY: tools-govulncheck
-tools-govulncheck:
-	@echo ">> Fetching govulncheck $(GOVULNCHECK_VERSION)"
-	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
-
 .PHONY: tools
-tools: tools-min tools-govulncheck
+tools: tools-min
 	@echo ">> Fetching gci"
 	@GOBIN=$(GOPATH)/bin go install github.com/daixiang0/gci@v0.13.7
 	@echo ">> Downloading protobuf compiler..."
