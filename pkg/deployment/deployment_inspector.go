@@ -378,7 +378,7 @@ func (d *Deployment) inspectDeploymentWithError(ctx context.Context, lastInterva
 	// the condition. This is managed here - not behind the sync back-off - so the condition
 	// appears without delay.
 	_, rbacConditionExists := status.Conditions.Get(api.ConditionTypeRBACBootstrapped)
-	if status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
+	if rbacBootstrapRequired(currentSpec, status) {
 		if !rbacConditionExists {
 			if err = d.updateConditionWithHash(ctx, api.ConditionTypeRBACBootstrapped, false, "RBAC Bootstrap Pending", "Waiting for RBAC permissions to be synced", ""); err != nil {
 				return minInspectionInterval, errors.Wrapf(err, "Unable to update RBACBootstrapped condition")
@@ -469,6 +469,14 @@ func (d *Deployment) sendCIUpdate() {
 	}
 }
 
+// rbacBootstrapRequired returns true when the operator managed RBAC objects have to be synced before the
+// deployment is UpToDate: the authorization sidecar runs (gateway sidecar enabled) and the deployment is
+// authenticated. Without authentication there is no identity to authorize and no JWT secret to reach the
+// sidecar with, so RBAC does not apply and the bootstrap must not block the deployment.
+func rbacBootstrapRequired(spec api.DeploymentSpec, status api.DeploymentStatus) bool {
+	return status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) && spec.Authentication.IsAuthenticated()
+}
+
 func (d *Deployment) isUpToDateStatus(spec api.DeploymentSpec, status api.DeploymentStatus) (upToDate bool, reason string) {
 	if !status.IsPlanEmpty() && !status.Conditions.IsTrue(api.ConditionTypeUpToDate) {
 		return false, "Plan is not empty"
@@ -504,7 +512,7 @@ func (d *Deployment) isUpToDateStatus(spec api.DeploymentSpec, status api.Deploy
 		return
 	}
 
-	if status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) &&
+	if rbacBootstrapRequired(spec, status) &&
 		!status.Conditions.Check(api.ConditionTypeRBACBootstrapped).Exists().IsTrue().Evaluate() {
 		reason = "RBAC is not bootstrapped"
 		upToDate = false

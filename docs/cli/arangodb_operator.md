@@ -44,11 +44,11 @@ Flags:
       --deployment.feature.active-failover                        Support for ActiveFailover mode - Required ArangoDB >= 3.8.0 < 3.12 (default true)
       --deployment.feature.agency-poll                            Enable Agency Poll for Enterprise deployments - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.all                                    Enable ALL Features
-      --deployment.feature.apply-profile-all-to-init-containers   Also apply the ArangoProfile container.all template to init containers, not only to regular containers - Required ArangoDB >= 3.8.0
+      --deployment.feature.apply-profile-all-to-init-containers   Also apply the ArangoProfile container.all template to init containers, not only to regular containers - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.async-backup-creation                  Create backups asynchronously to avoid blocking the operator and reaching the timeout - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.backup-cleanup                         Cleanup imported backups if required - Required ArangoDB >= 3.8.0
       --deployment.feature.backup-policy-until-propagation        Sets Until field in the Backup based on next schedule time - Required ArangoDB >= 3.8.0 (default true)
-      --deployment.feature.central-services                       Enables Central Services - Required ArangoDB EE >= 3.8.0
+      --deployment.feature.central-services                       Enables Central Services - Required ArangoDB EE >= 3.8.0 (default true)
       --deployment.feature.deployment-spec-defaults-restore       Restore defaults from last accepted state of deployment - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.enable-arango-deployment-status        Ensures the status subresource on the ArangoDeployment v1 CRD when enabled; when disabled the operator leaves it as the chart ships it (neither adds nor removes it) - Required ArangoDB >= 3.8.0
       --deployment.feature.enforced-resign-leadership             Enforce ResignLeadership and ensure that Leaders are moved from restarted DBServer - Required ArangoDB >= 3.8.0 (default true)
@@ -56,20 +56,20 @@ Flags:
       --deployment.feature.failover-leadership                    Support for leadership in fail-over mode - Required ArangoDB >= 3.8.0 < 3.12
       --deployment.feature.fips140                                Operate in FIPS 140 mode: prefer FIPS-approved algorithms and NIST-compatible behaviour. Enabled by default when the Go runtime FIPS mode (GODEBUG=fips140=on or only) is active, and can be forced on or off with the feature flag - Required ArangoDB >= 3.8.0
       --deployment.feature.gateway                                Defines if gateway extension is enabled - Required ArangoDB >= 3.8.0 (default true)
-      --deployment.feature.gateway-sidecar                        Enables Gateway Integration - Required ArangoDB EE >= 3.8.0
+      --deployment.feature.gateway-sidecar                        Enables Gateway Integration - Required ArangoDB EE >= 3.8.0 (default true)
       --deployment.feature.harden                                 Adds hardening arguments to the ArangoDB server containers - Required ArangoDB >= 3.8.0
-      --deployment.feature.hibernate                              Honor spec.hibernate on an ArangoDeployment: enable maintenance mode, shut members down group by group into the Hibernated phase, and force the deployment's platform Services and Workflows into their hibernated form (set spec.hibernate back to false to wake up) - Required ArangoDB >= 3.8.0
+      --deployment.feature.hibernate                              Honor spec.hibernate on an ArangoDeployment: enable maintenance mode, shut members down group by group into the Hibernated phase, and force the deployment's platform Services and Workflows into their hibernated form (set spec.hibernate back to false to wake up) - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.init-containers-copy-resources         Copy resources spec to built-in init containers if they are not specified - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.init-containers-upscale-resources      Copy resources spec to built-in init containers if they are not specified or lower - Required ArangoDB >= 3.8.0 (default true)
-      --deployment.feature.jwt-asymmetric-key                     Uses Asymmetric Key as a default in ArangoDB - Required ArangoDB >= 3.12.8
+      --deployment.feature.jwt-asymmetric-key                     Uses Asymmetric Key as a default in ArangoDB - Required ArangoDB >= 3.12.8 (default true)
       --deployment.feature.local-volume-replacement-check         Replace volume for local-storage if volume is unschedulable (ex. node is gone) - Required ArangoDB >= 3.8.0
-      --deployment.feature.native-sidecars                        Run the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready - Required ArangoDB >= 3.8.0
+      --deployment.feature.native-sidecars                        Run the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.platform-workflow-discovery            Defines if the operator discovers existing platform service Helm releases by label and creates a chart-less ArangoPlatformWorkflow for each - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.random-pod-names                       Enables generating random pod names - Required ArangoDB >= 3.8.0
       --deployment.feature.replace-migration                      During member replacement shards are migrated directly to the new server - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.restart-policy-always                  Allow to restart containers with always restart policy - Required ArangoDB >= 3.8.0
-      --deployment.feature.rotate-on-profile-change               Evict pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum - Required ArangoDB >= 3.8.0
-      --deployment.feature.scheduler-v2-workflow                  Defines if SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly - Required ArangoDB >= 3.8.0
+      --deployment.feature.rotate-on-profile-change               Evict pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum - Required ArangoDB >= 3.8.0 (default true)
+      --deployment.feature.scheduler-v2-workflow                  Defines if SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.secured-containers                     Create server's containers with non root privileges. It enables 'ephemeral-volumes' feature implicitly - Required ArangoDB >= 3.8.0
       --deployment.feature.sensitive-information-protection       Hide sensitive information from metrics and logs - Required ArangoDB >= 3.8.0
       --deployment.feature.short-pod-names                        Enable Short Pod Names - Required ArangoDB >= 3.8.0

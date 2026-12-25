@@ -27,7 +27,7 @@ func init() {
 var schedulerV2Workflow = &feature{
 	name:             "scheduler-v2-workflow",
 	description:      "Defines if SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly",
-	enabledByDefault: false,
+	enabledByDefault: true,
 	hidden:           false,
 }
 

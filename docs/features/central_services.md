@@ -22,7 +22,7 @@ When enabled (`--deployment.feature.central-services`, Enterprise, requires the 
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | Any |
 | Edition | Enterprise |
-| State | Alpha |
-| Enabled by default | No |
+| State | Production (since 1.5.0) |
+| Enabled by default | Yes |
 | Feature flag | `--deployment.feature.central-services` |
 | Dependencies | [Gateway Sidecar](gateway_sidecar.md) |

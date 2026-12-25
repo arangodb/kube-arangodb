@@ -21,7 +21,7 @@ When the feature is active, the kubelet manages the sidecar lifecycle (ordered s
 **Benefits:**
 - The sidecars run for the full lifetime of the main container (including during its startup and shutdown), with the kubelet restarting them in place.
 - A Kubernetes Job whose pod carries an integration sidecar completes once its main container exits, because the kubelet terminates the native sidecar afterwards (a regular sidecar would keep the pod running forever).
-- Enable with `--deployment.feature.native-sidecars` on Kubernetes 1.29+.
+- Enabled by default (takes effect on Kubernetes 1.29+); disable with `--deployment.feature.native-sidecars=false`.
 
 | Property | Value |
 |:--- |:--- |
@@ -29,6 +29,6 @@ When the feature is active, the kubelet manages the sidecar lifecycle (ordered s
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | >= 1.29.0 |
 | Edition | Community, Enterprise |
-| State | Alpha |
-| Enabled by default | No |
+| State | Production |
+| Enabled by default | Yes |
 | Feature flag | `--deployment.feature.native-sidecars` |

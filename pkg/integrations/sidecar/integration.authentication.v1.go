@@ -72,6 +72,11 @@ func (i IntegrationAuthenticationV1) Envs() ([]core.EnvVar, error) {
 		envs = append(envs, core.EnvVar{
 			Name:  utilConstants.INTEGRATION_ARANGO_JWT_FOLDER.String(),
 			Value: shared.ClusterJWTSecretVolumeMountDir,
+		}, core.EnvVar{
+			// Sign the ArangoDB client token locally from the same mounted secret; without it (central mode) the
+			// client mints its token via the CreateToken RPC
+			Name:  "DATABASE_AUTH",
+			Value: shared.ClusterJWTSecretVolumeMountDir,
 		})
 	}
 

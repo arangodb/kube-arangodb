@@ -25,7 +25,7 @@ The deployment-level switch also overrides the deployment's platform Services an
 - Stops all compute for a deployment while keeping its data (PVCs/secrets) intact.
 - Graceful, dependency-ordered shutdown and wake-up (agency stopped last, started first), with maintenance mode preventing the agency from acting on the down members.
 - A single switch also hibernates the deployment's platform Services and Workflows.
-- Enable with `--deployment.feature.hibernate`.
+- Enabled by default; disable with `--deployment.feature.hibernate=false`.
 
 | Property | Value |
 |:--- |:--- |
@@ -33,6 +33,6 @@ The deployment-level switch also overrides the deployment's platform Services an
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | Any |
 | Edition | Community, Enterprise |
-| State | Alpha |
-| Enabled by default | No |
+| State | Production |
+| Enabled by default | Yes |
 | Feature flag | `--deployment.feature.hibernate` |

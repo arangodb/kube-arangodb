@@ -614,7 +614,8 @@ $(eval $(call manifest-generator, backup, kube-arangodb, \
 		--set "operator.features.k8sToK8sClusterSync=false" \
 		--set "operator.features.networking=false" \
 		--set "operator.features.scheduler=false" \
-		--set "operator.features.platform=false"))
+		--set "operator.features.platform=false" \
+		--set "webhooks.enabled=false"))
 
 $(eval $(call manifest-generator, k2kclustersync, kube-arangodb, \
 		--set "operator.features.deployment=false" \
@@ -623,7 +624,8 @@ $(eval $(call manifest-generator, k2kclustersync, kube-arangodb, \
 		--set "operator.features.k8sToK8sClusterSync=true" \
 		--set "operator.features.networking=false" \
 		--set "operator.features.scheduler=false" \
-		--set "operator.features.platform=false"))
+		--set "operator.features.platform=false" \
+		--set "webhooks.enabled=false"))
 
 $(eval $(call manifest-generator, all, kube-arangodb, \
 		--set "operator.features.deployment=true" \

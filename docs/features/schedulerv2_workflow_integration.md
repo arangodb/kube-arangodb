@@ -22,6 +22,6 @@ When enabled (`--deployment.feature.scheduler-v2-workflow`), the SchedulerV2 int
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | Any |
 | Edition | Community, Enterprise |
-| State | Alpha |
-| Enabled by default | No |
+| State | Production |
+| Enabled by default | Yes |
 | Feature flag | `--deployment.feature.scheduler-v2-workflow` |

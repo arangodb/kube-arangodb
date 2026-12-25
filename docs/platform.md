@@ -17,6 +17,6 @@ If you don't have one yet, consider checking [kube-arangodb installation guide](
 
 ### To enable Platform on your cluster, follow next steps:
  
-1) Enable Webhooks. e.g. if you are using Helm package, add `--set "webhooks.enabled=true"` option to the Helm command.
+1) Make sure Webhooks are enabled. They are enabled by default since 1.5.0 (Helm value `webhooks.enabled`); if you disabled them, add `--set "webhooks.enabled=true"` option to the Helm command.
 
 2) Enable Gateways in the ArangoDeployment. Set `.spec.gateway.enabled` to True

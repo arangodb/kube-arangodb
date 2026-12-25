@@ -27,7 +27,7 @@ func init() {
 var profileRotation = &feature{
 	name:             "rotate-on-profile-change",
 	description:      "Evict pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum",
-	enabledByDefault: false,
+	enabledByDefault: true,
 	hidden:           false,
 }
 

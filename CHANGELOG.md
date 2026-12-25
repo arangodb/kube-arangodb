@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Bugfix) Point the integration sidecar database client at the cluster JWT folder only from the authentication integration that mounts it, so in central mode it mints its token via CreateToken instead of failing on the unmounted folder
 - (Feature) Remove the ArangoLocalStorage CRD, its storage.arangodb.com API and its operator: the --operator.storage flag and the local-storage.pass-reclaim-policy feature are deprecated and ignored, and the chart fails while operator.features.storage is set, since the provisioned PersistentVolumes are owned by their ArangoLocalStorage
 - (Maintenance) Pass the Go and proto source lists of the license and style make targets through xargs, so they no longer fail with "Argument list too long" once the file list exceeds the 128 KiB argument limit
 - (Maintenance) Print the ci-check diff without a pager so a mismatch in CI fails at once instead of hanging until the no-output timeout
@@ -10,6 +11,11 @@
 - (Feature) Promote ArangoProfile to scheduler.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoProfile v1alpha1/v1beta1 and the v1beta1 ArangoSchedulerPod, ArangoSchedulerDeployment, ArangoSchedulerBatchJob and ArangoSchedulerCronJob
 - (Feature) Promote ArangoRoute to networking.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoRoute v1alpha1/v1beta1
 - (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
+- (Feature) Enable by default and promote to Production the hibernate, jwt-asymmetric-key, gateway-sidecar, central-services, rbac-enforced, native-sidecars, apply-profile-all-to-init-containers, rotate-on-profile-change and scheduler-v2-workflow features, and enable the operator chart webhooks by default
+- (Documentation) Promote the upgrade-version-check-v2 feature to Production (still disabled by default)
+- (Bugfix) Do not wait for the RBAC bootstrap on an unauthenticated deployment with the gateway sidecar enabled: RBAC does not apply without authentication and the sync could never succeed, so the deployment never became UpToDate/Ready
+- (Bugfix) Expose native sidecar ports (init containers with the Always restart policy) on the member Services, so the gateway can reach the integration sidecar external endpoint (/_management) when native-sidecars is enabled
+- (Bugfix) Do not add gateway members before a serving member runs the central services integration sidecar, so enabling the gateway on a running deployment rotates the serving members first instead of blocking on gateways that can not become ready
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target

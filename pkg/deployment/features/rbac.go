@@ -28,7 +28,7 @@ var rbacEnforced = &feature{
 	name:               "rbac-enforced",
 	description:        "When disabled RBAC runs in permissive mode",
 	enterpriseRequired: false,
-	enabledByDefault:   false,
+	enabledByDefault:   true,
 	hidden:             true,
 	dependencies:       []Feature{GatewayIntegration()},
 }
