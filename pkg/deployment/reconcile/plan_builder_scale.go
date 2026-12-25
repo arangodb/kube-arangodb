@@ -83,9 +83,11 @@ func (r *Reconciler) createScaleMemberPlan(ctx context.Context, apiObject k8suti
 
 // centralServicesServing reports whether the central services, needed by the gateway integration sidecar, are
 // served: always when the gateway sidecar is disabled, otherwise when a serving member has a ready pod with the
-// integration sidecar.
+// integration sidecar. The sidecar is checked against what the GatewaySidecarEnabled condition converges to, not the
+// condition itself: the high plan sets the condition in the same pass the normal plan is built, so the condition can
+// still be false while the gateway is already enabled in the spec.
 func centralServicesServing(spec api.DeploymentSpec, status api.DeploymentStatus, context PlanBuilderContext) bool {
-	if !status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
+	if !status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) && !gatewaySidecarExpected(spec, status) {
 		return true
 	}
 
