@@ -1,7 +1,6 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
-- (Maintenance) Add secret, misconfiguration and SAST scans, a disposition check and a nightly rescan workflow to CI, block on fixable CRITICAL and HIGH dependency CVEs, and run govulncheck on the go.mod toolchain
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target
 - (Maintenance) Fix CVEs: bump Go to 1.27.5, klauspost/compress to 1.20.2 and OpenTelemetry to 1.47.0, and apply the base image package updates in every image build
 - (Maintenance) Take the Go toolchain from the toolchain line of go.mod, in the Makefile and in every go command
