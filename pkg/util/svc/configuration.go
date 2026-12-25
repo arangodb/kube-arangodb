@@ -107,6 +107,11 @@ type ConfigurationGateway struct {
 	MuxExtensions []runtime.ServeMuxOption
 }
 
+// newServeMux creates the mux of a gateway listener, which ignores the X-HTTP-Method-Override header.
+func (c *ConfigurationGateway) newServeMux() *runtime.ServeMux {
+	return runtime.NewServeMux(append([]runtime.ServeMuxOption{runtime.WithDisableHTTPMethodOverride()}, c.MuxExtensions...)...)
+}
+
 func (c *Configuration) GetTLSOptions(ctx context.Context) (*tls.Config, error) {
 	if z := c.TLSOptions; z != nil {
 		if tls, err := z.Eval(ctx); err != nil {
