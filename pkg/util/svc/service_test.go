@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -284,4 +285,86 @@ func Test_Service_Connections(t *testing.T) {
 		require.NoError(t, st.Wait())
 	})
 
+}
+
+// methodHandler serves POST and DELETE on /method and answers POST with 200 and DELETE with 202.
+type methodHandler struct {
+	pongService
+}
+
+func (m methodHandler) Gateway(ctx context.Context, mux *runtime.ServeMux, conn *grpc.ClientConn) error {
+	for method, code := range map[string]int{
+		goHttp.MethodPost:   goHttp.StatusOK,
+		goHttp.MethodDelete: goHttp.StatusAccepted,
+	} {
+		if err := mux.HandlePath(method, "/method", func(w goHttp.ResponseWriter, _ *goHttp.Request, _ map[string]string) {
+			w.WriteHeader(code)
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func Test_Service_MethodOverride(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "http.sock")
+
+	h, err := NewService(Configuration{
+		Address: "127.0.0.1:0",
+		Gateway: &ConfigurationGateway{
+			Address:         "127.0.0.1:0",
+			ExternalAddress: "127.0.0.1:0",
+			Unix:            socket,
+		},
+	}, methodHandler{})
+	require.NoError(t, err)
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	st := h.Start(ctx)
+
+	unixClient := operatorHTTP.NewHTTPClient(operatorHTTP.WithTransport(func(in *goHttp.Transport) {
+		in.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return net.Dial("unix", socket)
+		}
+	}))
+
+	send := func(t *testing.T, client operatorHTTP.HTTPClient, host, method, override string) int {
+		req, err := goHttp.NewRequest(method, fmt.Sprintf("http://%s/method", host), nil)
+		require.NoError(t, err)
+
+		// grpc-gateway reads the override header only on form POST requests
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if override != "" {
+			req.Header.Set("X-HTTP-Method-Override", override)
+		}
+
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+
+		return resp.StatusCode
+	}
+
+	for _, listener := range []struct {
+		name   string
+		client operatorHTTP.HTTPClient
+		host   string
+	}{
+		{"HTTP", operatorHTTP.NewHTTPClient(), st.HTTPAddress()},
+		{"HTTP External", operatorHTTP.NewHTTPClient(), st.HTTPExternalAddress()},
+		{"HTTP UNIX", unixClient, "unix"},
+	} {
+		t.Run(listener.name, func(t *testing.T) {
+			require.Equal(t, goHttp.StatusAccepted, send(t, listener.client, listener.host, goHttp.MethodDelete, ""))
+			require.Equal(t, goHttp.StatusOK, send(t, listener.client, listener.host, goHttp.MethodPost, ""))
+			require.Equal(t, goHttp.StatusOK, send(t, listener.client, listener.host, goHttp.MethodPost, goHttp.MethodDelete))
+		})
+	}
+
+	c()
+
+	require.NoError(t, st.Wait())
 }
