@@ -10,6 +10,7 @@
 - (Feature) Promote ArangoProfile to scheduler.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoProfile v1alpha1/v1beta1 and the v1beta1 ArangoSchedulerPod, ArangoSchedulerDeployment, ArangoSchedulerBatchJob and ArangoSchedulerCronJob
 - (Feature) Promote ArangoRoute to networking.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoRoute v1alpha1/v1beta1
 - (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
+- (Bugfix) Require a token and the matching permission for MetaV1 calls that carry a secret, also while RBAC runs in permissive mode, and refuse to set, delete or move an encrypted object without a secret (with central-services on, the ArangoDB Platform needs release 4.3.0 or newer)
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target

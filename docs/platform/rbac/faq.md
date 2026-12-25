@@ -60,9 +60,9 @@ authentication, there is no identity to evaluate policies against.
 - **`central`** — Full enforcement. Denied requests return HTTP 403.
 - **`central-permissive`** — Policies are evaluated and denials are logged,
   but requests are still allowed. Use this for testing policies before
-  enforcing them. Minting tokens and the RBAC management API are the
-  exception: they require a valid token and the matching permission in
-  every mode.
+  enforcing them. Minting tokens, the RBAC management API and Meta calls
+  that carry a secret are the exception: they require a valid token and
+  the matching permission in both modes.
 
 ## Policies
 
