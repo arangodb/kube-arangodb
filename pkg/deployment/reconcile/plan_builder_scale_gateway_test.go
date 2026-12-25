@@ -102,6 +102,20 @@ func Test_CreateScaleMemberPlan_GatewayWaitsForCentralServices(t *testing.T) {
 		require.Equal(t, 1, gatewayAdds(t, newDeployment(), newPod(true, true)))
 	})
 
+	t.Run("Gateway sidecar condition not yet set in the same pass", func(t *testing.T) {
+		for _, f := range []features.Feature{features.GatewayIntegration(), features.JWTRotation(), features.JWTAsymmetricKey()} {
+			p := f.EnabledPointer()
+			v := *p
+			*p = true
+			t.Cleanup(func() { *p = v })
+		}
+
+		d := newDeployment()
+		d.Status.Conditions.Remove(api.ConditionTypeGatewaySidecarEnabled)
+		d.Status.CurrentImage = &api.ImageInfo{ArangoDBVersion: "3.12.15", Enterprise: true}
+		require.Equal(t, 0, gatewayAdds(t, d, newPod(false, true)))
+	})
+
 	t.Run("Gateway sidecar disabled", func(t *testing.T) {
 		d := newDeployment()
 		d.Status.Conditions.Update(api.ConditionTypeGatewaySidecarEnabled, false, "", "")

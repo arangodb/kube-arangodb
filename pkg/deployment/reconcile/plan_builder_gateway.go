@@ -206,11 +206,15 @@ func (r *Reconciler) getGatewayInventoryConfig(ctx context.Context, planCtx Plan
 	return inv, nil
 }
 
+// gatewaySidecarExpected reports whether the gateway sidecar should be enabled, which is what the
+// GatewaySidecarEnabled condition converges to.
+func gatewaySidecarExpected(spec api.DeploymentSpec, status api.DeploymentStatus) bool {
+	return features.GatewayIntegration().ImageSupported(status.CurrentImage) && spec.Sidecar.IsEnabled(spec.IsGatewayEnabled())
+}
+
 func (r *Reconciler) createGatewaySidecarEnablementPlan(ctx context.Context, _ k8sutil.APIObject, spec api.DeploymentSpec,
 	status api.DeploymentStatus, planCtx PlanBuilderContext) api.Plan {
-	expected := features.GatewayIntegration().ImageSupported(status.CurrentImage) && spec.Sidecar.IsEnabled(spec.IsGatewayEnabled())
-
-	if expected {
+	if gatewaySidecarExpected(spec, status) {
 		if !status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
 			return api.Plan{
 				sharedReconcile.UpdateConditionActionV2("Gateways Sidecar Enabled", api.ConditionTypeGatewaySidecarEnabled, true, "Gateway Enabled", "Gateway Enabled", ""),
