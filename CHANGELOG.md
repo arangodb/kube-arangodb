@@ -1,7 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
-- (Maintenance) Add secret, misconfiguration and SAST scans, a disposition check and a nightly rescan workflow to CI, block on fixable CRITICAL and HIGH dependency CVEs, and run govulncheck on the go.mod toolchain
+- (Maintenance) Add a secret scan, a SAST scan of the changes, a Dockerfile credential check and a suppression date check to CI, block on fixable CRITICAL and HIGH dependency CVEs, and run govulncheck on the go.mod toolchain
 - (Bugfix) Keep UpToDate stable while only routine maintenance actions run
 - (Bugfix) Hide secret data and helm values in the debug package
 - (Bugfix) Rotate members when a native sidecar changes
