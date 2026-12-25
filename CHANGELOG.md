@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Bugfix) Point the integration sidecar database client at the cluster JWT folder only from the authentication integration that mounts it, so in central mode it mints its token via CreateToken instead of failing on the unmounted folder
 - (Feature) Remove the ArangoLocalStorage CRD, its storage.arangodb.com API and its operator: the --operator.storage flag and the local-storage.pass-reclaim-policy feature are deprecated and ignored, and the chart fails while operator.features.storage is set, since the provisioned PersistentVolumes are owned by their ArangoLocalStorage
 - (Maintenance) Pass the Go and proto source lists of the license and style make targets through xargs, so they no longer fail with "Argument list too long" once the file list exceeds the 128 KiB argument limit
 - (Maintenance) Print the ci-check diff without a pager so a mismatch in CI fails at once instead of hanging until the no-output timeout

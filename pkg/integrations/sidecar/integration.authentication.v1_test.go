@@ -21,6 +21,7 @@
 package sidecar
 
 import (
+	goStrings "strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -56,6 +57,10 @@ func Test_IntegrationAuthenticationV1_ArangoJWTFolder(t *testing.T) {
 		require.True(t, ok, "env must be set when authenticated")
 		require.Equal(t, shared.ClusterJWTSecretVolumeMountDir, v)
 
+		v, ok = envByName(envs, "DATABASE_AUTH")
+		require.True(t, ok, "database client auth must be set when authenticated")
+		require.Equal(t, shared.ClusterJWTSecretVolumeMountDir, v)
+
 		vols, mounts, err := i.Volumes()
 		require.NoError(t, err)
 		require.NotEmpty(t, vols, "cluster JWT volume must be mounted alongside the env")
@@ -72,6 +77,8 @@ func Test_IntegrationAuthenticationV1_ArangoJWTFolder(t *testing.T) {
 		require.NoError(t, err)
 		_, ok := envByName(envs, utilConstants.INTEGRATION_ARANGO_JWT_FOLDER.String())
 		require.False(t, ok, "env must be absent when the folder is not mounted")
+		_, ok = envByName(envs, "DATABASE_AUTH")
+		require.False(t, ok, "database client auth must be absent when the folder is not mounted")
 
 		vols, mounts, err := i.Volumes()
 		require.NoError(t, err)
@@ -101,6 +108,14 @@ func Test_NewIntegration_NoArangoJWTFolderOnSharedContainer(t *testing.T) {
 		for _, e := range c.Environments.Env {
 			require.NotEqual(t, utilConstants.INTEGRATION_ARANGO_JWT_FOLDER.String(), e.Name,
 				"the shared integration container must not set INTEGRATION_ARANGO_JWT_FOLDER")
+			require.NotEqual(t, "DATABASE_AUTH", e.Name,
+				"the shared integration container must not set DATABASE_AUTH")
+		}
+
+		require.NotNil(t, c.Core)
+		for _, a := range c.Core.Command {
+			require.False(t, goStrings.HasPrefix(a, "--database.auth"),
+				"the shared integration container must not point the database client at the cluster JWT folder")
 		}
 	}
 
