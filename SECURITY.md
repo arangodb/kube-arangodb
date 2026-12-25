@@ -23,12 +23,12 @@ and the safe harbour.
 | Dependency graph (`go.mod`, `go.sum`) | `dependency-cve-scan`, `check-vulncheck`, `nightly-dependency-report`, `vulncheck-nightly` |
 | Operator image, Ubuntu 24.04 base | `image-cve-scan` and `image-cve-scan-arm64` on the dev image this pipeline builds, `image-cve-scan-nightly` and `image-cve-scan-arm64-nightly` on the released enterprise image |
 | Operator image, UBI9 base | `image-cve-scan-ubi` and `image-cve-scan-ubi-arm64` on the dev image, `image-cve-scan-ubi-nightly` and `image-cve-scan-ubi-arm64-nightly` on the released enterprise image |
-| The released community image, `arangodb/kube-arangodb` | nothing here, see Known gaps 10 |
+| The released community image, `arangodb/kube-arangodb` | the nightly enterprise image jobs, as long as both tags have the same digest, see Known gaps 10 |
 | First-party Go code (`pkg/`, `cmd/`, `integrations/`, `internal/`) | `sast-scan`, `sast-scan-diff` |
 | Helm charts and Kubernetes manifests | `misconfig-scan`, and `helm lint` in `check-generated` |
 | Dockerfiles | `misconfig-scan`, including the blocking credential guard |
 | Committed secrets | `secret-scan`, plus GitHub secret scanning and push protection |
-| The build that pushes the Docker Hub images | outside this pipeline, see Known gaps 6 |
+| The push of the released images to Docker Hub | outside this pipeline, see Known gaps 6 |
 
 ## What is scanned automatically
 
@@ -82,15 +82,14 @@ SBOM, apart from the gate band.
 
 Every non-blocking tier has a written flip criterion.
 
-- **`dependency-cve-scan`** blocks on fixable CRITICAL,HIGH. That band is empty on
-  this branch (trivy v0.77.0, vulnerability DB of Dec 20th 2026). Making it a
-  required context on `master` is an admin step.
+- **`dependency-cve-scan`** blocks on fixable CRITICAL,HIGH. Making it a required
+  context on `master` is an admin step.
 - **The image tiers** stay warn-only, as #2132 merged them. Their flip criterion is
   a dev build that clears fixable base-image findings by itself. That has held since
   #2295 dropped `BUILD_SKIP_UPDATE=true` from the dev image builds, so the
-  Dockerfiles' `apt-get upgrade` and `microdnf update` steps run. All four dev images
-  had no fixable finding at any severity on this branch. Flipping them is the
-  repository owners' call. The nightly rescans of the released images stay
+  Dockerfiles' `apt-get upgrade` and `microdnf update` steps run. The OS packages of
+  all four dev images had no fixable CRITICAL or HIGH finding on 2026-12-24. Flipping
+  them is the repository owners' call. The nightly rescans of the released images stay
   report-only, because only a release changes what customers pull.
 - **govulncheck** runs on pull requests in `check-vulncheck` (#2295), which feeds
   `check-code`, and once a night in `vulncheck-nightly`. Both use the Makefile's
@@ -180,11 +179,12 @@ warn-only until then.
 Since #2288 to #2290 this pipeline signs every image it builds with the dev key. It
 promotes an image by digest from dev to qa and on to prd only if the previous stage's
 key signed it, signs it with each stage's key, and pushes the qa and prd images with
-their signatures to `public.ecr.aws/arangodb-ci`. qa images from `master` are there
-today. Nothing has reached the public prd repositories yet.
+their signatures to `public.ecr.aws/arangodb-ci`. 1.4.9 is the first release in the
+public prd repository.
 
-The Docker Hub images that the charts and the README point to are pushed outside
-this pipeline and carry no cosign signature. No SLSA level is claimed.
+The charts and the README point to Docker Hub. The 1.4.9 images there have the same
+digests as the prd images, but they are pushed outside this pipeline and Docker Hub
+holds no cosign signature for them. No SLSA level is claimed.
 
 ## Known gaps
 
@@ -213,15 +213,16 @@ this pipeline and carry no cosign signature. No SLSA level is claimed.
    runs `helm lint` over every chart (#2156), without `--strict`, so
    `trivy-scan/helm-lint` is not added. `misconfig-scan` reads all seven charts.
 5. **SAST runs with `strict: false`.** Semgrep records over 300 analysis errors on
-   this branch, 237 of them because `chart/*/templates/*.yaml` are Go templates
-   rather than YAML and 67 in the generated clientset under `pkg/generated`. With
+   this branch, 217 of them because `chart/*/templates/*.yaml` are Go templates
+   rather than YAML and 79 in the generated clientset under `pkg/generated`. With
    `strict: true` every SAST job would fail on that. The orb prints the error count
    and types on every run, and `misconfig-scan` covers the chart templates.
-6. **Docker Hub releases are not gated here.** They are built and pushed outside
-   this pipeline, so the nightly can report findings that `master` has already fixed
-   until the next release. This pipeline's own release path (#2289 to #2294) does
-   wait for these gates, since a preview tag runs the full pipeline and `promote-qa`
-   requires `completed`.
+6. **The push to Docker Hub is not gated here.** This pipeline's release path (#2289
+   to #2294) waits for these gates, since a preview tag runs the full pipeline and
+   `promote-qa` requires `completed`. The push to Docker Hub happens outside it, and
+   nothing here checks that Docker Hub gets the promoted digest. A released image does
+   not change, so the nightly can report findings that `master` has already fixed
+   until the next release.
 7. **The nightly image tag comes from `VERSION`.** Between a `VERSION` bump and the
    matching Docker Hub publish, the tag does not exist and the nightly image jobs
    fail on a missing image rather than on a finding. This behaviour comes from #2132.
@@ -234,12 +235,11 @@ this pipeline and carry no cosign signature. No SLSA level is claimed.
    an owner action outside this repository.
 9. **No OpenVEX document is published.** It is generated from the waiver set, and
    there is no accepted risk to make a statement about. It lands with the first one.
-10. **The released community image is not scanned.** The nightly image jobs scan both
-    halves of the released `arangodb/kube-arangodb-enterprise` images. The community
-    `arangodb/kube-arangodb` images, which the `kube-arangodb` chart uses by default,
-    come from this repository too, so the dependency and SAST tiers cover their
-    source, but their own layers are not scanned. Adding them is one workflow entry
-    per image and arch.
+10. **The released community image has no scan of its own.** The nightly image jobs scan
+    both halves of the released `arangodb/kube-arangodb-enterprise` images. In 1.4.9 the
+    community tags, which the `kube-arangodb` chart uses by default, have the same
+    digests, so the result covers both. In 1.4.8 they still differed, and nothing here
+    checks that they stay the same.
 
 ### Tooling and cost
 
@@ -260,4 +260,4 @@ yet.
 | `golang.org/x/vuln` (govulncheck) | v1.11.0, `GOVULNCHECK_VERSION` in the Makefile | pinned by tag. golang/vuln stopped publishing GitHub Releases at v1.1.4 but kept tagging, so a "latest release" lookup reports v1.1.4. |
 | Positive-control fixture | `python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b` | digest-pinned so the control cannot drift |
 
-Last reviewed: 2026-12-20.
+Last reviewed: 2026-12-24.
