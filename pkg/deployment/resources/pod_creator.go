@@ -707,6 +707,35 @@ func isNativeSidecar(c *core.Container) bool {
 	return c.RestartPolicy != nil && *c.RestartPolicy == core.ContainerRestartPolicyAlways
 }
 
+// appendNativeSidecars appends the non-reserved native sidecars of the pod, in pod order, which are not already in the list
+func appendNativeSidecars(list []core.Container, pod []core.Container) []core.Container {
+	for id := range pod {
+		c := &pod[id]
+
+		if !isNativeSidecar(c) || api.IsReservedServerGroupInitContainerName(c.Name) {
+			continue
+		}
+
+		if hasContainer(list, c.Name) {
+			continue
+		}
+
+		list = append(list, *c.DeepCopy())
+	}
+
+	return list
+}
+
+func hasContainer(list []core.Container, name string) bool {
+	for id := range list {
+		if list[id].Name == name {
+			return true
+		}
+	}
+
+	return false
+}
+
 // containerHasFeaturesConfigMap reports whether the container already references the feature ConfigMap via
 // an envFrom ConfigMap source (e.g. the arangod container, which adds it directly).
 func containerHasFeaturesConfigMap(c *core.Container) bool {
@@ -742,10 +771,13 @@ func ChecksumArangoPod(groupSpec api.ServerGroupSpec, pod *core.Pod) (string, er
 	shaPod := pod.DeepCopy()
 	switch groupSpec.InitContainers.GetMode().Get() {
 	case api.ServerGroupInitContainerUpdateMode:
-		shaPod.Spec.InitContainers = groupSpec.InitContainers.GetContainers()
+		shaPod.Spec.InitContainers = append([]core.Container(nil), groupSpec.InitContainers.GetContainers()...)
 	default:
 		shaPod.Spec.InitContainers = nil
 	}
+
+	// Native sidecars run for the pod lifetime like regular containers, so they are part of the checksum
+	shaPod.Spec.InitContainers = appendNativeSidecars(shaPod.Spec.InitContainers, pod.Spec.InitContainers)
 
 	data, err := json.Marshal(shaPod.Spec)
 	if err != nil {
