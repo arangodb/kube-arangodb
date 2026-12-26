@@ -67,15 +67,24 @@ func (a actionSyncRBACPermissions) Start(ctx context.Context) (bool, error) {
 	}
 	defer closeConn()
 
-	if err := syncRBACPermissions(ctx, conn, func(roleName string) ([]string, error) {
+	boundPolicies := cachedBoundPolicies(func(roleName string) ([]string, error) {
 		return collectBoundPolicies(ctx, client.Arango(), ns, roleName)
-	}); err != nil {
+	})
+
+	if err := syncRBACPermissions(ctx, conn, boundPolicies); err != nil {
+		return false, err
+	}
+
+	checksum, err := rbacPermissionsChecksum(boundPolicies)
+	if err != nil {
 		return false, err
 	}
 
 	// Report the sync as successful so the RBACBootstrapped condition (and UpToDate through it)
-	// can become true.
-	if err := a.actionCtx.UpdateClusterCondition(ctx, api.ConditionTypeRBACBootstrapped, true, "RBAC Bootstrapped", "RBAC permissions have been synced"); err != nil {
+	// can become true. The checksum lets the plan skip the sync while nothing changed.
+	if err := a.actionCtx.WithStatusUpdate(ctx, func(s *api.DeploymentStatus) bool {
+		return s.Conditions.UpdateWithHash(api.ConditionTypeRBACBootstrapped, true, "RBAC Bootstrapped", "RBAC permissions have been synced", checksum)
+	}); err != nil {
 		return false, err
 	}
 

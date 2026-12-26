@@ -470,10 +470,7 @@ func (d *Deployment) sendCIUpdate() {
 }
 
 func (d *Deployment) isUpToDateStatus(spec api.DeploymentSpec, status api.DeploymentStatus) (upToDate bool, reason string) {
-	if !status.IsPlanEmpty() && !status.Conditions.IsTrue(api.ConditionTypeUpToDate) {
-		return false, "Plan is not empty"
-	}
-
+	// Internal actions are routine maintenance and do not mean a spec change is still rolling out
 	if status.NonInternalActions() > 0 {
 		return false, "Plan is not empty"
 	}

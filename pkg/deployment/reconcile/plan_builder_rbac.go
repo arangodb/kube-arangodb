@@ -255,6 +255,52 @@ func ensurePredefinedRole(ctx context.Context, conn sidecarSvcAuthzDefinition.Au
 	return nil
 }
 
+// rbacPermissionsChecksum returns the checksum of the managed RBAC objects syncRBACPermissions creates
+func rbacPermissionsChecksum(boundPolicies func(roleName string) ([]string, error)) (string, error) {
+	type boundRole struct {
+		Role  predefinedRole
+		Bound []string
+	}
+
+	var desired struct {
+		Predefined []boundRole
+		System     []systemRole
+	}
+
+	for _, role := range predefinedRoles {
+		bound, err := boundPolicies(managedRoleName(role.Name))
+		if err != nil {
+			return "", err
+		}
+
+		desired.Predefined = append(desired.Predefined, boundRole{Role: role, Bound: bound})
+	}
+
+	desired.System = systemRoles
+
+	return util.SHA256FromJSON(desired)
+}
+
+// cachedBoundPolicies resolves the bound policies of each role once, so the sync and its checksum see the same state
+func cachedBoundPolicies(boundPolicies func(roleName string) ([]string, error)) func(roleName string) ([]string, error) {
+	cache := map[string][]string{}
+
+	return func(roleName string) ([]string, error) {
+		if v, ok := cache[roleName]; ok {
+			return v, nil
+		}
+
+		v, err := boundPolicies(roleName)
+		if err != nil {
+			return nil, err
+		}
+
+		cache[roleName] = v
+
+		return v, nil
+	}
+}
+
 // collectBoundPolicies lists the ArangoPermissionPolicyRoleBindings that target the given
 // predefined role and resolves their policy CRD references to sidecar policy names, mirroring
 // the aggregation the ArangoPermissionRole handler performs for CRD roles.

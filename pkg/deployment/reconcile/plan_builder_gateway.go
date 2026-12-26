@@ -117,11 +117,20 @@ func (r *Reconciler) createGatewayConfigConditionPlan(ctx context.Context, _ k8s
 }
 
 // createGatewayConfigPushPlan pushes the gateway dynamic config to gateway member sidecars over ADS when
-// the deployment runs in push mode. The action itself is a no-op when a member already serves the desired
-// revision, so it is safe to emit periodically (guarded by a back-off in the high plan).
-func (r *Reconciler) createGatewayConfigPushPlan(_ context.Context, _ k8sutil.APIObject, spec api.DeploymentSpec,
-	status api.DeploymentStatus, _ PlanBuilderContext) api.Plan {
+// the deployment runs in push mode, for the members which do not serve the desired revision yet.
+func (r *Reconciler) createGatewayConfigPushPlan(_ context.Context, apiObject k8sutil.APIObject, spec api.DeploymentSpec,
+	status api.DeploymentStatus, planCtx PlanBuilderContext) api.Plan {
 	if !features.GatewayDynamicModePush(spec.Gateway) {
+		return nil
+	}
+
+	cds, ok := planCtx.ACS().CurrentClusterCache().ConfigMap().V1().GetSimple(resources.GetGatewayConfigMapName(apiObject.GetName(), "cds"))
+	if !ok || cds == nil {
+		return nil
+	}
+
+	version := cds.Data[utilConstants.GatewayConfigChecksum]
+	if version == "" {
 		return nil
 	}
 
@@ -129,6 +138,11 @@ func (r *Reconciler) createGatewayConfigPushPlan(_ context.Context, _ k8sutil.AP
 
 	for _, m := range status.Members.AsListInGroup(api.ServerGroupGateways) {
 		if m.Member.Phase != api.MemberPhaseCreated {
+			continue
+		}
+
+		// The member GatewayConfig condition holds the revision its sidecar serves
+		if c, ok := m.Member.Conditions.Get(api.ConditionTypeGatewayConfig); ok && c.IsTrue() && c.Hash == version {
 			continue
 		}
 

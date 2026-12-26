@@ -32,11 +32,12 @@ const (
 )
 
 const (
-	BackOffCheck             api.BackOffKey = "check"
-	LicenseCheck             api.BackOffKey = "license"
-	TimezoneCheck            api.BackOffKey = "timezone"
-	SyncRBACPermissionsCheck api.BackOffKey = "syncRBACPermissions"
-	GatewayConfigPushCheck   api.BackOffKey = "gatewayConfigPush"
+	BackOffCheck                   api.BackOffKey = "check"
+	LicenseCheck                   api.BackOffKey = "license"
+	TimezoneCheck                  api.BackOffKey = "timezone"
+	SyncRBACPermissionsCheck       api.BackOffKey = "syncRBACPermissions"
+	SyncRBACPermissionsResyncCheck api.BackOffKey = "syncRBACPermissionsResync"
+	GatewayConfigPushCheck         api.BackOffKey = "gatewayConfigPush"
 )
 
 // CreatePlan considers the current specification & status of the deployment creates a plan to
