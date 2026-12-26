@@ -43,6 +43,8 @@ func arangoPlatformV1beta1ArangoPlatformWorkflowList(ctx context.Context, client
 
 		for id, e := range result.Items {
 			q[id] = e.DeepCopy()
+			q[id].Spec.Values = shared.HideSensitiveValues(q[id].Spec.Values)
+			q[id].Status.Values = shared.HideSensitiveValues(q[id].Status.Values)
 		}
 
 		return q
@@ -79,6 +81,8 @@ func arangoPlatformV1beta1ArangoPlatformServiceList(ctx context.Context, client 
 
 		for id, e := range result.Items {
 			q[id] = e.DeepCopy()
+			q[id].Spec.Values = shared.HideSensitiveValues(q[id].Spec.Values)
+			q[id].Status.Values = shared.HideSensitiveValues(q[id].Status.Values)
 		}
 
 		return q
