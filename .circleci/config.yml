@@ -809,6 +809,10 @@ jobs:
 
   dependency-cve-scan:
     executor: golang-executor
+    parameters:
+      gate:
+        type: boolean
+        default: false
     steps:
       - checkout
       - trivy-scan/scan:
@@ -816,9 +820,9 @@ jobs:
           scan-path: "."
           # Committed secrets are secret-scan's job.
           scanners: "vuln"
-          # Blocks on fixable CRITICAL,HIGH. UNKNOWN stays out because in Go advisory data
-          # it means no CVSS score was assigned.
-          fail-on-findings: true
+          # Warn-only for development. The gate before qa blocks on fixable CRITICAL,HIGH.
+          # UNKNOWN stays out because in Go advisory data it means no CVSS score was assigned.
+          fail-on-findings: << parameters.gate >>
           severity: "CRITICAL,HIGH"
           # The severity filter applies at scan time, so the wider band has to be asked for
           # to reach the report and the SBOM.
@@ -1110,12 +1114,11 @@ workflows:
             - sign-image
             - sign-image-ubi
           filters: *preview-tags
-      # QA, from master and previews, once everything above passed.
-      - promote:
-          name: promote-qa
-          stage: qa
-          from: dev
-          context: aws
+      # QA, from master and previews, once everything above passed and no fixable
+      # CRITICAL or HIGH dependency CVE is open.
+      - dependency-cve-scan:
+          name: dependency-cve-gate-qa
+          gate: true
           requires:
             - completed
           filters: &qa-filters
@@ -1124,13 +1127,21 @@ workflows:
             tags:
               only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
       - promote:
+          name: promote-qa
+          stage: qa
+          from: dev
+          context: aws
+          requires:
+            - dependency-cve-gate-qa
+          filters: *qa-filters
+      - promote:
           name: promote-qa-ubi
           stage: qa
           from: dev
           tag-suffix: "-ubi"
           context: aws
           requires:
-            - completed
+            - dependency-cve-gate-qa
           filters: *qa-filters
       - publish:
           name: publish-qa
