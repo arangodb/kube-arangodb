@@ -35,7 +35,7 @@ func KubernetesCore(f shared.FactoryGen) {
 		Register("configmap", true, shared.WithKubernetesItems[*core.ConfigMap](kubernetesCoreConfigMapsList, shared.WithDefinitions[*core.ConfigMap])).
 		Register("event", true, shared.WithKubernetesItems[*core.Event](kubernetesCoreEventsList)).
 		Register("pod", true, shared.WithKubernetesItems[*core.Pod](kubernetesCorePodsList, shared.WithDefinitions[*core.Pod], kubernetesCorePodLogs)).
-		Register("secret", true, shared.WithKubernetesItems[*core.Secret](kubernetesCoreSecretList, shared.WithModification[*core.Secret](shared.WithDefinitions[*core.Secret], kubernetesCoreSecretModHideSensitiveData))).
+		Register("secret", true, shared.WithKubernetesItems[*core.Secret](kubernetesCoreSecretList, shared.WithDefinitions[*core.Secret])).
 		Register("service", true, shared.WithKubernetesItems[*core.Service](kubernetesCoreServiceList, shared.WithDefinitions[*core.Service], kubernetesCoreServiceEndpointSlices))
 }
 
@@ -80,7 +80,7 @@ func kubernetesCoreSecretList(ctx context.Context, client kclient.Client, namesp
 		q := make([]*core.Secret, len(result.Items))
 
 		for id, e := range result.Items {
-			q[id] = e.DeepCopy()
+			q[id] = kubernetesCoreSecretModHideSensitiveData(e.DeepCopy())
 		}
 
 		return q
