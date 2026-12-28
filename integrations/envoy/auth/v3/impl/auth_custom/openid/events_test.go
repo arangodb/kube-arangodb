@@ -458,7 +458,7 @@ func Test_ProviderError(t *testing.T) {
 
 // idToken returns an ID token of the issuer for the client, signed with a key the provider is asked for
 func idToken(t *testing.T, expires time.Time) string {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := rsa.GenerateKey(rand.Reader, 3072)
 	require.NoError(t, err)
 
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
