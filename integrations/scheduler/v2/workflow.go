@@ -30,6 +30,8 @@ import (
 	authorizationApi "k8s.io/api/authorization/v1"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
 
 	pbSchedulerV2 "github.com/arangodb/kube-arangodb/integrations/scheduler/v2/definition"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
@@ -49,8 +51,8 @@ import (
 const defaultWorkflowMaxHistory = 10
 
 // workflowRequiredVerbs are the verbs the sidecar performs on ArangoPlatformWorkflow resources when the
-// scheduler-v2-workflow feature is enabled (Install/Upgrade Get+Create+Update, Uninstall Delete).
-var workflowRequiredVerbs = []string{"get", "create", "update", "delete"}
+// scheduler-v2-workflow feature is enabled (Install/Upgrade Get+Create+Update, Uninstall Delete, List List).
+var workflowRequiredVerbs = []string{"get", "list", "create", "update", "delete"}
 
 // workflowEnabled reports whether the SchedulerV2 Integration should manage
 // ArangoPlatformWorkflow resources instead of calling Helm directly.
@@ -160,6 +162,58 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 	return &r, nil
 }
 
+// listWorkflows lists the ArangoPlatformWorkflows of the deployment that match the label selectors of the request.
+// The labels of a request are stored on the workflow, so they can be selected here. Workflows that are being
+// deleted are left out, as Helm leaves out releases that are being uninstalled.
+func (i *implementation) listWorkflows(ctx context.Context, in *pbSchedulerV2.SchedulerV2ListRequest) (*pbSchedulerV2.SchedulerV2ListResponse, error) {
+	s := labels.NewSelector()
+
+	for k, v := range in.GetOptions().GetSelectors() {
+		// Invalid selectors are skipped, as in the direct Helm call.
+		if r, err := labels.NewRequirement(k, selection.DoubleEquals, []string{v}); err == nil && r != nil {
+			s = s.Add(*r)
+		}
+	}
+
+	if r, err := labels.NewRequirement(utilConstants.LabelArangoDBDeploymentName, selection.DoubleEquals, []string{i.cfg.Deployment}); err != nil {
+		logger.Err(err).Warn("Unable to render selector")
+	} else if r != nil {
+		s = s.Add(*r)
+	}
+
+	releases := map[string]*pbSchedulerV2.SchedulerV2Release{}
+
+	opts := meta.ListOptions{LabelSelector: s.String()}
+
+	for {
+		resp, err := i.workflows().List(ctx, opts)
+		if err != nil {
+			logger.Err(err).Warn("Unable to list workflows: List")
+			return nil, status.Errorf(codes.Internal, "Unable to list workflows: List: %s", err.Error())
+		}
+
+		for id := range resp.Items {
+			wf := &resp.Items[id]
+
+			if wf.GetDeletionTimestamp() != nil {
+				continue
+			}
+
+			releases[wf.GetName()] = newChartReleaseFromWorkflow(wf)
+		}
+
+		if resp.Continue == "" {
+			break
+		}
+
+		opts.Continue = resp.Continue
+	}
+
+	return &pbSchedulerV2.SchedulerV2ListResponse{
+		Releases: releases,
+	}, nil
+}
+
 // uninstallWorkflow removes the ArangoPlatformWorkflow. The operator finalizer
 // uninstalls the underlying Helm release.
 func (i *implementation) uninstallWorkflow(ctx context.Context, name string) (*pbSchedulerV2.SchedulerV2UninstallResponse, error) {
@@ -183,11 +237,11 @@ func (i *implementation) ensureWorkflow(ctx context.Context, name string, spec p
 		return nil, status.Errorf(codes.InvalidArgument, "Name cannot be empty")
 	}
 
-	labels := map[string]string{
+	wfLabels := map[string]string{
 		utilConstants.LabelArangoDBDeploymentName: i.cfg.Deployment,
 	}
 	for k, v := range extraLabels {
-		labels[k] = v
+		wfLabels[k] = v
 	}
 
 	client := i.workflows()
@@ -202,7 +256,7 @@ func (i *implementation) ensureWorkflow(ctx context.Context, name string, spec p
 			ObjectMeta: meta.ObjectMeta{
 				Name:      name,
 				Namespace: i.cfg.Namespace,
-				Labels:    labels,
+				Labels:    wfLabels,
 			},
 			Spec: spec,
 		}, meta.CreateOptions{})
@@ -212,7 +266,7 @@ func (i *implementation) ensureWorkflow(ctx context.Context, name string, spec p
 	if existing.Labels == nil {
 		existing.Labels = map[string]string{}
 	}
-	for k, v := range labels {
+	for k, v := range wfLabels {
 		existing.Labels[k] = v
 	}
 

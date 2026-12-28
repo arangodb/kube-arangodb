@@ -34,6 +34,7 @@ import (
 	k8sTesting "k8s.io/client-go/testing"
 
 	pbSchedulerV2 "github.com/arangodb/kube-arangodb/integrations/scheduler/v2/definition"
+	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
@@ -134,6 +135,129 @@ func Test_Workflow(t *testing.T) {
 			Name: "missing",
 		})
 		tgrpc.AsGRPCError(t, err).Code(t, codes.NotFound)
+	})
+
+	t.Run("Install fails, as the workflow can not manage a chart sent in the request", func(t *testing.T) {
+		_, err := scheduler.Install(ctx, &pbSchedulerV2.SchedulerV2InstallRequest{
+			Name:   "v1",
+			Chart:  []byte("chart"),
+			Values: values,
+		})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.FailedPrecondition)
+
+		_, err = workflows.Get(ctx, "v1", meta.GetOptions{})
+		require.True(t, apiErrors.IsNotFound(err))
+	})
+
+	t.Run("Upgrade fails, as the workflow can not manage a chart sent in the request", func(t *testing.T) {
+		_, err := scheduler.Upgrade(ctx, &pbSchedulerV2.SchedulerV2UpgradeRequest{
+			Name:   "v1",
+			Chart:  []byte("chart"),
+			Values: values,
+		})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.FailedPrecondition)
+
+		_, err = workflows.Get(ctx, "v1", meta.GetOptions{})
+		require.True(t, apiErrors.IsNotFound(err))
+	})
+}
+
+func Test_Workflow_List(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	install := func(t *testing.T, name string, labels map[string]string) {
+		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
+			Name:  name,
+			Chart: "chart",
+			Options: &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{
+				Labels: labels,
+			},
+		})
+		require.NoError(t, err)
+	}
+
+	list := func(t *testing.T, selectors map[string]string) map[string]*pbSchedulerV2.SchedulerV2Release {
+		resp, err := scheduler.List(ctx, &pbSchedulerV2.SchedulerV2ListRequest{
+			Options: &pbSchedulerV2.SchedulerV2ListRequestOptions{
+				Selectors: selectors,
+			},
+		})
+		require.NoError(t, err)
+		return resp.GetReleases()
+	}
+
+	install(t, "dev", map[string]string{"environment": "dev"})
+	install(t, "prod", map[string]string{"environment": "prod"})
+
+	// A workflow of another deployment.
+	_, err := workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+		ObjectMeta: meta.ObjectMeta{
+			Name:      "other",
+			Namespace: ns,
+			Labels: map[string]string{
+				utilConstants.LabelArangoDBDeploymentName: "other-deployment",
+				"environment": "dev",
+			},
+		},
+	}, meta.CreateOptions{})
+	require.NoError(t, err)
+
+	// A workflow that is being deleted.
+	_, err = workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+		ObjectMeta: meta.ObjectMeta{
+			Name:              "deleted",
+			Namespace:         ns,
+			DeletionTimestamp: util.NewType(meta.Now()),
+			Finalizers:        []string{"test"},
+			Labels: map[string]string{
+				utilConstants.LabelArangoDBDeploymentName: "test-deployment",
+				"environment": "dev",
+			},
+		},
+	}, meta.CreateOptions{})
+	require.NoError(t, err)
+
+	t.Run("Without selectors lists the workflows of the deployment", func(t *testing.T) {
+		// The operator does not run here, so there are no Helm releases: the result comes from the workflows.
+		releases := list(t, nil)
+
+		require.Len(t, releases, 2)
+		require.Contains(t, releases, "dev")
+		require.Contains(t, releases, "prod")
+	})
+
+	t.Run("Selects by a label of the request", func(t *testing.T) {
+		releases := list(t, map[string]string{"environment": "dev"})
+
+		require.Len(t, releases, 1)
+		require.Contains(t, releases, "dev")
+		require.Equal(t, map[string]string{
+			utilConstants.LabelArangoDBDeploymentName: "test-deployment",
+			"environment": "dev",
+		}, releases["dev"].GetLabels())
+	})
+
+	t.Run("Does not select workflows of another deployment", func(t *testing.T) {
+		releases := list(t, map[string]string{utilConstants.LabelArangoDBDeploymentName: "other-deployment"})
+
+		require.Empty(t, releases)
+	})
+
+	t.Run("Selects nothing for an unknown label value", func(t *testing.T) {
+		releases := list(t, map[string]string{"environment": "test"})
+
+		require.Empty(t, releases)
 	})
 }
 
