@@ -63,22 +63,34 @@ func (p *Policy) Hash() string {
 }
 
 func (p *Policy) Evaluate(action, resource string, context map[string][]string) (bool, error) {
-	if p == nil {
+	switch p.decide(action, resource, context) {
+	case decisionExplicitDeny:
+		return false, sidecarSvcAuthzTypes.PermissionDenied{}
+	case decisionAllow:
+		return true, nil
+	default:
 		return false, nil
 	}
+}
 
-	var allowed bool
+// decide evaluates the statements of the policy: a matching Deny statement wins over any matching Allow statement
+func (p *Policy) decide(action, resource string, context map[string][]string) decision {
+	if p == nil {
+		return decisionNoMatch
+	}
+
+	result := decisionNoMatch
 
 	for _, stmt := range p.Statements {
 		if stmt.Evaluate(action, resource, context) {
 			if stmt.Effect == sidecarSvcAuthzTypes.Effect_Deny {
-				return false, sidecarSvcAuthzTypes.PermissionDenied{}
+				return decisionExplicitDeny
 			}
-			allowed = true
+			result = decisionAllow
 		}
 	}
 
-	return allowed, nil
+	return result
 }
 
 func NewStatement(in *sidecarSvcAuthzTypes.PolicyStatement) (Statement, error) {
