@@ -47,6 +47,10 @@ type ConfigOptions struct {
 	// of the deployment spec (api.DeploymentSpecGatewayLogsAccessDefaultFormat) is used.
 	AccessLogFormat *string `json:"accessLogFormat,omitempty"`
 
+	// SecurityEvents makes the downstream listener log every request with the classifier of its security event
+	// category, also when AccessLog is not set. Defaults to false.
+	SecurityEvents *bool `json:"securityEvents,omitempty"`
+
 	// UpstreamTLS defines the TLS parameters used towards https destinations. When nil, the defaults of
 	// ConfigOptionsUpstreamTLS apply.
 	UpstreamTLS *ConfigOptionsUpstreamTLS `json:"upstreamTLS,omitempty"`
@@ -94,6 +98,14 @@ func (c *ConfigOptions) GetAccessLog() bool {
 	}
 
 	return *c.AccessLog
+}
+
+func (c *ConfigOptions) GetSecurityEvents() bool {
+	if c == nil || c.SecurityEvents == nil {
+		return false
+	}
+
+	return *c.SecurityEvents
 }
 
 // GetAccessLogFormat returns the access log line format, terminated with a new line: the configured one, or

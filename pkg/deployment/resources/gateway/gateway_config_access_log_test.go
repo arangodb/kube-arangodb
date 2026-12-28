@@ -21,8 +21,10 @@
 package gateway
 
 import (
+	goHttp "net/http"
 	"testing"
 
+	pbEnvoyAccessLogV3 "github.com/envoyproxy/go-control-plane/envoy/config/accesslog/v3"
 	pbEnvoyListenerV3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	streamAccessLogApi "github.com/envoyproxy/go-control-plane/envoy/extensions/access_loggers/stream/v3"
 	httpConnectionManagerAPI "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
@@ -30,6 +32,7 @@ import (
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 // routedConnectionManagers returns the HTTP connection managers of the listener which serve the routes (the
@@ -147,5 +150,65 @@ func Test_GatewayConfig_AccessLog(t *testing.T) {
 				check(t, &listener)
 			})
 		})
+	}
+}
+
+// matches evaluates the access log filter for the response code
+func matches(t *testing.T, filter *pbEnvoyAccessLogV3.AccessLogFilter, code uint32) bool {
+	if or := filter.GetOrFilter(); or != nil {
+		for _, f := range or.GetFilters() {
+			if matches(t, f, code) {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	comparison := filter.GetStatusCodeFilter().GetComparison()
+	require.NotEmpty(t, comparison.GetValue().GetRuntimeKey())
+
+	switch value := comparison.GetValue().GetDefaultValue(); comparison.GetOp() {
+	case pbEnvoyAccessLogV3.ComparisonFilter_EQ:
+		return code == value
+	case pbEnvoyAccessLogV3.ComparisonFilter_GE:
+		return code >= value
+	default:
+		return code <= value
+	}
+}
+
+func Test_GatewayConfig_SecurityEvents(t *testing.T) {
+	for _, accessLog := range []bool{false, true} {
+		loggers, err := Config{Options: &ConfigOptions{
+			AccessLog:       util.NewType(accessLog),
+			AccessLogFormat: util.NewType("%RESPONSE_CODE%"),
+			SecurityEvents:  util.NewType(true),
+		}}.RenderAccessLog()
+		require.NoError(t, err)
+
+		for code := uint32(0); code < 600; code++ {
+			expected := fipsLogger.CategoryAPICalls
+
+			switch code {
+			case goHttp.StatusUnauthorized:
+				expected = fipsLogger.CategoryAuthentication
+			case goHttp.StatusForbidden:
+				expected = fipsLogger.CategoryViolations
+			}
+
+			var formats []string
+			for _, l := range loggers {
+				require.NoError(t, l.ValidateAll())
+
+				if matches(t, l.GetFilter(), code) {
+					var stdout streamAccessLogApi.StdoutAccessLog
+					require.NoError(t, l.GetTypedConfig().UnmarshalTo(&stdout))
+					formats = append(formats, stdout.GetLogFormat().GetTextFormatSource().GetInlineString())
+				}
+			}
+
+			require.Equal(t, []string{"security-event=" + expected.Classifier() + " %RESPONSE_CODE%\n"}, formats, "code %d", code)
+		}
 	}
 }
