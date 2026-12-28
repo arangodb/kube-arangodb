@@ -25,7 +25,6 @@ import (
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
-	"github.com/arangodb/kube-arangodb/pkg/util"
 )
 
 type IntegrationSchedulerV2 struct {
@@ -63,12 +62,7 @@ func (i IntegrationSchedulerV2) Envs() ([]core.EnvVar, error) {
 		},
 	}
 
-	if features.SchedulerV2Workflow().Enabled() {
-		envs = append(envs, core.EnvVar{
-			Name:  util.NormalizeEnv(features.GetFeatureArgName(features.SchedulerV2Workflow().Name())),
-			Value: features.Enabled,
-		})
-	}
+	envs = append(envs, features.EnabledEnvs(features.SchedulerV2Workflow())...)
 
 	return i.Core.Envs(i, envs...), nil
 }

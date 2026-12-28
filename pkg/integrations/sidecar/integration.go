@@ -229,12 +229,16 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 	// (e.g. when the deployment is served by the central service), pointing it at an unmounted path and
 	// failing every proxied call with Unauthenticated.
 
+	// The sidecar can run in pods which do not load the features ConfigMap
+	containerEnvs := append(k8sutil.GetLifecycleEnv(), envs...)
+	containerEnvs = append(containerEnvs, features.EnabledEnvs(features.FIPS140())...)
+
 	c := schedulerContainerApi.Container{
 		Core: &schedulerContainerResourcesApi.Core{
 			Command: append([]string{exePath, "integration"}, options.Sort().AsArgs()...),
 		},
 		Environments: &schedulerContainerResourcesApi.Environments{
-			Env: append(k8sutil.GetLifecycleEnv(), envs...),
+			Env: containerEnvs,
 		},
 		Networking: &schedulerContainerResourcesApi.Networking{
 			Ports: []core.ContainerPort{

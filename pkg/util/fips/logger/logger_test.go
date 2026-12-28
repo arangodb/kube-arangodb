@@ -102,6 +102,21 @@ func Test_Enabled(t *testing.T) {
 	}
 }
 
+// Test_Enabled_Env checks that the environment variables passed to a sidecar enable the loggers there
+func Test_Enabled_Env(t *testing.T) {
+	setEnabled(t, false)
+	require.Empty(t, features.EnabledEnvs(features.FIPS140()))
+
+	setEnabled(t, true)
+	envs := features.EnabledEnvs(features.FIPS140())
+	require.Len(t, envs, 1)
+
+	setEnabled(t, false)
+	t.Setenv(envs[0].Name, envs[0].Value)
+	require.NoError(t, features.BindFlags(&cobra.Command{}))
+	require.True(t, Enabled())
+}
+
 func Test_Loggers(t *testing.T) {
 	setEnabled(t, true)
 
