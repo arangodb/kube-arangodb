@@ -219,6 +219,31 @@ func Test_Interceptor_Logs(t *testing.T) {
 			auth:   invalid,
 			method: "/grpc.health.v1.Health/Check",
 		},
+		"Operator liveness probe": {
+			auth:   user,
+			method: operatorLivenessFullMethod,
+		},
+		"Operator readiness probe": {
+			auth:   user,
+			method: operatorReadinessFullMethod,
+		},
+		"Operator probe, failed": {
+			auth:     user,
+			method:   operatorReadinessFullMethod,
+			result:   status.Error(codes.Unavailable, "Not ready"),
+			code:     codes.Unavailable,
+			events:   []string{"api-calls: API call failed"},
+			standard: []string{"standard: Call failed"},
+			user:     "alice",
+		},
+		"Operator probe, rejected": {
+			auth:   invalid,
+			method: operatorLivenessFullMethod,
+			code:   codes.Unauthenticated,
+			events: []string{"authentication: Authentication failed", "api-calls: API call failed",
+				"violations: API call rejected"},
+			standard: []string{"standard: Call rejected"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			methods := []string{testUnary, testStream}

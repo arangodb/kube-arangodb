@@ -39,7 +39,7 @@ Other compliance-sensitive behaviour can base its default on this feature, so en
 | `arango-security-event-session-management` | Start, refresh and end of the gateway sessions |
 | `arango-security-event-system-errors` | Failed actions and reconciliation, failed members, loss of the agency, lost connections and panics |
 
-Not recorded are the health checks, successful reads from Kubernetes and ArangoDB, and the constantly repeated updates of Kubernetes leases, events and object status. A read from Kubernetes or ArangoDB which fails repeatedly, for example while a member is down, is recorded when it starts to fail, when the failure changes and when it succeeds again. The access to the audit log is recorded by ArangoDB. Tokens, passwords and the query strings of URLs are never logged.
+Not recorded are the health checks and probes, repeated connections to a host which is already connected, successful reads from Kubernetes and ArangoDB, and the constantly repeated updates of Kubernetes leases, events and object status. A read from Kubernetes or ArangoDB which fails repeatedly, for example while a member is down, is recorded when it starts to fail, when the failure changes and when it succeeds again. The access to the audit log is recorded by ArangoDB. Tokens, passwords and the query strings of URLs are never logged.
 
 **Benefits:**
 - One switch to align the operator's compliance-sensitive behaviour with the runtime FIPS mode.

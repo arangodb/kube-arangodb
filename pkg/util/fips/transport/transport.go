@@ -26,6 +26,7 @@ import (
 	goHttp "net/http"
 	"net/http/httptrace"
 	"strconv"
+	goStrings "strings"
 	"sync"
 	"time"
 
@@ -57,7 +58,52 @@ type roundTripper struct {
 	target   string
 	classify func(req *goHttp.Request) request
 
-	failures *failures
+	failures    *failures
+	connections *connections
+}
+
+// connections keeps the addresses a host is connected at. A client which does not keep its connections open, like
+// the one of the operator to ArangoDB, connects again for most of its requests, so a connection is recorded when
+// the host is reached at an address for the first time, and again after the host failed, not each time.
+type connections struct {
+	lock sync.Mutex
+
+	known map[string]struct{}
+}
+
+const connectionsMaxAddresses = 1024
+
+// established stores the address of the host and returns true if it is new
+func (c *connections) established(host, address string) bool {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	key := host + " " + address
+
+	if _, ok := c.known[key]; ok {
+		return false
+	}
+
+	if len(c.known) >= connectionsMaxAddresses || c.known == nil {
+		// Addresses which are gone for good are never forgotten otherwise
+		c.known = map[string]struct{}{}
+	}
+
+	c.known[key] = struct{}{}
+
+	return true
+}
+
+// failed forgets the addresses of the host, so that the next connection to it is recorded again
+func (c *connections) failed(host string) {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	for key := range c.known {
+		if goStrings.HasPrefix(key, host+" ") {
+			delete(c.known, key)
+		}
+	}
 }
 
 // failures keeps the last failure of the reads per host and request key. Reads are repeated constantly, so a host
@@ -115,16 +161,25 @@ func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
 				return
 			}
 
-			l := fipsLogger.SystemAccess().Str("target", r.target).Str("host", req.URL.Host)
+			address := ""
 			if info.Conn != nil {
-				l = l.Str("address", info.Conn.RemoteAddr().String())
+				address = info.Conn.RemoteAddr().String()
 			}
-			l.Info("Connection established")
+
+			if !r.connections.established(req.URL.Host, address) {
+				return
+			}
+
+			fipsLogger.SystemAccess().Str("target", r.target).Str("host", req.URL.Host).Str("address", address).Info("Connection established")
 		},
 	})))
 
 	if errors.Is(err, context.Canceled) {
 		return resp, err
+	}
+
+	if err != nil {
+		r.connections.failed(req.URL.Host)
 	}
 
 	c := r.classify(req)

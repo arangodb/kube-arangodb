@@ -40,11 +40,26 @@ type call struct {
 	peer   string
 	start  time.Time
 
+	// quiet calls are logged only if they fail
+	quiet bool
+
 	identity *Identity
 }
 
+// The probes of the operator, which the kubelet calls constantly. Hard-coded like the health check, to keep the
+// package free of a dependency on a concrete service.
+const (
+	operatorLivenessFullMethod  = "/server.Operator/OperatorLiveness"
+	operatorReadinessFullMethod = "/server.Operator/OperatorReadiness"
+)
+
+// isProbe returns true for the calls which repeat constantly without doing anything: only their failures are logged
+func isProbe(fullMethod string) bool {
+	return fullMethod == operatorLivenessFullMethod || fullMethod == operatorReadinessFullMethod
+}
+
 func newCall(ctx context.Context, method string) *call {
-	c := &call{method: method, start: time.Now()}
+	c := &call{method: method, start: time.Now(), quiet: isProbe(method)}
 
 	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
 		c.peer = p.Addr.String()
@@ -84,6 +99,8 @@ func (c *call) authenticate(ctx context.Context, auth Authenticator) (*Identity,
 	case identity == nil && hasCredentials(ctx):
 		c.fields(fipsLogger.Authentication()).Warn("Authentication failed, the credentials are not accepted")
 		c.fields(logger).Warn("Credentials are not accepted, the call continues without an identity")
+	case c.quiet:
+		// Nothing to tell about a probe which is let in
 	case identity == nil || identity.IsAnonymous():
 		c.fields(fipsLogger.Authentication()).Info("Call without credentials")
 	default:
@@ -103,6 +120,10 @@ func (c *call) finish(err error) {
 
 	switch code {
 	case codes.OK:
+		if c.quiet {
+			return
+		}
+
 		result(fipsLogger.APICalls()).Info("API call succeeded")
 		result(logger).Debug("Call succeeded")
 	case codes.Unauthenticated, codes.PermissionDenied:

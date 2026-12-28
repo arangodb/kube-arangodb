@@ -21,6 +21,8 @@
 package transport
 
 import (
+	"encoding/json"
+	"io"
 	goHttp "net/http"
 	goStrings "strings"
 
@@ -30,7 +32,7 @@ import (
 
 // Kubernetes logs the changes sent to the Kubernetes API, and the failed requests
 func Kubernetes(parent goHttp.RoundTripper) goHttp.RoundTripper {
-	return roundTripper{parent: parent, target: "kubernetes", classify: classifyKubernetes, failures: &failures{}}
+	return roundTripper{parent: parent, target: "kubernetes", classify: classifyKubernetes, failures: &failures{}, connections: &connections{}}
 }
 
 // kubernetesObject is the object addressed by the URL of a request
@@ -87,7 +89,7 @@ func classifyKubernetes(req *goHttp.Request) request {
 	}
 
 	switch {
-	case o.resource == "leases", o.resource == "events", o.subresource == "status":
+	case o.resource == "leases", o.resource == "events", o.subresource == "status", isStatusPatch(req):
 		r.quiet = true
 	case goStrings.HasSuffix(o.group, "authorization.k8s.io") && goStrings.HasSuffix(o.resource, "reviews"),
 		o.resource == "tokenreviews",
@@ -107,4 +109,43 @@ func classifyKubernetes(req *goHttp.Request) request {
 	}
 
 	return r
+}
+
+const (
+	jsonPatchContentType = "application/json-patch+json"
+
+	// statusPatchMaxSize limits how much of a patch is read to tell if it is a status update
+	statusPatchMaxSize = 4 << 20
+)
+
+// isStatusPatch returns true for a JSON patch which only changes the status of the object. Without the status
+// subresource the status is written with a patch of the object itself, as often as with the subresource.
+func isStatusPatch(req *goHttp.Request) bool {
+	if req.Method != goHttp.MethodPatch || req.GetBody == nil ||
+		!goStrings.HasPrefix(req.Header.Get("Content-Type"), jsonPatchContentType) {
+		return false
+	}
+
+	body, err := req.GetBody()
+	if err != nil {
+		return false
+	}
+
+	defer body.Close()
+
+	var items []struct {
+		Path string `json:"path"`
+	}
+
+	if err := json.NewDecoder(io.LimitReader(body, statusPatchMaxSize)).Decode(&items); err != nil {
+		return false
+	}
+
+	for _, item := range items {
+		if item.Path != "/status" && !goStrings.HasPrefix(item.Path, "/status/") {
+			return false
+		}
+	}
+
+	return len(items) > 0
 }

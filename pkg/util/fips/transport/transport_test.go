@@ -139,6 +139,77 @@ func Test_ArangoDB(t *testing.T) {
 	}
 }
 
+// Test_Kubernetes_StatusPatch checks that the status which is written with a patch of the object itself, as it is
+// without the status subresource, is as quiet as the one written through the subresource.
+func Test_Kubernetes_StatusPatch(t *testing.T) {
+	const (
+		url = "https://kubernetes/apis/database.arangodb.com/v1/namespaces/ns/arangodeployments/d"
+
+		jsonPatch  = "application/json-patch+json"
+		mergePatch = "application/merge-patch+json"
+	)
+
+	changed := []string{"api-calls: Request succeeded", "configuration-changes: Change applied"}
+
+	for name, tc := range map[string]struct {
+		method, contentType, body string
+		code                      int
+		events                    []string
+	}{
+		"Status": {goHttp.MethodPatch, jsonPatch, `[{"op":"replace","path":"/status","value":{"phase":"Running"}}]`, 200, nil},
+		"Status field": {goHttp.MethodPatch, jsonPatch,
+			`[{"op":"add","path":"/status/conditions/0","value":{}},{"op":"remove","path":"/status/plan"}]`, 200, nil},
+		"Status with charset": {goHttp.MethodPatch, jsonPatch + "; charset=utf-8", `[{"op":"replace","path":"/status","value":{}}]`, 200, nil},
+		"Status, failed": {goHttp.MethodPatch, jsonPatch, `[{"op":"replace","path":"/status","value":{}}]`, 409,
+			[]string{"api-calls: Request failed"}},
+		"Spec": {goHttp.MethodPatch, jsonPatch, `[{"op":"replace","path":"/spec","value":{}}]`, 200, changed},
+		"Status and spec": {goHttp.MethodPatch, jsonPatch,
+			`[{"op":"replace","path":"/status","value":{}},{"op":"replace","path":"/spec/mode","value":"Single"}]`, 200, changed},
+		"Finalizers":         {goHttp.MethodPatch, jsonPatch, `[{"op":"replace","path":"/metadata/finalizers","value":[]}]`, 200, changed},
+		"Not the status":     {goHttp.MethodPatch, jsonPatch, `[{"op":"replace","path":"/statuses","value":{}}]`, 200, changed},
+		"Empty patch":        {goHttp.MethodPatch, jsonPatch, `[]`, 200, changed},
+		"Invalid patch":      {goHttp.MethodPatch, jsonPatch, `{"status":`, 200, changed},
+		"Merge patch":        {goHttp.MethodPatch, mergePatch, `{"status":{"phase":"Running"}}`, 200, changed},
+		"Update with status": {goHttp.MethodPut, jsonPatch, `[{"op":"replace","path":"/status","value":{}}]`, 200, changed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := fipsLogger.Capture(t, true)
+
+			req, err := goHttp.NewRequestWithContext(t.Context(), tc.method, url, goStrings.NewReader(tc.body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", tc.contentType)
+
+			_, err = Kubernetes(roundTripperFunc(func(req *goHttp.Request) (*goHttp.Response, error) {
+				// The request reaches the parent with its body
+				data, err := io.ReadAll(req.Body)
+				require.NoError(t, err)
+				require.Equal(t, tc.body, string(data))
+
+				return &goHttp.Response{StatusCode: tc.code}, nil
+			})).RoundTrip(req)
+			require.NoError(t, err)
+
+			require.Equal(t, tc.events, out.Events(t))
+		})
+	}
+
+	t.Run("Body which can not be read again", func(t *testing.T) {
+		out := fipsLogger.Capture(t, true)
+
+		req, err := goHttp.NewRequestWithContext(t.Context(), goHttp.MethodPatch, url, io.NopCloser(goStrings.NewReader(`[{"op":"replace","path":"/status","value":{}}]`)))
+		require.NoError(t, err)
+		require.Nil(t, req.GetBody)
+		req.Header.Set("Content-Type", jsonPatch)
+
+		_, err = Kubernetes(roundTripperFunc(func(req *goHttp.Request) (*goHttp.Response, error) {
+			return &goHttp.Response{StatusCode: 200}, nil
+		})).RoundTrip(req)
+		require.NoError(t, err)
+
+		require.Equal(t, changed, out.Events(t))
+	})
+}
+
 func Test_parseKubernetesPath(t *testing.T) {
 	for path, expected := range map[string]kubernetesObject{
 		"/api/v1/namespaces/ns":                     {resource: "namespaces", name: "ns"},
@@ -175,6 +246,98 @@ func Test_Connections(t *testing.T) {
 
 	// The connection is reused
 	require.Equal(t, []string{"system-access: Connection established"}, out.Events(t))
+}
+
+// Test_Connections_NotKept checks that a client which connects again for each request, like the one of the operator
+// to ArangoDB, is recorded once and not with each connection.
+func Test_Connections_NotKept(t *testing.T) {
+	server := httptest.NewServer(goHttp.HandlerFunc(func(goHttp.ResponseWriter, *goHttp.Request) {}))
+	defer server.Close()
+
+	out := fipsLogger.Capture(t, true)
+
+	client := goHttp.Client{Transport: ArangoDB(&goHttp.Transport{DisableKeepAlives: true})}
+
+	for i := 0; i < 5; i++ {
+		resp, err := client.Get(server.URL)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+	}
+
+	records := out.Events(t)
+	require.Equal(t, []string{"system-access: Connection established"}, records)
+}
+
+func Test_Connections_State(t *testing.T) {
+	var c connections
+
+	require.True(t, c.established("host:8529", "10.0.0.1:8529"))
+	require.False(t, c.established("host:8529", "10.0.0.1:8529"))
+
+	// The host moved to another address, like a Pod which got replaced
+	require.True(t, c.established("host:8529", "10.0.0.2:8529"))
+	require.True(t, c.established("other:8529", "10.0.0.1:8529"))
+	require.False(t, c.established("other:8529", "10.0.0.1:8529"))
+
+	// After a failure the next connection of the host is recorded again, the other host is not affected
+	c.failed("host:8529")
+
+	require.True(t, c.established("host:8529", "10.0.0.1:8529"))
+	require.True(t, c.established("host:8529", "10.0.0.2:8529"))
+	require.False(t, c.established("other:8529", "10.0.0.1:8529"))
+
+	c.failed("unknown:8529")
+
+	// The state does not grow without a limit
+	for i := 0; i < 2*connectionsMaxAddresses; i++ {
+		require.True(t, c.established("host:8529", strconv.Itoa(i)))
+		require.LessOrEqual(t, len(c.known), connectionsMaxAddresses)
+	}
+}
+
+// Test_Connections_Failed checks that the connection is recorded again after the host failed
+func Test_Connections_Failed(t *testing.T) {
+	server := httptest.NewServer(goHttp.HandlerFunc(func(goHttp.ResponseWriter, *goHttp.Request) {}))
+	defer server.Close()
+
+	out := fipsLogger.Capture(t, true)
+
+	fail := false
+
+	parent := &goHttp.Transport{DisableKeepAlives: true}
+
+	client := goHttp.Client{Transport: ArangoDB(roundTripperFunc(func(req *goHttp.Request) (*goHttp.Response, error) {
+		if fail {
+			return nil, errors.Errorf("Refused")
+		}
+
+		return parent.RoundTrip(req)
+	}))}
+
+	get := func() {
+		resp, err := client.Get(server.URL)
+		if err == nil {
+			require.NoError(t, resp.Body.Close())
+		}
+	}
+
+	get()
+	get()
+
+	fail = true
+	get()
+
+	fail = false
+	get()
+	get()
+
+	require.Equal(t, []string{
+		"system-access: Connection established",
+		"api-calls: Request failed",
+		"system-errors: Connection failed",
+		"system-access: Connection established",
+		"api-calls: Requests succeed again",
+	}, out.Events(t))
 }
 
 // Test_Failures checks that a host which is polled while it is down is recorded once per change of its state

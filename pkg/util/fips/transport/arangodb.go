@@ -30,7 +30,7 @@ import (
 
 // ArangoDB logs the changes sent to ArangoDB, and the failed requests
 func ArangoDB(parent goHttp.RoundTripper) goHttp.RoundTripper {
-	return roundTripper{parent: parent, target: "arangodb", classify: classifyArangoDB, failures: &failures{}}
+	return roundTripper{parent: parent, target: "arangodb", classify: classifyArangoDB, failures: &failures{}, connections: &connections{}}
 }
 
 func classifyArangoDB(req *goHttp.Request) request {

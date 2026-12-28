@@ -346,10 +346,13 @@ The fields which identify who and what an event is about are named the same in a
 
 To keep the records useful, the constantly repeated traffic of a healthy system is left out:
 
-- the health checks,
+- the health checks, and the liveness and readiness probes of the operator,
 - successful reads from Kubernetes and ArangoDB,
-- the updates of Kubernetes leases, events and object status,
+- the updates of Kubernetes leases, events and object status, whether the status is written through the status subresource or with a patch of the object,
+- connections to a host which is already connected: `Connection established` is recorded when a host is reached at an address for the first time, and again after the host failed,
 - reconciliation actions which only wait or update the status.
+
+A probe or a status update which fails is recorded.
 
 A read from Kubernetes or ArangoDB which fails repeatedly, for example while a member is down, is recorded when it starts to fail, when the failure changes and when it succeeds again (`Requests succeed again`), not with each attempt.
 
