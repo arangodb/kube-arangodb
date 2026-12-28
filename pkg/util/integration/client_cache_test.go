@@ -22,14 +22,17 @@ package integration
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	pbHealth "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
@@ -38,12 +41,29 @@ import (
 	ugrpc "github.com/arangodb/kube-arangodb/pkg/util/grpc"
 )
 
+// testCredentials returns the TLS credentials of a test server, and the ones of a client which verifies its certificate
+func testCredentials(t *testing.T) (credentials.TransportCredentials, credentials.TransportCredentials) {
+	certificates := httptest.NewUnstartedServer(nil)
+	certificates.StartTLS()
+	t.Cleanup(certificates.Close)
+
+	roots := x509.NewCertPool()
+	roots.AddCert(certificates.Certificate())
+
+	server := credentials.NewTLS(&tls.Config{Certificates: certificates.TLS.Certificates, MinVersion: tls.VersionTLS12})
+	client := credentials.NewTLS(&tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12})
+
+	return server, client
+}
+
 func newHealthServer(t *testing.T) (string, *health.Server) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	creds, _ := testCredentials(t)
+
 	h := health.NewServer()
-	s := grpc.NewServer()
+	s := grpc.NewServer(grpc.Creds(creds))
 
 	pbHealth.RegisterHealthServer(s, h)
 
@@ -68,7 +88,9 @@ func newTestClientCache(t *testing.T, minAge time.Duration, addresses ...string)
 		address := addresses[min(*dials, len(addresses)-1)]
 		*dials++
 
-		c, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		_, creds := testCredentials(t)
+
+		c, err := grpc.NewClient(address, grpc.WithTransportCredentials(creds))
 		if err != nil {
 			return nil, 0, err
 		}

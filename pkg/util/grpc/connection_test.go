@@ -22,7 +22,10 @@ package grpc
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -30,7 +33,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	pbHealth "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
@@ -45,14 +48,31 @@ type connectionTestServer struct {
 	server  *grpc.Server
 }
 
+// testCredentials returns the TLS credentials of a test server, and the ones of a client which verifies its certificate
+func testCredentials(t *testing.T) (credentials.TransportCredentials, credentials.TransportCredentials) {
+	certificates := httptest.NewUnstartedServer(nil)
+	certificates.StartTLS()
+	t.Cleanup(certificates.Close)
+
+	roots := x509.NewCertPool()
+	roots.AddCert(certificates.Certificate())
+
+	server := credentials.NewTLS(&tls.Config{Certificates: certificates.TLS.Certificates, MinVersion: tls.VersionTLS12})
+	client := credentials.NewTLS(&tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12})
+
+	return server, client
+}
+
 func newConnectionTestServer(t *testing.T) *connectionTestServer {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	creds, _ := testCredentials(t)
+
 	s := &connectionTestServer{
 		address: listener.Addr().String(),
 		health:  health.NewServer(),
-		server:  grpc.NewServer(),
+		server:  grpc.NewServer(grpc.Creds(creds)),
 	}
 
 	pbHealth.RegisterHealthServer(s.server, s.health)
@@ -79,7 +99,9 @@ type connectionTestDialer struct {
 func (d *connectionTestDialer) dial(_ context.Context) (*grpc.ClientConn, time.Duration, error) {
 	address := d.addresses[min(len(d.conns), len(d.addresses)-1)]
 
-	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	_, creds := testCredentials(d.t)
+
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(creds))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -144,7 +166,9 @@ func Test_Connection_Reset(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("Unknown connection is ignored", func(t *testing.T) {
-		other, err := grpc.NewClient(s.address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		_, creds := testCredentials(t)
+
+		other, err := grpc.NewClient(s.address, grpc.WithTransportCredentials(creds))
 		require.NoError(t, err)
 		defer other.Close()
 
