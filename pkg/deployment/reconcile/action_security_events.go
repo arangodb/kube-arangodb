@@ -31,11 +31,9 @@ import (
 func actionSecurityEvents(action api.ActionType) (loggers []logging.Logger, known bool) {
 	switch action {
 	case api.ActionTypeAddMember,
-		api.ActionTypeBackupRestore,
 		api.ActionTypeCleanMemberService,
 		api.ActionTypeCleanOutMember,
 		api.ActionTypeClusterMemberCleanup,
-		api.ActionTypeCompactMember,
 		api.ActionTypeDehibernateMember,
 		api.ActionTypeDisableClusterScaling,
 		api.ActionTypeDisableMaintenance,
@@ -61,6 +59,10 @@ func actionSecurityEvents(action api.ActionType) (loggers []logging.Logger, know
 		api.ActionTypeShutdownMember,
 		api.ActionTypeUpgradeMember:
 		return []logging.Logger{fipsLogger.PrivilegedOperations()}, true
+
+	case api.ActionTypeBackupRestore,
+		api.ActionTypeCompactMember:
+		return []logging.Logger{fipsLogger.PrivilegedOperations(), fipsLogger.DataAccess()}, true
 
 	case api.ActionTypeEncryptionKeyAdd,
 		api.ActionTypeEncryptionKeyRefresh,

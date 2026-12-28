@@ -25,6 +25,7 @@ import (
 	goStrings "strings"
 
 	"github.com/arangodb/kube-arangodb/pkg/logging"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 // ArangoDB logs the changes sent to ArangoDB, and the failed requests
@@ -35,7 +36,13 @@ func ArangoDB(parent goHttp.RoundTripper) goHttp.RoundTripper {
 func classifyArangoDB(req *goHttp.Request) request {
 	path := req.URL.Path
 
+	var events []logging.Logger
+	if goStrings.HasSuffix(path, "/_api/agency/write") || goStrings.HasSuffix(path, "/_api/agency/transact") {
+		events = append(events, fipsLogger.DataAccess())
+	}
+
 	return request{
+		events: events,
 		// Reads of the agency use the POST method
 		write: isWrite(req) && !goStrings.HasSuffix(path, "/_api/agency/read"),
 		fields: func(l logging.Logger) logging.Logger {

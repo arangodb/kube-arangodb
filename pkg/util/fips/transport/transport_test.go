@@ -122,9 +122,11 @@ func Test_ArangoDB(t *testing.T) {
 	}{
 		"Read":        {goHttp.MethodGet, "/_api/version", 200, nil},
 		"Agency read": {goHttp.MethodPost, "/_api/agency/read", 200, nil},
-		"Write":       {goHttp.MethodPut, "/_admin/cluster/maintenance", 200, []string{"api-calls: Request succeeded"}},
-		"Rejected":    {goHttp.MethodPost, "/_api/user", 401, []string{"api-calls: Request failed", "violations: Request rejected"}},
-		"Broken":      {goHttp.MethodGet, "/_api/version", 503, []string{"api-calls: Request failed", "system-errors: Request failed on the server"}},
+		"Agency write": {goHttp.MethodPost, "/_api/agency/write", 200,
+			[]string{"api-calls: Request succeeded", "data-access: Change applied"}},
+		"Write":    {goHttp.MethodPut, "/_admin/cluster/maintenance", 200, []string{"api-calls: Request succeeded"}},
+		"Rejected": {goHttp.MethodPost, "/_api/user", 401, []string{"api-calls: Request failed", "violations: Request rejected"}},
+		"Broken":   {goHttp.MethodGet, "/_api/version", 503, []string{"api-calls: Request failed", "system-errors: Request failed on the server"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, tc.events, events(t, ArangoDB, tc.method, host+tc.path, tc.code, nil, true))
