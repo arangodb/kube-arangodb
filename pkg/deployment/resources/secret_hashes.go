@@ -93,9 +93,6 @@ func (r *Resources) ValidateSecretHashes(ctx context.Context, cachedStatus inspe
 					log.Debug("Failed to change secret hash")
 					return true, errors.WithStack(err)
 				}
-
-				fipsLogger.AccountManagement().Str("deployment", r.context.GetAPIObject().GetName()).Strs("secrets", secretName).Info("Secret changed, new value accepted")
-
 				return true, nil
 			}
 			// This is not good, return false so SecretsChanged condition will be set.

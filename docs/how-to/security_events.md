@@ -287,7 +287,6 @@ Written by the operator.
 
 | Category | Message | Level |
 |:--- |:--- |:--- |
-| `account-management` | `Secret changed, new value accepted` | info |
 | `account-management` | `Secrets changed outside of the operator` | warn |
 | `account-management` | `Token generated` | info |
 | `account-management` | `User created`, `User removed` | info |
