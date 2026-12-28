@@ -35,6 +35,8 @@ var fips140Feature = &feature{
 	// runs under GODEBUG=fips140=on or only the feature is on unless explicitly disabled, and off otherwise
 	// unless explicitly enabled. Evaluated at init; the runtime FIPS mode is fixed for the process lifetime.
 	enabledByDefault: fips.Enabled(),
+	// Commands which do not bind the feature flags follow the runtime as well.
+	enabled: fips.Enabled(),
 }
 
 // FIPS140 reports the feature that puts the operator into FIPS 140 mode. Its default follows the Go runtime
