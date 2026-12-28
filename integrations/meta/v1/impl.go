@@ -22,6 +22,7 @@ package v1
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"time"
 
@@ -42,6 +43,7 @@ import (
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
 func New(ctx context.Context, cfg Configuration) (Interface, error) {
@@ -136,7 +138,9 @@ func (i *implementation) Gateway(ctx context.Context, mux *runtime.ServeMux, con
 	return nil
 }
 
-func (i *implementation) Get(ctx context.Context, req *pbMetaV1.ObjectRequest) (*pbMetaV1.ObjectResponse, error) {
+func (i *implementation) Get(ctx context.Context, req *pbMetaV1.ObjectRequest) (_ *pbMetaV1.ObjectResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "meta", "Get", req.GetKey())(&err)
+
 	key := i.cfg.Key(req.GetKey())
 
 	object, exists, err := i.cache.Get(ctx, key)
@@ -171,7 +175,9 @@ func (i *implementation) GetBatch(ctx context.Context, request *pbMetaV1.ObjectB
 	return &pbMetaV1.ObjectBatchResponse{Items: resp}, nil
 }
 
-func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pbMetaV1.ObjectResponse, error) {
+func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (_ *pbMetaV1.ObjectResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "meta", "Set", req.GetKey())(&err)
+
 	key := i.cfg.Key(req.GetKey())
 
 	var objMeta ObjectMeta
@@ -222,7 +228,9 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (*pb
 	return nObj.AsResponse(), nil
 }
 
-func (i *implementation) Delete(ctx context.Context, req *pbMetaV1.ObjectRequest) (*pbSharedV1.Empty, error) {
+func (i *implementation) Delete(ctx context.Context, req *pbMetaV1.ObjectRequest) (_ *pbSharedV1.Empty, err error) {
+	defer authenticator.LogDataAccess(ctx, "meta", "Delete", req.GetKey())(&err)
+
 	key := i.cfg.Key(req.GetKey())
 
 	removed, err := i.cache.Remove(ctx, key)
@@ -237,7 +245,9 @@ func (i *implementation) Delete(ctx context.Context, req *pbMetaV1.ObjectRequest
 	return &pbSharedV1.Empty{}, nil
 }
 
-func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (*pbMetaV1.ObjectResponse, error) {
+func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (_ *pbMetaV1.ObjectResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "meta", "Move", fmt.Sprintf("%s -> %s", req.GetSource(), req.GetDestination()))(&err)
+
 	from := i.cfg.Key(req.GetSource())
 	to := i.cfg.Key(req.GetDestination())
 
@@ -267,7 +277,9 @@ func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (*
 	return nObj.AsResponse(), nil
 }
 
-func (i *implementation) List(req *pbMetaV1.ListRequest, server pbMetaV1.MetaV1_ListServer) error {
+func (i *implementation) List(req *pbMetaV1.ListRequest, server pbMetaV1.MetaV1_ListServer) (err error) {
+	defer authenticator.LogDataAccess(server.Context(), "meta", "List", req.GetPrefix())(&err)
+
 	log := logger.Str("func", "List")
 
 	size := int(util.OptionalType(req.Batch, 128))

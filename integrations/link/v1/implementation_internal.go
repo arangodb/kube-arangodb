@@ -34,9 +34,12 @@ import (
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
 	pbStorageV2 "github.com/arangodb/kube-arangodb/integrations/storage/v2/definition"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
-func (i *implementation) PickUpJob(ctx context.Context, _ *pbSharedV1.Empty) (*pbLinkV1.PickUpJobResponse, error) {
+func (i *implementation) PickUpJob(ctx context.Context, _ *pbSharedV1.Empty) (_ *pbLinkV1.PickUpJobResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "link", "PickUpJob", i.linkID)(&err)
+
 	job, err := i.store.PickUp(ctx)
 	if err != nil {
 		return nil, err
@@ -51,7 +54,9 @@ func (i *implementation) PickUpJob(ctx context.Context, _ *pbSharedV1.Empty) (*p
 	}, nil
 }
 
-func (i *implementation) GetJob(ctx context.Context, req *pbLinkV1.GetJobRequest) (*pbLinkV1.Job, error) {
+func (i *implementation) GetJob(ctx context.Context, req *pbLinkV1.GetJobRequest) (_ *pbLinkV1.Job, err error) {
+	defer authenticator.LogDataAccess(ctx, "link", "GetJob", req.GetId())(&err)
+
 	job, _, err := i.store.Get(ctx, req.GetId())
 	if err != nil {
 		return nil, err
@@ -60,7 +65,9 @@ func (i *implementation) GetJob(ctx context.Context, req *pbLinkV1.GetJobRequest
 	return job, nil
 }
 
-func (i *implementation) UpdateJobStatus(ctx context.Context, req *pbLinkV1.UpdateJobStatusRequest) (*pbLinkV1.UpdateJobStatusResponse, error) {
+func (i *implementation) UpdateJobStatus(ctx context.Context, req *pbLinkV1.UpdateJobStatusRequest) (_ *pbLinkV1.UpdateJobStatusResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "link", "UpdateJobStatus", req.GetId())(&err)
+
 	job, err := i.store.UpdateStatus(ctx, req.GetId(), req.GetStatus())
 	if err != nil {
 		return nil, err
@@ -71,7 +78,9 @@ func (i *implementation) UpdateJobStatus(ctx context.Context, req *pbLinkV1.Upda
 	}, nil
 }
 
-func (i *implementation) UploadFile(ctx context.Context, req *pbLinkV1.UploadFileRequest) (*pbLinkV1.UploadFileResponse, error) {
+func (i *implementation) UploadFile(ctx context.Context, req *pbLinkV1.UploadFileRequest) (_ *pbLinkV1.UploadFileResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "link", "UploadFile", fmt.Sprintf("%s/%s", req.GetJobId(), req.GetName()))(&err)
+
 	filePath, err := jobFilePath(i.linkID, req.GetJobId(), req.GetName())
 	if err != nil {
 		return nil, err
@@ -100,7 +109,9 @@ func (i *implementation) UploadFile(ctx context.Context, req *pbLinkV1.UploadFil
 	}, nil
 }
 
-func (i *implementation) BatchUploadFiles(stream pbLinkV1.LinkV1Internal_BatchUploadFilesServer) error {
+func (i *implementation) BatchUploadFiles(stream pbLinkV1.LinkV1Internal_BatchUploadFilesServer) (err error) {
+	defer authenticator.LogDataAccess(stream.Context(), "link", "BatchUploadFiles", i.linkID)(&err)
+
 	var results []*pbLinkV1.UploadFileResponse
 	var currentWriter pbStorageV2.StorageV2_WriteObjectClient
 	var currentName string

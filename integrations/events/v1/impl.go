@@ -37,6 +37,7 @@ import (
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
 func New(ctx context.Context, cfg Configuration) (Interface, error) {
@@ -136,7 +137,9 @@ func (i *implementation) init(ctx context.Context) {
 	}
 }
 
-func (i *implementation) Emit(server pbEventsV1.EventsV1_EmitServer) error {
+func (i *implementation) Emit(server pbEventsV1.EventsV1_EmitServer) (err error) {
+	defer authenticator.LogDataAccess(server.Context(), "events", "Emit", "")(&err)
+
 	var events = make([]*pbEventsV1.Event, 0, MaxEventCount)
 
 	start := time.Now().Truncate(time.Second)
