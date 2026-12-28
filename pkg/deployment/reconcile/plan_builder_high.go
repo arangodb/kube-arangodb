@@ -346,7 +346,7 @@ func (r *Reconciler) updateMemberRotationConditions(apiObject k8sutil.APIObject,
 func (r *Reconciler) createSyncRBACPermissionsPlan(ctx context.Context, apiObject k8sutil.APIObject,
 	spec api.DeploymentSpec, status api.DeploymentStatus,
 	context PlanBuilderContext) api.Plan {
-	if !syncRBACPermissionsEnabled(status) {
+	if !syncRBACPermissionsEnabled(spec, status) {
 		return nil
 	}
 
@@ -370,14 +370,19 @@ func (r *Reconciler) createSyncRBACPermissionsPlan(ctx context.Context, apiObjec
 func (r *Reconciler) createSyncRBACPermissionsResyncPlan(ctx context.Context, apiObject k8sutil.APIObject,
 	spec api.DeploymentSpec, status api.DeploymentStatus,
 	context PlanBuilderContext) api.Plan {
-	if !syncRBACPermissionsEnabled(status) {
+	if !syncRBACPermissionsEnabled(spec, status) {
 		return nil
 	}
 
 	return syncRBACPermissionsPlan()
 }
 
-func syncRBACPermissionsEnabled(status api.DeploymentStatus) bool {
+func syncRBACPermissionsEnabled(spec api.DeploymentSpec, status api.DeploymentStatus) bool {
+	// RBAC does not apply to an unauthenticated deployment (no identity, no JWT secret to reach the sidecar).
+	if !spec.Authentication.IsAuthenticated() {
+		return false
+	}
+
 	return status.Conditions.IsTrue(api.ConditionTypeBootstrapCompleted) && status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled)
 }
 

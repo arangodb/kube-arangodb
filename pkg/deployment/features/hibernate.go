@@ -30,7 +30,7 @@ var hibernate = &feature{
 		"group by group into the Hibernated phase, and force the deployment's platform Services and Workflows " +
 		"into their hibernated form (set spec.hibernate back to false to wake up)",
 	enterpriseRequired: false,
-	enabledByDefault:   false,
+	enabledByDefault:   true,
 }
 
 // Hibernate reports the feature that drives whole-deployment hibernation from spec.hibernate.

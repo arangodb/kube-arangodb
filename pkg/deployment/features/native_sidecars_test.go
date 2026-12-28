@@ -26,14 +26,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Test_NativeSidecars_Feature verifies the native-sidecars feature's registration and gating: it is off by
+// Test_NativeSidecars_Feature verifies the native-sidecars feature's registration and gating: it is on by
 // default and declares the Kubernetes 1.29+ constraint that the pod builder enforces against the discovered
 // cluster version (1.29+ supported, older rejected, and an unknown version fails closed).
 func Test_NativeSidecars_Feature(t *testing.T) {
 	f := NativeSidecars()
 
 	require.Equal(t, "native-sidecars", f.Name())
-	require.False(t, f.EnabledByDefault(), "native-sidecars must be disabled by default")
+	require.True(t, f.EnabledByDefault(), "native-sidecars must be enabled by default")
 	require.False(t, f.EnterpriseRequired(), "native-sidecars applies to both editions")
 	require.EqualValues(t, ">= 1.29.0", f.KubernetesVersion())
 

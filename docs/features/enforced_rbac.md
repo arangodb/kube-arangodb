@@ -10,7 +10,7 @@ grand_parent: Resources
 
 ## Feature Description
 
-When enabled (`--deployment.feature.rbac-enforced`, Enterprise, depends on the gateway integration and used together with `central-services`), ArangoPlatform RBAC authorization is enforced: the authorization sidecar is configured in `Central` mode rather than `CentralPermissive`. In code, `--sidecar.auth.mode` and `INTEGRATION_AUTHORIZATION_V1_TYPE` are set to the central (enforcing) type when enabled, otherwise to the central-permissive type (`pkg/deployment/resources/internal_sidecar.go`, `pkg/integrations/sidecar/integration.authorization.v1.go`). In permissive mode policies are still evaluated and denials logged, but requests are not blocked.
+When enabled (`--deployment.feature.rbac-enforced`, Enterprise, enabled by default since 1.5.0, depends on the gateway integration and used together with `central-services`), ArangoPlatform RBAC authorization is enforced: the authorization sidecar is configured in `Central` mode rather than `CentralPermissive`. In code, `--sidecar.auth.mode` and `INTEGRATION_AUTHORIZATION_V1_TYPE` are set to the central (enforcing) type when enabled, otherwise to the central-permissive type (`pkg/deployment/resources/internal_sidecar.go`, `pkg/integrations/sidecar/integration.authorization.v1.go`). In permissive mode policies are still evaluated and denials logged, but requests are not blocked.
 
 **Why:** Operators need to roll out RBAC policies safely — observing what *would* be denied before actually blocking traffic — and then flip to true enforcement once policies are validated.
 
@@ -24,7 +24,7 @@ When enabled (`--deployment.feature.rbac-enforced`, Enterprise, depends on the g
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | Any |
 | Edition | Enterprise |
-| State | Alpha |
-| Enabled by default | No |
+| State | Production (since 1.5.0) |
+| Enabled by default | Yes |
 | Feature flag | `--deployment.feature.rbac-enforced` |
 | Dependencies | [Gateway Sidecar](gateway_sidecar.md) |
