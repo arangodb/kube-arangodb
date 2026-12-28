@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/version"
 )
 
@@ -56,6 +57,8 @@ func IsPanicError(err error) (PanicError, bool) {
 }
 
 func newPanicError(cause interface{}, stack StackEntries) PanicError {
+	fipsLogger.SystemErrors().Str("cause", fmt.Sprint(cause)).Strs("stack", stackLines(stack)...).Error("Panic recovered")
+
 	return panicError{
 		cause: cause,
 		stack: stack,
@@ -64,6 +67,15 @@ func newPanicError(cause interface{}, stack StackEntries) PanicError {
 			Time:            time.Now(),
 		},
 	}
+}
+
+func stackLines(stack StackEntries) []string {
+	r := make([]string, len(stack))
+	for id := range stack {
+		r[id] = stack[id].String()
+	}
+
+	return r
 }
 
 type panicError struct {

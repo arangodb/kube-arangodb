@@ -35,6 +35,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/generated/metric_descriptions"
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	"github.com/arangodb/kube-arangodb/pkg/util/metrics"
 )
@@ -231,6 +232,28 @@ type cache struct {
 	health Health
 
 	shardsSyncStatus state.ShardsSyncStatus
+
+	// failure is the last logged reason why the agency is not available
+	failure string
+}
+
+// logFailure logs the loss of the agency when the reason changes, as the state is reloaded constantly
+func (c *cache) logFailure(err error) {
+	if err == nil {
+		if c.failure != "" {
+			c.log.Info("Agency is available again")
+		}
+		c.failure = ""
+		return
+	}
+
+	if c.failure == err.Error() {
+		return
+	}
+
+	c.failure = err.Error()
+
+	fipsLogger.SystemErrors().Str("namespace", c.namespace).Str("deployment", c.name).Err(err).Error("Agency is not available")
 }
 
 func (c *cache) Invalidate() {
@@ -331,6 +354,7 @@ func (c *cache) Reload(ctx context.Context, size int, clients Connections) (uint
 
 func (c *cache) reload(ctx context.Context, size int, clients Connections) (*state.Root, uint64, error) {
 	leaderCli, health, err := c.getLeader(ctx, size, clients)
+	c.logFailure(err)
 	if err != nil {
 		// Invalidate a leader ID and agency state.
 		// In the next iteration leaderID will be sat because `valid` will be false.

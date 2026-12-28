@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2022 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/arangodb/kube-arangodb/pkg/logging"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/tests"
 )
 
@@ -73,4 +74,15 @@ func Test_Panic(t *testing.T) {
 			require.EqualValues(t, 3, d.PanicCause())
 		})
 	})
+}
+
+func Test_Panic_Event(t *testing.T) {
+	out := fipsLogger.Capture(t, true)
+
+	require.Error(t, Recover(func() error {
+		panic("broken")
+	}))
+
+	require.Equal(t, []string{"system-errors: Panic recovered"}, out.Events(t))
+	require.Contains(t, out.String(), "broken")
 }
