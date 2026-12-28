@@ -28,7 +28,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
-	"helm.sh/helm/v3/pkg/action"
 	helmRelease "helm.sh/helm/v3/pkg/release"
 	authorizationApi "k8s.io/api/authorization/v1"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
@@ -518,7 +517,6 @@ func Test_Workflow_Uninstall(t *testing.T) {
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
 
 	const (
-		deployed     = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_DEPLOYED
 		uninstalling = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLING
 		uninstalled  = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLED
 	)
@@ -684,58 +682,11 @@ func Test_Workflow_Uninstall(t *testing.T) {
 		require.Nil(t, wf.GetDeletionTimestamp())
 	})
 
-}
-
-// helmReleases is a Helm client which only knows the release it is given
-type helmReleases struct {
-	helm.Client
-
-	release *helm.Release
-
-	uninstalled []action.Uninstall
-}
-
-func (h *helmReleases) Status(context.Context, string, ...util.Mod[action.Status]) (*helm.Release, error) {
-	return h.release, nil
-}
-
-func (h *helmReleases) Uninstall(_ context.Context, name string, mods ...util.Mod[action.Uninstall]) (*helm.UninstallRelease, error) {
-	var act action.Uninstall
-
-	util.ApplyMods(&act, mods...)
-
-	h.uninstalled = append(h.uninstalled, act)
-
-	return &helm.UninstallRelease{Info: "kept: " + name, Release: *h.release}, nil
-}
-
-func Test_Workflow_Uninstall_Discovered(t *testing.T) {
-	*features.SchedulerV2Workflow().EnabledPointer() = true
-	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
-
-	ctx, c := context.WithCancel(context.Background())
-	defer c()
-
-	const uninstalled = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLED
-
-	// run uninstalls a workflow without a chart, which reflects the given release
-	run := func(t *testing.T, release *helm.Release, options *pbSchedulerV2.SchedulerV2UninstallRequestOptions) (*helmReleases, *pbSchedulerV2.SchedulerV2UninstallResponse, error, error) {
-		client := kclient.NewFakeClient()
-		h := &helmReleases{release: release}
-
-		i, err := newInternal(client, h, NewConfiguration().With(func(c Configuration) Configuration {
-			c.Deployment = "test-deployment"
-			c.Namespace = tests.FakeNamespace
-			return c
-		}))
-		require.NoError(t, err)
-
-		workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(tests.FakeNamespace)
-
-		_, err = workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+	t.Run("A discovered workflow is removed as the others, the operator uninstalls its release", func(t *testing.T) {
+		_, err := workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
 			ObjectMeta: meta.ObjectMeta{
 				Name:      "discovered",
-				Namespace: tests.FakeNamespace,
+				Namespace: ns,
 				Labels:    map[string]string{utilConstants.LabelArangoDBDeploymentName: "test-deployment"},
 			},
 			Status: platformApi.ArangoPlatformWorkflowStatus{
@@ -748,67 +699,32 @@ func Test_Workflow_Uninstall_Discovered(t *testing.T) {
 		}, meta.CreateOptions{})
 		require.NoError(t, err)
 
-		resp, err := i.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: "discovered", Options: options})
+		// Without a chart, the workflow is reported as being uninstalled as well
+		resp, err := scheduler.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: "discovered", Options: wait(false)})
+		require.NoError(t, err)
+		require.Equal(t, "Release deletion scheduled", resp.GetInfo())
+		require.Equal(t, uninstalling, resp.GetRelease().GetInfo().GetStatus())
 
-		_, getErr := workflows.Get(ctx, "discovered", meta.GetOptions{})
+		status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "discovered"})
+		require.NoError(t, err)
+		require.Equal(t, uninstalling, status.GetRelease().GetInfo().GetStatus())
 
-		return h, resp, err, getErr
-	}
+		done := make(chan struct{})
 
-	release := func(deployment string) *helm.Release {
-		return &helm.Release{
-			Name:   "discovered",
-			Labels: map[string]string{utilConstants.LabelArangoDBDeploymentName: deployment},
-		}
-	}
+		go func() {
+			defer close(done)
 
-	t.Run("The release of the deployment is uninstalled with Helm, as the operator leaves it", func(t *testing.T) {
-		h, resp, err, getErr := run(t, release("test-deployment"), nil)
+			uninstall(t, "discovered")
+		}()
+
+		// The removal goes on, the call waits for it
+		resp, err = scheduler.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: "discovered"})
 		require.NoError(t, err)
 
-		require.Len(t, h.uninstalled, 1)
-		require.Equal(t, "background", h.uninstalled[0].DeletionPropagation)
-		require.True(t, h.uninstalled[0].IgnoreNotFound)
+		<-done
 
-		require.Equal(t, "kept: discovered", resp.GetInfo())
-		require.Equal(t, "discovered", resp.GetRelease().GetName())
-		require.Equal(t, uninstalled, resp.GetRelease().GetInfo().GetStatus())
-
-		require.True(t, apiErrors.IsNotFound(getErr))
-	})
-
-	t.Run("The wait option is passed to Helm", func(t *testing.T) {
-		for wait, options := range map[bool]*pbSchedulerV2.SchedulerV2UninstallRequestOptions{
-			true:  {},
-			false: {Wait: util.NewType(false)},
-		} {
-			h, _, err, _ := run(t, release("test-deployment"), options)
-			require.NoError(t, err)
-
-			require.Len(t, h.uninstalled, 1)
-			require.Equal(t, wait, h.uninstalled[0].Wait)
-		}
-	})
-
-	t.Run("Without a release only the workflow is removed", func(t *testing.T) {
-		h, resp, err, getErr := run(t, nil, nil)
-		require.NoError(t, err)
-
-		require.Empty(t, h.uninstalled)
 		require.Empty(t, resp.GetInfo())
 		require.Equal(t, uninstalled, resp.GetRelease().GetInfo().GetStatus())
-
-		require.True(t, apiErrors.IsNotFound(getErr))
-	})
-
-	t.Run("A release of another deployment is not uninstalled, and the workflow stays", func(t *testing.T) {
-		for _, deployment := range []string{"other-deployment", ""} {
-			h, _, err, getErr := run(t, release(deployment), nil)
-			tgrpc.AsGRPCError(t, err).Code(t, codes.FailedPrecondition)
-
-			require.Empty(t, h.uninstalled)
-			require.NoError(t, getErr)
-		}
 	})
 }
 

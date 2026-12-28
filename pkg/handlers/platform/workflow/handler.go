@@ -144,9 +144,12 @@ func (h *handler) finalizer(ctx context.Context, extension *platformApi.ArangoPl
 	for _, finalizer := range extension.GetFinalizers() {
 		switch finalizer {
 		case platformApi.FinalizerArangoPlatformWorkflowRelease:
-			// A discovered (chart-less) workflow only reflects an existing release; it does not own it, so
-			// it must NOT uninstall the release on delete.
-			if extension.Spec.Chart != nil {
+			uninstall, err := h.finalizerUninstallsRelease(ctx, extension)
+			if err != nil {
+				return "", err
+			}
+
+			if uninstall {
 				if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
 					in.IgnoreNotFound = true
 					in.Wait = true
@@ -161,6 +164,32 @@ func (h *handler) finalizer(ctx context.Context, extension *platformApi.ArangoPl
 	}
 
 	return "", nil
+}
+
+// finalizerUninstallsRelease tells if the Helm release is uninstalled with the workflow. The release of a workflow
+// with a chart always is. A discovered (chart-less) workflow did not install its release, but its removal removes
+// the release it discovered as well. A release of its name which is not managed for the deployment was never
+// reflected by the workflow (see HandleDiscovery), and is left in place.
+func (h *handler) finalizerUninstallsRelease(ctx context.Context, extension *platformApi.ArangoPlatformWorkflow) (bool, error) {
+	if extension.Spec.Chart != nil {
+		return true, nil
+	}
+
+	deployment := extension.Status.Deployment.GetName()
+	if deployment == "" {
+		deployment = extension.Spec.Deployment.GetName()
+	}
+
+	if deployment == "" {
+		return false, nil
+	}
+
+	release, err := h.helm.Status(ctx, extension.GetName())
+	if err != nil {
+		return false, err
+	}
+
+	return release != nil && labels.IsPlatformManaged(release) && labels.DeploymentName(release) == deployment, nil
 }
 
 func (h *handler) Timeout() time.Duration {
