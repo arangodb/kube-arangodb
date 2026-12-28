@@ -92,7 +92,7 @@ func (a actionBootstrapSetPassword) Start(ctx context.Context) (bool, error) {
 }
 
 func (a actionBootstrapSetPassword) setUserPassword(ctx context.Context, user, secret string) (string, error) {
-	a.log.Debug("Bootstrapping user %s, secret %s", user, secret)
+	a.log.Debug("Bootstrapping user %s", user)
 
 	client, err := a.actionCtx.GetMembersState().State().GetDatabaseClient()
 	if err != nil {

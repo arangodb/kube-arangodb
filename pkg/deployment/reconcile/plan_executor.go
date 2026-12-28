@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -339,6 +339,10 @@ func (d *Reconciler) executeOptionalAction(ctx context.Context, planAction api.A
 func (d *Reconciler) executeAction(ctx context.Context, planAction api.Action, action Action) (done, abort, callAgain, retry bool, err error) {
 	log := d.planLogger.Str("action", string(planAction.Type)).Str("member", planAction.MemberID)
 	log.Debug("Executing action")
+
+	defer func() {
+		logActionResult(d.planLogger, d.context.GetName(), planAction, done, abort, err)
+	}()
 
 	if !planAction.IsStarted() {
 		// Not started yet
