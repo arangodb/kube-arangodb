@@ -411,14 +411,18 @@ protolint:
 protolint-fix:
 	@$(GOPATH)/bin/protolint lint --fix $(PROTOSOURCES)
 
+# go run starts govulncheck on the go.mod toolchain. An installed binary uses the go on
+# PATH, which is older on the CI runner image and cannot load the standard library.
+GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
 .PHONY: vulncheck vulncheck-optional
 vulncheck:
 	@echo ">> Checking for known vulnerabilities (required)"
-	$(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	$(GOVULNCHECK) --tags "testing,$(GOBUILDTAGS)" ./...
 
 vulncheck-optional:
 	@echo ">> Checking for known vulnerabilities (optional)"
-	-$(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	-$(GOVULNCHECK) --tags "testing,$(GOBUILDTAGS)" ./...
 
 .PHONY: build
 build: docker manifests
@@ -862,13 +866,8 @@ tools-protolint:
 	@echo ">> Fetching protolinter"
 	@GOBIN=$(GOPATH)/bin go install github.com/yoheimuta/protolint/cmd/protolint@v0.56.4
 
-.PHONY: tools-govulncheck
-tools-govulncheck:
-	@echo ">> Fetching govulncheck"
-	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-
 .PHONY: tools
-tools: tools-min tools-govulncheck
+tools: tools-min
 	@echo ">> Fetching gci"
 	@GOBIN=$(GOPATH)/bin go install github.com/daixiang0/gci@v0.13.7
 	@echo ">> Downloading protobuf compiler..."
