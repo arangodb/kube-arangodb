@@ -25,6 +25,14 @@ Other compliance-sensitive behaviour can base its default on this feature, so en
 
 **Security events:** the operator and the integration sidecar have one logger per security event category. While this feature is enabled, their records are written regardless of `--log.level` and `--log.sampling`, and carry the `arango-security-event-<category>` classifier in the `security-event` field. While it is disabled, the records are dropped. The integration sidecar follows the setting of the operator.
 
+The gRPC services of the operator and its sidecars record every call except the health checks:
+
+| Classifier | Records |
+|:--- |:--- |
+| `arango-security-event-authentication` | Accepted and failed authentication, and calls without credentials |
+| `arango-security-event-api-calls` | The result of each call |
+| `arango-security-event-violations` | Calls rejected as unauthenticated or without the permission |
+
 **Benefits:**
 - One switch to align the operator's compliance-sensitive behaviour with the runtime FIPS mode.
 - Sensible default: no extra flags needed when the binary is already built/run for FIPS.
