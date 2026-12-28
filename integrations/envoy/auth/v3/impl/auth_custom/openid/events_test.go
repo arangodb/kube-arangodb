@@ -25,6 +25,8 @@ import (
 	goHttp "net/http"
 	"net/http/httptest"
 	"net/url"
+	goStrings "strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +36,7 @@ import (
 
 	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
 	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication"
+	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
@@ -110,5 +113,245 @@ func Test_Events_Session(t *testing.T) {
 			require.Equal(t, events, out.Events(t))
 			require.NotContains(t, out.String(), "secret-")
 		})
+	}
+}
+
+// provider is a token endpoint which repeats the credentials it received in its response, like some providers do
+func provider(t *testing.T, code int, contentType, body string) (string, *atomic.Int32) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(goHttp.HandlerFunc(func(w goHttp.ResponseWriter, r *goHttp.Request) {
+		calls.Add(1)
+
+		secret := r.FormValue("code") + r.FormValue("refresh_token")
+
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(goStrings.ReplaceAll(body, "<secret>", secret)))
+	}))
+	t.Cleanup(server.Close)
+
+	return server.URL, &calls
+}
+
+type tokenRequestCase struct {
+	code              int
+	contentType, body string
+
+	// unreachable sends the request to a closed endpoint
+	unreachable bool
+
+	ctx func(t *testing.T) context.Context
+
+	reason string
+}
+
+var tokenRequestCases = map[string]tokenRequestCase{
+	"Error description with the secret": {
+		code: goHttp.StatusBadRequest, contentType: "application/json",
+		body:   `{"error":"invalid_grant","error_description":"Value <secret> is not valid","error_uri":"https://example.com/<secret>"}`,
+		reason: "Token request rejected by the provider: invalid_grant",
+	},
+	"Error description with the secret, as a form": {
+		code: goHttp.StatusUnauthorized, contentType: "application/x-www-form-urlencoded",
+		body:   `error=invalid_client&error_description=<secret>`,
+		reason: "Token request rejected by the provider: invalid_client",
+	},
+	"Error description with the secret, with the OK code": {
+		code: goHttp.StatusOK, contentType: "application/json",
+		body:   `{"error":"invalid_request","error_description":"<secret>"}`,
+		reason: "Token request rejected by the provider: invalid_request",
+	},
+	"Unknown error code with the secret": {
+		code: goHttp.StatusBadRequest, contentType: "application/json",
+		body:   `{"error":"<secret>"}`,
+		reason: "Token request rejected by the provider",
+	},
+	"Response with the secret": {
+		code: goHttp.StatusBadRequest, contentType: "text/html",
+		body:   `<html>Unknown value <secret></html>`,
+		reason: "Token request rejected by the provider",
+	},
+	"Failure with the secret": {
+		code: goHttp.StatusBadGateway, contentType: "text/html",
+		body:   `<html>Unable to handle <secret></html>`,
+		reason: "Token request failed at the provider",
+	},
+	"Response without a token": {
+		code: goHttp.StatusOK, contentType: "application/json",
+		body:   `{"request":"<secret>"}`,
+		reason: "Invalid token response of the provider",
+	},
+	"Response which is not a token": {
+		code: goHttp.StatusOK, contentType: "application/json",
+		body:   `<secret>`,
+		reason: "Invalid token response of the provider",
+	},
+	"Not reachable": {
+		unreachable: true,
+		reason:      "Provider not reachable",
+	},
+	"Timeout": {
+		ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+			t.Cleanup(cancel)
+
+			return ctx
+		},
+		reason: "Token request timed out",
+	},
+	"Cancelled": {
+		ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			return ctx
+		},
+		reason: "Token request cancelled",
+	},
+}
+
+// run prepares the endpoint and the context of the case, and returns the check of the logged records
+func (tc tokenRequestCase) run(t *testing.T, secret, message string) (context.Context, oauth2.Config, func(out *fipsLogger.Captured)) {
+	ctx := t.Context()
+	if tc.ctx != nil {
+		ctx = tc.ctx(t)
+	}
+
+	endpoint, calls := provider(t, tc.code, tc.contentType, tc.body)
+	if tc.unreachable {
+		closed := httptest.NewServer(goHttp.NotFoundHandler())
+		endpoint = closed.URL + "/token?client=" + secret
+		closed.Close()
+	}
+
+	return ctx, oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: endpoint, AuthStyle: oauth2.AuthStyleInParams}}, func(out *fipsLogger.Captured) {
+		if tc.ctx == nil && !tc.unreachable {
+			require.EqualValues(t, 1, calls.Load(), "The provider received the request")
+		}
+
+		// The security event and the standard log
+		var messages []string
+		for _, record := range out.Records(t) {
+			messages = append(messages, record["message"].(string))
+
+			require.Equal(t, tc.reason, record["error"], record["message"])
+		}
+
+		require.Contains(t, messages, message)
+		require.Greater(t, len(messages), 1)
+
+		require.NotContains(t, out.String(), secret)
+	}
+}
+
+func Test_Events_ExchangeFailed(t *testing.T) {
+	u, err := url.ParseRequestURI(platformAuthenticationApi.OpenIDRedirectURL + "?code=secret-code")
+	require.NoError(t, err)
+
+	request := &pbEnvoyAuthV3.CheckRequest{
+		Attributes: &pbEnvoyAuthV3.AttributeContext{
+			Request: &pbEnvoyAuthV3.AttributeContext_Request{
+				Http: &pbEnvoyAuthV3.AttributeContext_HttpRequest{Path: u.String()},
+			},
+		},
+	}
+
+	// Without the state check, which fails before the exchange
+	ocfg := platformAuthenticationApi.OpenID{Features: &platformAuthenticationApi.OpenIDFeatures{StateMaxAge: util.NewType(0)}}
+
+	for name, tc := range tokenRequestCases {
+		t.Run(name, func(t *testing.T) {
+			ctx, cfg, check := tc.run(t, "secret-code", "Request failure")
+
+			out := fipsLogger.Capture(t, true)
+
+			var denied pbImplEnvoyAuthV3Shared.DeniedResponse
+			require.ErrorAs(t, (&impl{}).handleOpenIDResponse(ctx, request, u, cfg, ocfg), &denied)
+			require.EqualValues(t, goHttp.StatusForbidden, denied.Code)
+
+			require.Equal(t, []string{"authentication: Gateway login failed"}, out.Events(t))
+			check(out)
+		})
+	}
+}
+
+func Test_Events_RefreshFailed(t *testing.T) {
+	for name, tc := range tokenRequestCases {
+		t.Run(name, func(t *testing.T) {
+			ctx, cfg, check := tc.run(t, "secret-refresh", "Unable to Refresh the token")
+
+			out := fipsLogger.Capture(t, true)
+
+			session, cookie, err := (&impl{}).handleOpenIDRefresh(ctx, cfg, platformAuthenticationApi.OpenID{}, &Session{
+				Username: "alice",
+				Token:    oauth2.Token{AccessToken: "secret-token", RefreshToken: "secret-refresh", Expiry: time.Now().Add(-time.Hour)},
+			}, true)
+			require.NoError(t, err)
+			require.Nil(t, session)
+			require.Nil(t, cookie)
+
+			require.Equal(t, []string{"session-management: Session refresh failed"}, out.Events(t))
+			check(out)
+			require.NotContains(t, out.String(), "secret-token")
+		})
+	}
+
+	t.Run("Without a refresh token", func(t *testing.T) {
+		out := fipsLogger.Capture(t, true)
+
+		_, _, err := (&impl{}).handleOpenIDRefresh(t.Context(), oauth2.Config{}, platformAuthenticationApi.OpenID{}, &Session{
+			Username: "alice",
+			Token:    oauth2.Token{AccessToken: "secret-token", Expiry: time.Now().Add(-time.Hour)},
+		}, true)
+		require.NoError(t, err)
+
+		require.Equal(t, []string{"session-management: Session refresh failed"}, out.Events(t))
+
+		for _, record := range out.Records(t) {
+			require.Equal(t, "Session without a refresh token", record["error"])
+		}
+
+		require.NotContains(t, out.String(), "secret-token")
+	})
+}
+
+func Test_TokenRequestError(t *testing.T) {
+	for code := range tokenErrorCodes {
+		require.EqualError(t, tokenRequestError(&oauth2.RetrieveError{ErrorCode: code, ErrorDescription: "secret"}), "Token request rejected by the provider: "+code)
+	}
+
+	for _, code := range []string{"", "secret", "INVALID_GRANT", "invalid_grant secret", "access_denied"} {
+		require.EqualError(t, tokenRequestError(&oauth2.RetrieveError{ErrorCode: code, ErrorDescription: "secret", Body: []byte("secret")}), "Token request rejected by the provider")
+	}
+
+	require.EqualError(t, tokenRequestError(errors.Wrapf(&oauth2.RetrieveError{ErrorCode: "invalid_grant"}, "secret")), "Token request rejected by the provider: invalid_grant")
+	require.EqualError(t, tokenRequestError(errors.Errorf("secret")), "Invalid token response of the provider")
+}
+
+func Test_ParseRequestPath(t *testing.T) {
+	request := func(path string) *pbEnvoyAuthV3.CheckRequest {
+		return &pbEnvoyAuthV3.CheckRequest{
+			Attributes: &pbEnvoyAuthV3.AttributeContext{
+				Request: &pbEnvoyAuthV3.AttributeContext_Request{
+					Http: &pbEnvoyAuthV3.AttributeContext_HttpRequest{Path: path},
+				},
+			},
+		}
+	}
+
+	u, err := parseRequestPath(request(platformAuthenticationApi.OpenIDRedirectURL + "?code=secret-code&state=secret-state"))
+	require.NoError(t, err)
+	require.Equal(t, platformAuthenticationApi.OpenIDRedirectURL, u.Path)
+	require.Equal(t, "secret-code", u.Query().Get("code"))
+
+	for _, path := range []string{
+		"",
+		"secret-code",
+		platformAuthenticationApi.OpenIDRedirectURL + "%zz?code=secret-code",
+		"/\x7f?code=secret-code",
+	} {
+		_, err := parseRequestPath(request(path))
+		require.EqualError(t, err, "Unable to parse request path", path)
 	}
 }

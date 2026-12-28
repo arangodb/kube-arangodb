@@ -31,6 +31,7 @@ import (
 
 	pbImplEnvoyAuthV3Impl "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/impl"
 	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
+	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors/panics"
 	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
@@ -100,7 +101,8 @@ func (i *impl) Check(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest) (
 		}
 
 		if err != nil {
-			q = q.Err(err)
+			// The path is logged without its query, so the errors are as well
+			q = q.Err(logging.ErrWithoutQuery(err))
 			q.Dur("duration", time.Since(start)).Warn("Request Completed with error")
 		} else {
 			q.Dur("duration", time.Since(start)).Debug("Request Completed")

@@ -212,3 +212,80 @@ func Test_GatewayConfig_SecurityEvents(t *testing.T) {
 		}
 	}
 }
+
+func Test_AccessLogFormatWithoutQuery(t *testing.T) {
+	for in, expected := range map[string]string{
+		"": "",
+		api.DeploymentSpecGatewayLogsAccessDefaultFormat: api.DeploymentSpecGatewayLogsAccessDefaultFormat,
+
+		// Operators which write the path with its query
+		"%REQ(:PATH)%":                          "%PATH(NQ:PATH)%",
+		"%REQ(:path)%":                          "%PATH(NQ:PATH)%",
+		"%REQ(:PATH):64%":                       "%PATH(NQ:PATH):64%",
+		"%REQ(:PATH?X-ENVOY-ORIGINAL-PATH)%":    "%PATH(NQ:PATH)%",
+		"%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%":    "%PATH(NQ:ORIG_OR_PATH)%",
+		"%REQ(x-envoy-original-path?:path):32%": "%PATH(NQ:ORIG_OR_PATH):32%",
+		"%REQ(X-ENVOY-ORIGINAL-PATH)%":          "%PATH(NQ:ORIG)%",
+		"%REQ(X-ENVOY-ORIGINAL-PATH?X-OTHER)%":  "%PATH(NQ:ORIG)%",
+		"%REQ(X-OTHER?:PATH)%":                  "%PATH(NQ:PATH)%",
+		"%REQ(X-OTHER?X-ENVOY-ORIGINAL-PATH)%":  "%PATH(NQ:ORIG)%",
+		"%PATH%":                                "%PATH(NQ)%",
+		"%PATH(WQ)%":                            "%PATH(NQ)%",
+		"%PATH(WQ:PATH)%":                       "%PATH(NQ:PATH)%",
+		"%PATH(WQ:ORIG):16%":                    "%PATH(NQ:ORIG):16%",
+		"%PATH(:ORIG_OR_PATH)%":                 "%PATH(NQ:ORIG_OR_PATH)%",
+		"%QUERY_PARAM(code)%":                   "-",
+		"%QUERY_PARAM(code):8%":                 "-",
+
+		// Operators which do not
+		"%PATH(NQ)%":                       "%PATH(NQ)%",
+		"%PATH(NQ:PATH):16%":               "%PATH(NQ:PATH):16%",
+		"%REQ(:METHOD)% %REQ(:AUTHORITY)%": "%REQ(:METHOD)% %REQ(:AUTHORITY)%",
+		"%REQ(X-PATH?USER-AGENT):10%":      "%REQ(X-PATH?USER-AGENT):10%",
+		"%REQ_WITHOUT_QUERY(:PATH)%":       "%REQ_WITHOUT_QUERY(:PATH)%",
+		"%RESPONSE_CODE% %PROTOCOL%":       "%RESPONSE_CODE% %PROTOCOL%",
+		"%UPSTREAM_HOST% path=PATH 100%":   "%UPSTREAM_HOST% path=PATH 100%",
+
+		`[%START_TIME%] "%REQ(:METHOD)% %REQ(X-ENVOY-ORIGINAL-PATH?:PATH)% %PROTOCOL%" %RESPONSE_CODE% code=%QUERY_PARAM(code)% %PATH%`: `[%START_TIME%] "%REQ(:METHOD)% %PATH(NQ:ORIG_OR_PATH)% %PROTOCOL%" %RESPONSE_CODE% code=- %PATH(NQ)%`,
+	} {
+		t.Run(in, func(t *testing.T) {
+			out := AccessLogFormatWithoutQuery(in)
+
+			require.Equal(t, expected, out)
+			require.Equal(t, out, AccessLogFormatWithoutQuery(out), "The result is stable")
+		})
+	}
+}
+
+func Test_GatewayConfig_SecurityEvents_WithoutQuery(t *testing.T) {
+	options := &ConfigOptions{
+		AccessLog:       util.NewType(true),
+		AccessLogFormat: util.NewType("%REQ(:METHOD)% %REQ(X-ENVOY-ORIGINAL-PATH?:PATH)% %QUERY_PARAM(code)%"),
+	}
+
+	formats := func() []string {
+		loggers, err := Config{Options: options}.RenderAccessLog()
+		require.NoError(t, err)
+
+		var r []string
+		for _, l := range loggers {
+			var stdout streamAccessLogApi.StdoutAccessLog
+			require.NoError(t, l.GetTypedConfig().UnmarshalTo(&stdout))
+			r = append(r, stdout.GetLogFormat().GetTextFormatSource().GetInlineString())
+		}
+
+		return r
+	}
+
+	// The access log alone is written as configured
+	require.Equal(t, []string{"%REQ(:METHOD)% %REQ(X-ENVOY-ORIGINAL-PATH?:PATH)% %QUERY_PARAM(code)%\n"}, formats())
+
+	options.SecurityEvents = util.NewType(true)
+
+	events := formats()
+	require.Len(t, events, 3)
+
+	for _, format := range events {
+		require.Regexp(t, `^security-event=[a-z-]+ %REQ\(:METHOD\)% %PATH\(NQ:ORIG_OR_PATH\)% -\n$`, format)
+	}
+}

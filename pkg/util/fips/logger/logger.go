@@ -50,7 +50,7 @@ func Enabled() bool {
 }
 
 func newLogger(factory logging.Factory, category Category) logging.Logger {
-	return factory.Get(Field, logging.WithGate(Enabled)).Str(Field, category.Classifier())
+	return factory.Get(Field, logging.WithGate(Enabled), logging.WithErrorMapper(logging.ErrWithoutQuery)).Str(Field, category.Classifier())
 }
 
 // Authentication returns the logger which records login, logout and token validation outcomes

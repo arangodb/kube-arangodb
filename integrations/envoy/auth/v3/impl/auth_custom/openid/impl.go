@@ -139,9 +139,9 @@ func (i *impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, 
 		ctx = oidc.ClientContext(ctx, client)
 	}
 
-	requestUrl, err := url.ParseRequestURI(request.GetAttributes().GetRequest().GetHttp().GetPath())
+	requestUrl, err := parseRequestPath(request)
 	if err != nil {
-		logger.Err(err).Error("Unable to parse request path")
+		logger.Str("path", pbImplEnvoyAuthV3Shared.RequestPath(request)).Error("Unable to parse request path")
 		return err
 	}
 
@@ -168,6 +168,17 @@ func (i *impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, 
 	}
 
 	return i.initOpenIDFlow(request, cfg, file)
+}
+
+// parseRequestPath parses the path of the request. The error of the parser is not returned: it repeats the path with
+// its query, which carries the authorization code of the login.
+func parseRequestPath(request *pbEnvoyAuthV3.CheckRequest) (*url.URL, error) {
+	requestUrl, err := url.ParseRequestURI(request.GetAttributes().GetRequest().GetHttp().GetPath())
+	if err != nil {
+		return nil, errors.Errorf("Unable to parse request path")
+	}
+
+	return requestUrl, nil
 }
 
 func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID) error {
@@ -308,8 +319,11 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 
 	oauth2Token, err := cfg.Exchange(ctx, requestUrl.Query().Get("code"))
 	if err != nil {
-		logLoginFailed(request, err)
-		logger.Err(err).Error("Request failure")
+		// Only the fixed reason is logged, see tokenRequestError
+		reason := tokenRequestError(err)
+
+		logLoginFailed(request, reason)
+		logger.Err(reason).Error("Request failure")
 		return pbImplEnvoyAuthV3Shared.DeniedResponse{
 			Code: goHttp.StatusForbidden,
 		}
@@ -505,8 +519,15 @@ func (i *impl) handleOpenIDRefresh(ctx context.Context, cfg oauth2.Config, ocfg 
 	// Check refresh
 	token, err := cfg.TokenSource(ctx, &session.Token).Token()
 	if err != nil {
-		fipsLogger.SessionManagement().Str("type", "openid").Str("user", session.Username).Err(err).Warn("Session refresh failed")
-		logger.Err(err).Error("Unable to Refresh the token")
+		// Only the fixed reason is logged, see tokenRequestError
+		reason := tokenRequestError(err)
+		if session.Token.RefreshToken == "" {
+			// Nothing was sent to the provider
+			reason = errors.Errorf("Session without a refresh token")
+		}
+
+		fipsLogger.SessionManagement().Str("type", "openid").Str("user", session.Username).Err(reason).Warn("Session refresh failed")
+		logger.Err(reason).Error("Unable to Refresh the token")
 		return nil, nil, nil
 	}
 

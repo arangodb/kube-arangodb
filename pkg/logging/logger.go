@@ -108,6 +108,15 @@ type LoggerOptions struct {
 	SamplingPeriod time.Duration
 
 	Gate func() bool
+
+	ErrorMapper func(err error) error
+}
+
+// WithErrorMapper changes the errors before they are added to a record, to keep parts of them out of the log
+func WithErrorMapper(mapper func(err error) error) func(o *LoggerOptions) {
+	return func(o *LoggerOptions) {
+		o.ErrorMapper = mapper
+	}
 }
 
 // WithGate makes the gate the only condition for writing a record: log levels and sampling do not apply.
@@ -254,6 +263,7 @@ func (f *factory) Get(name string, opts ...func(*LoggerOptions)) Logger {
 			factory: f,
 			name:    name,
 			gate:    o.Gate,
+			errors:  o.ErrorMapper,
 		},
 		sampler: sampler,
 	}
@@ -344,6 +354,8 @@ type logger struct {
 	name string
 
 	gate func() bool
+
+	errors func(err error) error
 }
 
 func (l *logger) resolve() *zerolog.Logger {
@@ -484,6 +496,11 @@ func (c *chain) Err(err error) Logger {
 	if err == nil {
 		return c
 	}
+
+	if c.errors != nil {
+		err = c.errors(err)
+	}
+
 	return c.Wrap(Err(err))
 }
 

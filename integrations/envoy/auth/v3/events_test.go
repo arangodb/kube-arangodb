@@ -83,6 +83,12 @@ func Test_Events(t *testing.T) {
 			handler: func(*pbImplEnvoyAuthV3Shared.Response) error { return errors.Errorf("Broken") },
 			event:   "system-errors: Gateway request check failed",
 		},
+		"Failed with the path": {
+			handler: func(*pbImplEnvoyAuthV3Shared.Response) error {
+				return errors.Errorf(`parse "/callback?code=secret-code%%zz": invalid URL escape "%%zz"`)
+			},
+			event: "system-errors: Gateway request check failed",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out := fipsLogger.Capture(t, true)

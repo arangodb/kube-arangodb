@@ -74,6 +74,8 @@ security-event=arango-security-event-api-calls ...
 
 The classifier of a gateway line is chosen by the response code: `arango-security-event-authentication` for `401`, `arango-security-event-violations` for `403` and `arango-security-event-api-calls` for all other codes. Each request is logged once. The lines are written also without `spec.gateway.logs.access.enabled`, and they use the format of `spec.gateway.logs.access.format` if it is set.
 
+The query string of the request is not written to these lines, also if the format asks for it: the operators which write the path with its query (`%REQ(:PATH)%`, `%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%`, `%PATH%`) are replaced by the ones which write the path only (`%PATH(NQ)%`), and `%QUERY_PARAM(...)%` writes `-`. The values of other headers, like `Referer` or `Location`, are written as the format asks for, so leave them out of the format if they can carry a query.
+
 ## Select the records
 
 The literal `arango-security-event-` occurs in every security event of every component and in both formats. A filter on this literal is enough to select all of them, and a filter on the full classifier selects one category.
@@ -225,6 +227,18 @@ Written by the integration sidecar of the gateway Pods, which authenticates the 
 
 Fields: `method`, `host`, `path` (without the query string), `peer`, `user`, `type`, `expires`, `code`.
 
+A login or a session refresh which fails at the token endpoint of the OpenID provider is recorded with one of the fixed reasons below as its `error`, in the security event and in the standard log. The answer of the provider is not logged, since a provider can repeat the authorization code or the refresh token in it.
+
+| Reason | Meaning |
+|:--- |:--- |
+| `Token request rejected by the provider: <code>` | The provider answered with one of the error codes of RFC 6749: `invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type` or `invalid_scope` |
+| `Token request rejected by the provider` | The provider rejected the request without one of these codes |
+| `Token request failed at the provider` | The provider answered with a server error (5xx) |
+| `Token request timed out`, `Token request cancelled` | The request did not finish |
+| `Provider not reachable` | The connection to the provider failed |
+| `Invalid token response of the provider` | The provider answered, but not with a token |
+| `Session without a refresh token` | The session expired and the provider did not issue a refresh token for it |
+
 ### Integration data
 
 Written by the integration sidecar for the calls of the meta, storage, link and events integrations.
@@ -356,7 +370,7 @@ A probe or a status update which fails is recorded.
 
 A read from Kubernetes or ArangoDB which fails repeatedly, for example while a member is down, is recorded when it starts to fail, when the failure changes and when it succeeds again (`Requests succeed again`), not with each attempt.
 
-Tokens, passwords, the values of Secrets and the query strings of URLs are never logged.
+Tokens, passwords, the values of Secrets and the query strings of URLs are never logged. The query strings are also removed from the errors of the events, which often repeat the URL of the failed request.
 
 ## Troubleshooting
 

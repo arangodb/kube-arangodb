@@ -1,0 +1,79 @@
+//
+// DISCLAIMER
+//
+// Copyright 2026 ArangoDB GmbH, Cologne, Germany
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// Copyright holder is ArangoDB GmbH, Cologne, Germany
+//
+
+package openid
+
+import (
+	"context"
+	goHttp "net/http"
+	"net/url"
+
+	"golang.org/x/oauth2"
+
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+)
+
+// tokenErrorCodes are the error codes a token endpoint answers with, RFC 6749 section 5.2
+var tokenErrorCodes = map[string]struct{}{
+	"invalid_request":        {},
+	"invalid_client":         {},
+	"invalid_grant":          {},
+	"unauthorized_client":    {},
+	"unsupported_grant_type": {},
+	"invalid_scope":          {},
+}
+
+// tokenRequestError returns the reason of a failed request to the token endpoint, out of a fixed set of texts. The
+// error itself is not logged: it carries what the provider answered (the error description, or the whole response),
+// and a provider can repeat there the authorization code or the refresh token it received.
+func tokenRequestError(err error) error {
+	var rejected *oauth2.RetrieveError
+	if errors.As(err, &rejected) {
+		if _, ok := tokenErrorCodes[rejected.ErrorCode]; ok {
+			return errors.Errorf("Token request rejected by the provider: %s", rejected.ErrorCode)
+		}
+
+		if rejected.Response != nil && rejected.Response.StatusCode >= goHttp.StatusInternalServerError {
+			return errors.Errorf("Token request failed at the provider")
+		}
+
+		return errors.Errorf("Token request rejected by the provider")
+	}
+
+	if errors.Is(err, context.Canceled) {
+		return errors.Errorf("Token request cancelled")
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errors.Errorf("Token request timed out")
+	}
+
+	// The requests which did not get a response
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		if failed.Timeout() {
+			return errors.Errorf("Token request timed out")
+		}
+
+		return errors.Errorf("Provider not reachable")
+	}
+
+	return errors.Errorf("Invalid token response of the provider")
+}
