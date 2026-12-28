@@ -37,8 +37,11 @@ import (
 	k8sTesting "k8s.io/client-go/testing"
 
 	pbSchedulerV2 "github.com/arangodb/kube-arangodb/integrations/scheduler/v2/definition"
+	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
+	versionedFake "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/fake"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
@@ -446,6 +449,217 @@ func Test_Workflow_Wait(t *testing.T) {
 
 		require.Equal(t, deployed, resp.GetBefore().GetInfo().GetStatus())
 		require.Equal(t, deployed, resp.GetAfter().GetInfo().GetStatus())
+	})
+}
+
+func Test_Workflow_Uninstall(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	const (
+		deployed     = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_DEPLOYED
+		uninstalling = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLING
+		uninstalled  = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLED
+	)
+
+	// As with the finalizer of the operator, a removed workflow stays until its release is uninstalled
+	resource := platformApi.SchemeGroupVersion.WithResource(platform.ArangoPlatformWorkflowResourcePlural)
+	tracker := client.Arango().(*versionedFake.Clientset).Tracker()
+
+	client.Arango().(*versionedFake.Clientset).PrependReactor("delete", platform.ArangoPlatformWorkflowResourcePlural,
+		func(action k8sTesting.Action) (bool, runtime.Object, error) {
+			name := action.(k8sTesting.DeleteAction).GetName()
+
+			obj, err := tracker.Get(resource, ns, name)
+			if err != nil {
+				return true, nil, err
+			}
+
+			wf := obj.(*platformApi.ArangoPlatformWorkflow).DeepCopy()
+			if wf.DeletionTimestamp == nil {
+				wf.DeletionTimestamp = util.NewType(meta.Now())
+			}
+
+			return true, nil, tracker.Update(resource, wf, ns)
+		})
+
+	// uninstall does what the operator does once the release of the removed workflow is uninstalled
+	uninstall := func(t *testing.T, name string) {
+		require.EventuallyWithT(t, func(t *assert.CollectT) {
+			wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+			require.NoError(t, err)
+			require.NotNil(t, wf.GetDeletionTimestamp())
+
+			require.NoError(t, tracker.Delete(resource, ns, name))
+		}, 10*time.Second, 50*time.Millisecond)
+	}
+
+	// install creates the workflow of a release the operator did install
+	install := func(t *testing.T, name string) {
+		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
+			Name:    name,
+			Chart:   "chart",
+			Options: &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{Labels: map[string]string{"environment": "dev"}},
+		})
+		require.NoError(t, err)
+
+		wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+		require.NoError(t, err)
+
+		wf.Status.Release = &platformApi.ArangoPlatformWorkflowStatusRelease{
+			Name:    name,
+			Version: 3,
+			Info:    platformApi.ArangoPlatformWorkflowStatusReleaseInfo{Status: helmRelease.StatusDeployed},
+		}
+
+		_, err = workflows.UpdateStatus(ctx, wf, meta.UpdateOptions{})
+		require.NoError(t, err)
+	}
+
+	wait := func(wait bool) *pbSchedulerV2.SchedulerV2UninstallRequestOptions {
+		return &pbSchedulerV2.SchedulerV2UninstallRequestOptions{Wait: util.NewType(wait)}
+	}
+
+	t.Run("Without wait returns the release which is being uninstalled", func(t *testing.T) {
+		install(t, "scheduled")
+
+		resp, err := scheduler.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: "scheduled", Options: wait(false)})
+		require.NoError(t, err)
+
+		require.Equal(t, "Release deletion scheduled", resp.GetInfo())
+		require.Equal(t, "scheduled", resp.GetRelease().GetName())
+		require.EqualValues(t, 3, resp.GetRelease().GetVersion())
+		require.Equal(t, "dev", resp.GetRelease().GetLabels()["environment"])
+		require.Equal(t, uninstalling, resp.GetRelease().GetInfo().GetStatus())
+		require.Equal(t, "Deletion in progress", resp.GetRelease().GetInfo().GetDescription())
+		require.NotNil(t, resp.GetRelease().GetInfo().GetDeleted())
+
+		// The workflow is still there, and is reported as being uninstalled
+		status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "scheduled"})
+		require.NoError(t, err)
+		require.Equal(t, uninstalling, status.GetRelease().GetInfo().GetStatus())
+		require.NotNil(t, status.GetRelease().GetInfo().GetDeleted())
+
+		list, err := scheduler.List(ctx, &pbSchedulerV2.SchedulerV2ListRequest{})
+		require.NoError(t, err)
+		require.NotContains(t, list.GetReleases(), "scheduled")
+
+		uninstall(t, "scheduled")
+
+		_, err = scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "scheduled"})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.NotFound)
+	})
+
+	t.Run("Waits by default and returns the uninstalled release", func(t *testing.T) {
+		for name, options := range map[string]*pbSchedulerV2.SchedulerV2UninstallRequestOptions{
+			"default": nil,
+			"empty":   {},
+			"true":    wait(true),
+		} {
+			install(t, name)
+
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				// The call is still waiting
+				time.Sleep(workflowWaitInterval / 2)
+
+				uninstall(t, name)
+			}()
+
+			start := time.Now()
+
+			resp, err := scheduler.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: name, Options: options})
+			require.NoError(t, err)
+
+			<-done
+
+			require.GreaterOrEqual(t, time.Since(start), workflowWaitInterval/2)
+			require.Empty(t, resp.GetInfo())
+			require.Equal(t, name, resp.GetRelease().GetName())
+			require.EqualValues(t, 3, resp.GetRelease().GetVersion())
+			require.Equal(t, uninstalled, resp.GetRelease().GetInfo().GetStatus())
+			require.Equal(t, "Uninstallation complete", resp.GetRelease().GetInfo().GetDescription())
+			require.NotNil(t, resp.GetRelease().GetInfo().GetDeleted())
+
+			_, err = workflows.Get(ctx, name, meta.GetOptions{})
+			require.True(t, apiErrors.IsNotFound(err))
+		}
+	})
+
+	t.Run("The wait ends with the call", func(t *testing.T) {
+		install(t, "never")
+
+		ctx, c := context.WithTimeout(ctx, 2*workflowWaitInterval)
+		defer c()
+
+		_, err := scheduler.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: "never"})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.DeadlineExceeded)
+
+		// The removal of the workflow goes on
+		wf, err := workflows.Get(context.Background(), "never", meta.GetOptions{})
+		require.NoError(t, err)
+		require.NotNil(t, wf.GetDeletionTimestamp())
+	})
+
+	t.Run("A workflow of another deployment is NotFound and stays", func(t *testing.T) {
+		_, err := workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+			ObjectMeta: meta.ObjectMeta{
+				Name:      "other",
+				Namespace: ns,
+				Labels:    map[string]string{utilConstants.LabelArangoDBDeploymentName: "other-deployment"},
+			},
+			Spec: platformApi.ArangoPlatformWorkflowSpec{Chart: &sharedApi.Object{Name: "chart"}},
+		}, meta.CreateOptions{})
+		require.NoError(t, err)
+
+		_, err = scheduler.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: "other"})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.NotFound)
+
+		wf, err := workflows.Get(ctx, "other", meta.GetOptions{})
+		require.NoError(t, err)
+		require.Nil(t, wf.GetDeletionTimestamp())
+	})
+
+	t.Run("A discovered workflow is removed, its release is not reported as uninstalled", func(t *testing.T) {
+		_, err := workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+			ObjectMeta: meta.ObjectMeta{
+				Name:      "discovered",
+				Namespace: ns,
+				Labels:    map[string]string{utilConstants.LabelArangoDBDeploymentName: "test-deployment"},
+			},
+			Status: platformApi.ArangoPlatformWorkflowStatus{
+				Release: &platformApi.ArangoPlatformWorkflowStatusRelease{
+					Name:    "discovered",
+					Version: 1,
+					Info:    platformApi.ArangoPlatformWorkflowStatusReleaseInfo{Status: helmRelease.StatusDeployed},
+				},
+			},
+		}, meta.CreateOptions{})
+		require.NoError(t, err)
+
+		resp, err := scheduler.Uninstall(ctx, &pbSchedulerV2.SchedulerV2UninstallRequest{Name: "discovered"})
+		require.NoError(t, err)
+
+		require.Equal(t, "Workflow removed, the discovered release is not uninstalled", resp.GetInfo())
+		require.Equal(t, deployed, resp.GetRelease().GetInfo().GetStatus())
+		require.Nil(t, resp.GetRelease().GetInfo().GetDeleted())
+
+		wf, err := workflows.Get(ctx, "discovered", meta.GetOptions{})
+		require.NoError(t, err)
+		require.NotNil(t, wf.GetDeletionTimestamp())
 	})
 }
 

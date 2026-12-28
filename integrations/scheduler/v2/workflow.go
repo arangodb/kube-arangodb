@@ -55,7 +55,7 @@ const defaultWorkflowMaxHistory = 10
 const workflowWaitInterval = time.Second
 
 // workflowRequiredVerbs are the verbs the sidecar performs on ArangoPlatformWorkflow resources when the
-// scheduler-v2-workflow feature is enabled (Install/Upgrade Get+Create+Update, Uninstall Delete, List List).
+// scheduler-v2-workflow feature is enabled (Install/Upgrade Get+Create+Update, Uninstall Get+Delete, List List).
 var workflowRequiredVerbs = []string{"get", "list", "create", "update", "delete"}
 
 // workflowEnabled reports whether the SchedulerV2 Integration should manage
@@ -278,29 +278,54 @@ func (i *implementation) listWorkflows(ctx context.Context, in *pbSchedulerV2.Sc
 // statusWorkflow returns the release as the ArangoPlatformWorkflow describes it, so the labels of the request are
 // returned, as List returns them.
 func (i *implementation) statusWorkflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2StatusRequest) (*pbSchedulerV2.SchedulerV2StatusResponse, error) {
-	wf, err := i.workflows().Get(ctx, in.GetName(), meta.GetOptions{})
+	wf, err := i.deploymentWorkflow(ctx, in.GetName(), "Status")
 	if err != nil {
-		if apiErrors.IsNotFound(err) {
-			return nil, status.Errorf(codes.NotFound, "Release `%s` not found", in.GetName())
-		}
-
-		logger.Err(err).Warn("Unable to read workflow: Status")
-		return nil, status.Errorf(codes.Internal, "Unable to read workflow: Status: %s", err.Error())
+		return nil, err
 	}
 
-	// Workflows of other deployments are not managed by this integration.
-	if wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName] != i.cfg.Deployment {
-		return nil, status.Errorf(codes.NotFound, "Release `%s` not found", in.GetName())
+	release := newChartReleaseFromWorkflow(wf)
+
+	if t := wf.GetDeletionTimestamp(); t != nil && wf.Spec.Chart != nil {
+		// The operator uninstalls the release before the workflow is gone
+		setChartReleaseUninstall(release, false, t.Time)
 	}
 
 	return &pbSchedulerV2.SchedulerV2StatusResponse{
-		Release: newChartReleaseFromWorkflow(wf),
+		Release: release,
 	}, nil
 }
 
-// uninstallWorkflow removes the ArangoPlatformWorkflow. The operator finalizer
-// uninstalls the underlying Helm release.
-func (i *implementation) uninstallWorkflow(ctx context.Context, name string) (*pbSchedulerV2.SchedulerV2UninstallResponse, error) {
+// deploymentWorkflow returns the ArangoPlatformWorkflow of the release. A missing workflow, or one of another
+// deployment, which is not managed by this integration, is NotFound.
+func (i *implementation) deploymentWorkflow(ctx context.Context, name, call string) (*platformApi.ArangoPlatformWorkflow, error) {
+	wf, err := i.workflows().Get(ctx, name, meta.GetOptions{})
+	if err != nil {
+		if apiErrors.IsNotFound(err) {
+			return nil, status.Errorf(codes.NotFound, "Release `%s` not found", name)
+		}
+
+		logger.Err(err).Warn("Unable to read workflow: %s", call)
+		return nil, status.Errorf(codes.Internal, "Unable to read workflow: %s: %s", call, err.Error())
+	}
+
+	if wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName] != i.cfg.Deployment {
+		return nil, status.Errorf(codes.NotFound, "Release `%s` not found", name)
+	}
+
+	return wf, nil
+}
+
+// uninstallWorkflow removes the ArangoPlatformWorkflow of the deployment. The finalizer of the operator uninstalls
+// the Helm release, and the workflow is gone once that is done. As the direct Helm call does, the call waits for it
+// unless the wait option is set to false, and returns the release as it was, with the state of its removal.
+func (i *implementation) uninstallWorkflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2UninstallRequest) (*pbSchedulerV2.SchedulerV2UninstallResponse, error) {
+	name := in.GetName()
+
+	wf, err := i.deploymentWorkflow(ctx, name, "Uninstall")
+	if err != nil {
+		return nil, err
+	}
+
 	if err := i.workflows().Delete(ctx, name, meta.DeleteOptions{}); err != nil {
 		if apiErrors.IsNotFound(err) {
 			return nil, status.Errorf(codes.NotFound, "Release `%s` not found", name)
@@ -310,9 +335,83 @@ func (i *implementation) uninstallWorkflow(ctx context.Context, name string) (*p
 		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: Uninstall: %s", err.Error())
 	}
 
+	release := newChartReleaseFromWorkflow(wf)
+
+	if wf.Spec.Chart == nil {
+		// A workflow without a chart only reflects a release it does not own, which the operator leaves in place
+		return &pbSchedulerV2.SchedulerV2UninstallResponse{
+			Info:    "Workflow removed, the discovered release is not uninstalled",
+			Release: release,
+		}, nil
+	}
+
+	wait := true
+	if o := in.GetOptions(); o != nil && o.Wait != nil {
+		wait = o.GetWait()
+	}
+
+	deleted := time.Now()
+
+	ticker := time.NewTicker(workflowWaitInterval)
+	defer ticker.Stop()
+
+	for {
+		current, err := i.workflows().Get(ctx, name, meta.GetOptions{})
+		if err != nil {
+			if apiErrors.IsNotFound(err) {
+				break
+			}
+
+			if ctx.Err() == nil {
+				logger.Err(err).Warn("Unable to read workflow: Uninstall")
+				return nil, status.Errorf(codes.Internal, "Unable to read workflow: Uninstall: %s", err.Error())
+			}
+		} else if current.GetUID() != wf.GetUID() {
+			// Another workflow of this name, the removed one is gone
+			break
+		} else if t := current.GetDeletionTimestamp(); t != nil {
+			deleted = t.Time
+		}
+
+		if !wait {
+			setChartReleaseUninstall(release, false, deleted)
+
+			return &pbSchedulerV2.SchedulerV2UninstallResponse{
+				Info:    "Release deletion scheduled",
+				Release: release,
+			}, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, status.Errorf(status.FromContextError(ctx.Err()).Code(), "Release `%s` is not uninstalled: %s", name, ctx.Err().Error())
+		case <-ticker.C:
+		}
+	}
+
+	setChartReleaseUninstall(release, true, deleted)
+
 	return &pbSchedulerV2.SchedulerV2UninstallResponse{
-		Info: "Release deletion scheduled",
+		Release: release,
 	}, nil
+}
+
+// setChartReleaseUninstall marks the release as uninstalled, or as being uninstalled, with the statuses and the
+// descriptions Helm uses.
+func setChartReleaseUninstall(in *pbSchedulerV2.SchedulerV2Release, done bool, deleted time.Time) {
+	if in.Info == nil {
+		in.Info = &pbSchedulerV2.SchedulerV2ReleaseInfo{}
+	}
+
+	in.Info.Deleted = timestamppb.New(deleted)
+
+	if done {
+		in.Info.Status = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLED
+		in.Info.Description = "Uninstallation complete"
+	} else {
+		in.Info.Status = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLING
+		in.Info.Description = "Deletion in progress"
+	}
 }
 
 // ensureWorkflow creates or updates the ArangoPlatformWorkflow with the desired spec.

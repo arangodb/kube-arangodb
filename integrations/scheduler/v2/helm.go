@@ -229,7 +229,7 @@ func (i *implementation) Uninstall(ctx context.Context, in *pbSchedulerV2.Schedu
 	}
 
 	if i.workflowEnabled() {
-		return i.uninstallWorkflow(ctx, in.GetName())
+		return i.uninstallWorkflow(ctx, in)
 	}
 
 	var mods []util.Mod[action.Uninstall]
