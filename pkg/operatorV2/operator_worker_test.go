@@ -26,6 +26,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 func Test_Worker_Empty(t *testing.T) {
@@ -143,4 +147,30 @@ func Test_Worker_EnsureObjectIsProcessedBySecondHandler(t *testing.T) {
 
 	close(i)
 	close(i2)
+}
+
+func Test_Worker_SecurityEvents(t *testing.T) {
+	name, image := newImage(false)
+	o := NewOperator(name, name, image).(*operator)
+
+	item := randomItem()
+	item.Operation = operation.Update
+
+	require.NoError(t, o.RegisterHandler(newMockHandler(name, func(operation.Item) error {
+		return errors.Errorf("Broken")
+	}, func(operation.Item) bool { return true })))
+
+	out := fipsLogger.Capture(t, true)
+
+	o.workqueue.Add(item)
+	require.True(t, o.processNextItem())
+
+	require.Equal(t, []string{"system-errors: Reconciliation failed"}, out.Events(t))
+
+	for _, record := range out.Records(t) {
+		if record[fipsLogger.Field] != nil {
+			require.Equal(t, item.Kind, record["kind"])
+			require.Equal(t, item.Name, record["name"])
+		}
+	}
 }

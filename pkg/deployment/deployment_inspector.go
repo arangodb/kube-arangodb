@@ -32,6 +32,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/upgrade"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/kerrors"
@@ -178,6 +179,7 @@ func (d *Deployment) inspectDeployment(lastInterval util.Interval) util.Interval
 				return changed, nil
 			}
 		}); err != nil {
+			fipsLogger.SystemErrors().Str("deployment", d.GetName()).Err(err).Error("Upgrade failed")
 			d.CreateEvent(k8sutil.NewErrorEvent("Upgrade failed", err, d.currentObject))
 			nextInterval = minInspectionInterval
 			d.recentInspectionErrors++
@@ -190,6 +192,8 @@ func (d *Deployment) inspectDeployment(lastInterval util.Interval) util.Interval
 				nextInterval = inspectNextInterval
 				hasError = true
 
+				fipsLogger.SystemErrors().Str("deployment", d.GetName()).Err(err).Error("Reconciliation failed")
+				d.log.Err(err).Warn("Reconciliation failed")
 				d.CreateEvent(k8sutil.NewErrorEvent("Reconciliation failed", err, d.currentObject))
 			} else {
 				nextInterval = minInspectionInterval
@@ -234,12 +238,16 @@ func (d *Deployment) inspectDeploymentWithError(ctx context.Context, lastInterva
 				return minInspectionInterval, errors.Wrapf(err, "Unable to update SpecAccepted condition")
 			}
 
+			fipsLogger.ConfigurationChanges().Str("deployment", d.GetName()).Str("checksum", currentChecksum).Info("Deployment specification changed")
+
 			return minInspectionInterval, nil // Retry ASAP
 		} else if v != nil {
 			if *v == currentChecksum && !condition.IsTrue() {
 				if err = d.updateConditionWithHash(ctx, api.ConditionTypeSpecAccepted, true, "Spec Accepted", "Spec Object accepted", currentChecksum); err != nil {
 					return minInspectionInterval, errors.Wrapf(err, "Unable to update SpecAccepted condition")
 				}
+
+				fipsLogger.ConfigurationChanges().Str("deployment", d.GetName()).Str("checksum", currentChecksum).Info("Deployment specification accepted")
 
 				return minInspectionInterval, nil // Retry ASAP
 			}

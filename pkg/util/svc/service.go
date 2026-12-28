@@ -33,6 +33,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsTransport "github.com/arangodb/kube-arangodb/pkg/util/fips/transport"
 	ugrpc "github.com/arangodb/kube-arangodb/pkg/util/grpc"
 	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
@@ -156,7 +157,7 @@ func newService(cfg Configuration, handlers ...Handler) (*service, error) {
 	}
 
 	if tls != nil {
-		opts = append(opts, grpc.Creds(credentials.NewTLS(tls)))
+		opts = append(opts, grpc.Creds(fipsTransport.ServerTLS(tls, logger)))
 		q.tls = true
 	}
 
@@ -210,6 +211,7 @@ func newService(cfg Configuration, handlers ...Handler) (*service, error) {
 		}
 
 		http.network = &goHttp.Server{
+			ErrorLog:  fipsTransport.ServerErrorLog(logger),
 			TLSConfig: httpTLS,
 		}
 
@@ -218,12 +220,13 @@ func newService(cfg Configuration, handlers ...Handler) (*service, error) {
 		// while the service has TLS.
 		if gateway.ExternalAddress != "" {
 			http.external = &goHttp.Server{
+				ErrorLog:  fipsTransport.ServerErrorLog(logger),
 				TLSConfig: tls,
 			}
 		}
 
 		if gateway.Unix != "" {
-			http.unix = &goHttp.Server{}
+			http.unix = &goHttp.Server{ErrorLog: fipsTransport.ServerErrorLog(logger)}
 		}
 
 		q.http = &http

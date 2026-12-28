@@ -29,6 +29,7 @@ import (
 	sidecarSvcAuthzDefinition "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/definition"
 	"github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/pool"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
@@ -113,6 +114,7 @@ func (a *implementation) APIAssignUserRole(ctx context.Context, request *sidecar
 		return nil, status.Error(codes.Internal, err.Error())
 	} else {
 		identity := authenticator.GetIdentity(ctx)
+		fipsLogger.AccessControl().Str("targetUser", request.GetUser()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("User role assigned")
 		logger.Str("targetUser", request.GetUser()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("User role assigned")
 
 		return &sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingResponse{
@@ -151,6 +153,7 @@ func (a *implementation) APIRemoveUserRole(ctx context.Context, request *sidecar
 		return nil, status.Error(codes.Internal, err.Error())
 	} else {
 		identity := authenticator.GetIdentity(ctx)
+		fipsLogger.AccessControl().Str("targetUser", request.GetUser()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("User role removed")
 		logger.Str("targetUser", request.GetUser()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("User role removed")
 
 		return &sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingResponse{
@@ -205,6 +208,7 @@ func (a *implementation) APIReplaceUserRoleScope(ctx context.Context, request *s
 		return nil, status.Error(codes.Internal, err.Error())
 	} else {
 		identity := authenticator.GetIdentity(ctx)
+		fipsLogger.AccessControl().Str("targetUser", request.GetUser()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("User role scope replaced")
 		logger.Str("targetUser", request.GetUser()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("User role scope replaced")
 
 		return &sidecarSvcAuthzDefinition.AuthorizationAPIUserRoleBindingResponse{

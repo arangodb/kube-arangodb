@@ -29,6 +29,7 @@ import (
 	pbAuthorizationV1 "github.com/arangodb/kube-arangodb/integrations/authorization/v1/definition"
 	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 type Identity struct {
@@ -58,15 +59,22 @@ func (i *Identity) GetGroups() []string {
 
 func (i *Identity) EvaluatePermission(ctx context.Context, c pbImplAuthorizationV1Shared.Evaluator, action, resource string) error {
 	if i == nil {
+		fipsLogger.AccessControl().Str("action", action).Str("resource", resource).Warn("Permission check denied, no identity")
+
 		return status.Error(codes.Unauthenticated, "Unauthenticated")
 	}
 
-	resp, err := c.Evaluate(ctx, &pbAuthorizationV1.AuthorizationV1PermissionRequest{
+	req := &pbAuthorizationV1.AuthorizationV1PermissionRequest{
 		User:     i.User,
 		Roles:    i.Groups,
 		Action:   action,
 		Resource: resource,
-	})
+	}
+
+	resp, err := c.Evaluate(ctx, req)
+
+	pbImplAuthorizationV1Shared.LogDecision("Permission check", req, resp, err)
+
 	if err != nil {
 		return status.Error(codes.Internal, err.Error())
 	}

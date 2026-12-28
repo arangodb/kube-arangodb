@@ -38,6 +38,7 @@ import (
 
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/kconfig"
 )
 
@@ -125,12 +126,27 @@ func (c *client) Status(ctx context.Context, name string, mods ...util.Mod[actio
 	}
 }
 
+// logOperation logs a change of a release
+func (c *client) logOperation(operation, release string, err error) {
+	l := fipsLogger.ConfigurationChanges().Str("operation", operation).Str("release", release).Str("namespace", c.cfg.Namespace)
+
+	if err != nil {
+		l.Err(err).Error("Helm operation failed")
+		return
+	}
+
+	l.Info("Helm operation succeeded")
+}
+
 func (c *client) Uninstall(ctx context.Context, name string, mods ...util.Mod[action.Uninstall]) (*UninstallRelease, error) {
 	act := action.NewUninstall(c.helm)
 
 	util.ApplyMods(act, mods...)
 
 	result, err := act.Run(name)
+	if !act.DryRun {
+		c.logOperation("Uninstall", name, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +173,12 @@ func (c *client) Rollback(ctx context.Context, name string, mods ...util.Mod[act
 
 	util.ApplyMods(act, mods...)
 
-	return act.Run(name)
+	err := act.Run(name)
+	if !act.DryRun {
+		c.logOperation("Rollback", name, err)
+	}
+
+	return err
 }
 
 func (c *client) Test(ctx context.Context, name string, mods ...util.Mod[action.ReleaseTesting]) (*Release, error) {
@@ -193,6 +214,9 @@ func (c *client) Install(ctx context.Context, chart Chart, values Values, mods .
 	}
 
 	result, err := act.RunWithContext(ctx, chartData.Chart(), valuesData)
+	if !act.DryRun {
+		c.logOperation("Install", act.ReleaseName, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +249,9 @@ func (c *client) Upgrade(ctx context.Context, name string, chart Chart, values V
 	}
 
 	result, err := act.RunWithContext(ctx, name, chartData.Chart(), valuesData)
+	if !act.DryRun {
+		c.logOperation("Upgrade", name, err)
+	}
 	if err != nil {
 		return nil, err
 	}

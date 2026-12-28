@@ -37,6 +37,7 @@ import (
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	integrationsClients "github.com/arangodb/kube-arangodb/pkg/integrations/clients"
 	integrationsShared "github.com/arangodb/kube-arangodb/pkg/integrations/shared"
+	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
@@ -249,6 +250,10 @@ func (c *configuration) Register(cmd *cobra.Command) error {
 }
 
 func (c *configuration) run(cmd *cobra.Command, args []string) error {
+	if err := logging.Enable(); err != nil {
+		return errors.Wrapf(err, "Unable to enable logger")
+	}
+
 	return c.runWithContext(cmd.Context(), cmd)
 }
 

@@ -29,6 +29,12 @@ operator:
   args: ["--log.format=json"]
 ```
 
+### Security events
+
+While the [`fips140`](../features/fips140.md) feature is enabled, the operator, the integration sidecar and the gateway
+mark the log records which matter for a security audit with an `arango-security-event-<category>` classifier.
+These records are written regardless of the log level. See [How to collect security events](security_events.md).
+
 ## ArangoDeployment logging
 
 By default, ArangoDeployment logs in `pretty` format.

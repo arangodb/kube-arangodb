@@ -106,6 +106,16 @@ func (f *factory) RegisterWrappers(w ...Wrap) {
 
 type LoggerOptions struct {
 	SamplingPeriod time.Duration
+
+	Gate func() bool
+}
+
+// WithGate makes the gate the only condition for writing a record: log levels and sampling do not apply.
+// The gate is evaluated for each record.
+func WithGate(gate func() bool) func(o *LoggerOptions) {
+	return func(o *LoggerOptions) {
+		o.Gate = gate
+	}
 }
 
 func WithSamplingPeriod(p time.Duration) func(o *LoggerOptions) {
@@ -216,6 +226,19 @@ func (f *factory) getLogger(name string) *zerolog.Logger {
 	return nil
 }
 
+func (f *factory) getGatedLogger(gate func() bool) *zerolog.Logger {
+	level := zerolog.Disabled
+	if gate() {
+		level = zerolog.TraceLevel
+	}
+
+	f.lock.Lock()
+	defer f.lock.Unlock()
+
+	l := f.root.Level(level)
+	return &l
+}
+
 func (f *factory) Get(name string, opts ...func(*LoggerOptions)) Logger {
 	o := LoggerOptions{}
 	for _, f := range opts {
@@ -223,13 +246,14 @@ func (f *factory) Get(name string, opts ...func(*LoggerOptions)) Logger {
 	}
 
 	var sampler Sampler
-	if f.samplingEnabled {
+	if f.samplingEnabled && o.Gate == nil {
 		sampler = NewLogEventSampler(o.SamplingPeriod)
 	}
 	return &chain{
 		logger: &logger{
 			factory: f,
 			name:    name,
+			gate:    o.Gate,
 		},
 		sampler: sampler,
 	}
@@ -318,6 +342,16 @@ type logger struct {
 	factory *factory
 
 	name string
+
+	gate func() bool
+}
+
+func (l *logger) resolve() *zerolog.Logger {
+	if l.gate != nil {
+		return l.factory.getGatedLogger(l.gate)
+	}
+
+	return l.factory.getLogger(l.name)
 }
 
 type chain struct {
@@ -343,7 +377,7 @@ func (c *chain) LevelOutput(l Level, msg string, args ...interface{}) {
 }
 
 func (c *chain) Logger() *zerolog.Logger {
-	return util.NewType(c.factory.getLogger(c.name).With().Str("logger", c.name).Logger())
+	return util.NewType(c.resolve().With().Str("logger", c.name).Logger())
 }
 
 func (c *chain) Stack() Logger {
@@ -462,7 +496,7 @@ func (c *chain) Str(key, value string) Logger {
 }
 
 func (c *chain) applyIfNeeded(level Level, msg string, args ...interface{}) {
-	l := c.factory.getLogger(c.name)
+	l := c.resolve()
 	if l == nil {
 		return
 	}

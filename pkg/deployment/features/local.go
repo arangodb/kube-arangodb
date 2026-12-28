@@ -27,6 +27,7 @@ import (
 	"sync"
 
 	"github.com/spf13/cobra"
+	core "k8s.io/api/core/v1"
 
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
@@ -236,6 +237,23 @@ func GetFeatureMap() map[string]bool {
 // GetFeatureArgName returns feature process argument name.
 func GetFeatureArgName(featureName string) string {
 	return fmt.Sprintf("%s.%s", prefixArg, featureName)
+}
+
+// EnabledEnvs returns the environment variables which enable the features in a child process. Features which are
+// not enabled are skipped.
+func EnabledEnvs(features ...Feature) []core.EnvVar {
+	var envs []core.EnvVar
+
+	for _, f := range features {
+		if f.Enabled() {
+			envs = append(envs, core.EnvVar{
+				Name:  util.NormalizeEnv(GetFeatureArgName(f.Name())),
+				Value: Enabled,
+			})
+		}
+	}
+
+	return envs
 }
 
 // isEnabledFeatureFromEnv returns true if argument is enabled as an environment variable.

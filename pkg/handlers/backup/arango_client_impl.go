@@ -34,9 +34,11 @@ import (
 
 	backupApi "github.com/arangodb/kube-arangodb/pkg/apis/backup/v1"
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
+	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/arangod"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 )
@@ -65,6 +67,33 @@ func newArangoClientBackupFactory(handler *handler) ArangoClientFactory {
 	}
 }
 
+// logOperation logs an operation on the data of the deployment
+func (ac *arangoClientBackupImpl) logOperation(operation, id string, err error) {
+	fields := func(l logging.Logger) logging.Logger {
+		return l.
+			Str("operation", operation).
+			Str("namespace", ac.backup.GetNamespace()).
+			Str("deployment", ac.deployment.GetName()).
+			Str("backup", ac.backup.GetName()).
+			Str("id", id)
+	}
+
+	if _, ok := adbDriverV2Connection.IsAsyncJobInProgress(err); ok {
+		fields(fipsLogger.DataAccess()).Info("Backup operation started")
+		fields(logger).Info("Backup operation started")
+		return
+	}
+
+	if err != nil {
+		fields(fipsLogger.DataAccess()).Err(err).Error("Backup operation failed")
+		fields(logger).Err(err).Warn("Backup operation failed")
+		return
+	}
+
+	fields(fipsLogger.DataAccess()).Info("Backup operation succeeded")
+	fields(logger).Info("Backup operation succeeded")
+}
+
 func (ac *arangoClientBackupImpl) List() (map[string]adbDriverV2.BackupMeta, error) {
 	ctx, cancel := globals.GetGlobalTimeouts().BackupArangoClientTimeout().WithTimeout(context.Background())
 	defer cancel()
@@ -77,7 +106,9 @@ func (ac *arangoClientBackupImpl) List() (map[string]adbDriverV2.BackupMeta, err
 	return backups.Backups, nil
 }
 
-func (ac *arangoClientBackupImpl) Create() (ArangoBackupCreateResponse, error) {
+func (ac *arangoClientBackupImpl) Create() (response ArangoBackupCreateResponse, err error) {
+	defer func() { ac.logOperation("Create", response.BackupMeta.ID, err) }()
+
 	dt := globals.GetGlobalTimeouts().BackupArangoClientTimeout().Get()
 
 	co := adbDriverV2.BackupCreateOptions{}
@@ -112,7 +143,16 @@ func (ac *arangoClientBackupImpl) Create() (ArangoBackupCreateResponse, error) {
 	}, nil
 }
 
-func (ac *arangoClientBackupImpl) CreateAsync(jobID string) (ArangoBackupCreateResponse, error) {
+func (ac *arangoClientBackupImpl) CreateAsync(jobID string) (response ArangoBackupCreateResponse, err error) {
+	defer func() {
+		if _, ok := adbDriverV2Connection.IsAsyncJobInProgress(err); ok && jobID != "" {
+			// The check of a job which still runs
+			return
+		}
+
+		ac.logOperation("Create", response.BackupMeta.ID, err)
+	}()
+
 	dt := globals.GetGlobalTimeouts().BackupArangoClientTimeout().Get()
 
 	co := adbDriverV2.BackupCreateOptions{}
@@ -188,7 +228,9 @@ func (ac *arangoClientBackupImpl) getCredentialsFromSecret(ctx context.Context, 
 	return raw, nil
 }
 
-func (ac *arangoClientBackupImpl) Upload(backupID string) (string, error) {
+func (ac *arangoClientBackupImpl) Upload(backupID string) (_ string, err error) {
+	defer func() { ac.logOperation("Upload", backupID, err) }()
+
 	ctx, cancel := globals.GetGlobalTimeouts().BackupArangoClientUploadTimeout().WithTimeout(context.Background())
 	defer cancel()
 
@@ -209,7 +251,9 @@ func (ac *arangoClientBackupImpl) Upload(backupID string) (string, error) {
 	}
 }
 
-func (ac *arangoClientBackupImpl) Download(backupID string) (string, error) {
+func (ac *arangoClientBackupImpl) Download(backupID string) (_ string, err error) {
+	defer func() { ac.logOperation("Download", backupID, err) }()
+
 	ctx, cancel := globals.GetGlobalTimeouts().BackupArangoClientUploadTimeout().WithTimeout(context.Background())
 	defer cancel()
 
@@ -296,7 +340,9 @@ func (ac *arangoClientBackupImpl) Exists(backupID string) (bool, error) {
 	return true, nil
 }
 
-func (ac *arangoClientBackupImpl) Delete(backupID string) error {
+func (ac *arangoClientBackupImpl) Delete(backupID string) (err error) {
+	defer func() { ac.logOperation("Delete", backupID, err) }()
+
 	ctx, cancel := globals.GetGlobalTimeouts().BackupArangoClientTimeout().WithTimeout(context.Background())
 	defer cancel()
 

@@ -36,6 +36,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/arangod/db"
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	"github.com/arangodb/kube-arangodb/pkg/util/fips/transport"
 	operatorHTTP "github.com/arangodb/kube-arangodb/pkg/util/http"
 )
 
@@ -169,7 +170,7 @@ func (d *Database) DatabaseClient(endpoint Endpoint) cache.Object[adbDriverV2.Cl
 			}),
 			ContentType:    adbDriverV2Connection.ApplicationJSON,
 			ArangoDBConfig: adbDriverV2Connection.ArangoDBConfiguration{},
-			Transport:      operatorHTTP.RoundTripperWithShortTransport(operatorHTTP.WithTransportTLS(operatorHTTP.Insecure)),
+			Transport:      transport.ArangoDB(operatorHTTP.RoundTripperWithShortTransport(operatorHTTP.WithTransportTLS(operatorHTTP.Insecure))),
 		}))
 
 		return client, ttl, nil

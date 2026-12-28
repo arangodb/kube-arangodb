@@ -35,6 +35,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/kerrors"
 	"github.com/arangodb/kube-arangodb/pkg/util/probe"
@@ -53,6 +54,9 @@ func (o *Operator) runLeaderElection(lockName, label string, onStart func(ctx co
 	log := o.log.Str("lock-name", lockName)
 	eventTarget := o.getLeaderElectionEventTarget(log)
 	recordEvent := func(reason, message string) {
+		fipsLogger.SystemAccess().Str("lock-name", lockName).Str("pod", o.Config.PodName).Str("reason", reason).Info("Leadership changed")
+		log.Str("reason", reason).Info("%s", message)
+
 		if eventTarget != nil {
 			o.Dependencies.EventRecorder.Event(eventTarget, core.EventTypeNormal, reason, message)
 		}
@@ -92,6 +96,7 @@ func (o *Operator) runLeaderElection(lockName, label string, onStart func(ctx co
 				os.Exit(1)
 			},
 			OnNewLeader: func(identity string) {
+				fipsLogger.SystemAccess().Str("lock-name", lockName).Str("identity", identity).Info("New leader detected")
 				log.Str("identity", identity).Info("New leader detected")
 				readyProbe.SetReady()
 			},
@@ -103,6 +108,9 @@ func (o *Operator) runWithoutLeaderElection(lockName, label string, onStart func
 	log := o.log.Str("lock-name", lockName)
 	eventTarget := o.getLeaderElectionEventTarget(log)
 	recordEvent := func(reason, message string) {
+		fipsLogger.SystemAccess().Str("lock-name", lockName).Str("pod", o.Config.PodName).Str("reason", reason).Info("Leadership changed")
+		log.Str("reason", reason).Info("%s", message)
+
 		if eventTarget != nil {
 			o.Dependencies.EventRecorder.Event(eventTarget, core.EventTypeNormal, reason, message)
 		}

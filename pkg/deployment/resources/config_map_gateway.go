@@ -44,6 +44,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	ugrpc "github.com/arangodb/kube-arangodb/pkg/util/grpc"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
@@ -377,6 +378,11 @@ func gatewayConfigOptions(spec api.DeploymentSpec) (*gateway.ConfigOptions, erro
 	if access := spec.Gateway.GetLogs().GetAccess(); access.IsEnabled() {
 		options.AccessLog = util.NewType(true)
 		options.AccessLogFormat = util.NewType(access.GetFormat())
+	}
+
+	// The security events are written in the default format, so the format of the access log is not set for them
+	if fipsLogger.Enabled() {
+		options.SecurityEvents = util.NewType(true)
 	}
 
 	return options, nil

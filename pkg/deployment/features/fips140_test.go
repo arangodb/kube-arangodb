@@ -36,4 +36,5 @@ func Test_FIPS140_Feature(t *testing.T) {
 	require.False(t, f.EnterpriseRequired(), "fips140 applies to both editions")
 	// The default must follow the Go runtime FIPS mode (GODEBUG=fips140=only), not a fixed value.
 	require.Equal(t, fips140.Enabled(), f.EnabledByDefault())
+	require.Equal(t, fips140.Enabled(), f.Enabled(), "a command which does not bind the flags follows the runtime")
 }

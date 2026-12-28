@@ -22,6 +22,7 @@ package gateway
 
 import (
 	"fmt"
+	goHttp "net/http"
 	"sort"
 	"time"
 
@@ -43,10 +44,12 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	ugrpc "github.com/arangodb/kube-arangodb/pkg/util/grpc"
 )
 
@@ -68,16 +71,95 @@ const (
 	listenerAddressIPv4 = "0.0.0.0"
 )
 
-// RenderAccessLog returns the access loggers of the downstream HTTP connection manager: a single logger
-// writing one line per handled request, in the configured format, to the standard output of the gateway.
+// RenderAccessLog returns the access loggers of the downstream HTTP connection managers, writing one line per
+// handled request, in the configured format, to the standard output of the gateway.
 func (c Config) RenderAccessLog() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
+	if c.Options.GetSecurityEvents() {
+		return c.renderSecurityEvents()
+	}
+
+	if !c.Options.GetAccessLog() {
+		return nil, nil
+	}
+
+	accessLog, err := renderStdoutAccessLog(c.Options.GetAccessLogFormat(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return []*pbEnvoyAccessLogV3.AccessLog{accessLog}, nil
+}
+
+// renderSecurityEvents returns one logger per security event category. The filters are exclusive and cover all
+// response codes, so each request is logged once.
+func (c Config) renderSecurityEvents() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
+	var r []*pbEnvoyAccessLogV3.AccessLog
+
+	for _, event := range []struct {
+		category fipsLogger.Category
+		filter   *pbEnvoyAccessLogV3.AccessLogFilter
+	}{
+		{
+			category: fipsLogger.CategoryAuthentication,
+			filter:   statusCodeFilter(pbEnvoyAccessLogV3.ComparisonFilter_EQ, goHttp.StatusUnauthorized),
+		},
+		{
+			category: fipsLogger.CategoryViolations,
+			filter:   statusCodeFilter(pbEnvoyAccessLogV3.ComparisonFilter_EQ, goHttp.StatusForbidden),
+		},
+		{
+			category: fipsLogger.CategoryAPICalls,
+			filter: &pbEnvoyAccessLogV3.AccessLogFilter{
+				FilterSpecifier: &pbEnvoyAccessLogV3.AccessLogFilter_OrFilter{
+					OrFilter: &pbEnvoyAccessLogV3.OrFilter{
+						Filters: []*pbEnvoyAccessLogV3.AccessLogFilter{
+							statusCodeFilter(pbEnvoyAccessLogV3.ComparisonFilter_LE, goHttp.StatusUnauthorized-1),
+							statusCodeFilter(pbEnvoyAccessLogV3.ComparisonFilter_EQ, goHttp.StatusPaymentRequired),
+							statusCodeFilter(pbEnvoyAccessLogV3.ComparisonFilter_GE, goHttp.StatusForbidden+1),
+						},
+					},
+				},
+			},
+		},
+	} {
+		// Always in the default format, also if the access log has its own: that one can write the query of the
+		// request, which carries the authorization code of the OpenID callback
+		accessLog, err := renderStdoutAccessLog(fmt.Sprintf("%s=%s %s\n", fipsLogger.Field, event.category.Classifier(), api.DeploymentSpecGatewayLogsAccessDefaultFormat), event.filter)
+		if err != nil {
+			return nil, err
+		}
+
+		r = append(r, accessLog)
+	}
+
+	return r, nil
+}
+
+func statusCodeFilter(op pbEnvoyAccessLogV3.ComparisonFilter_Op, code uint32) *pbEnvoyAccessLogV3.AccessLogFilter {
+	return &pbEnvoyAccessLogV3.AccessLogFilter{
+		FilterSpecifier: &pbEnvoyAccessLogV3.AccessLogFilter_StatusCodeFilter{
+			StatusCodeFilter: &pbEnvoyAccessLogV3.StatusCodeFilter{
+				Comparison: &pbEnvoyAccessLogV3.ComparisonFilter{
+					Op: op,
+					Value: &pbEnvoyCoreV3.RuntimeUInt32{
+						DefaultValue: code,
+						// Required by Envoy, the runtime does not define it
+						RuntimeKey: "gateway.security_events.status_code",
+					},
+				},
+			},
+		},
+	}
+}
+
+func renderStdoutAccessLog(format string, filter *pbEnvoyAccessLogV3.AccessLogFilter) (*pbEnvoyAccessLogV3.AccessLog, error) {
 	cfg, err := anypb.New(&streamAccessLogApi.StdoutAccessLog{
 		AccessLogFormat: &streamAccessLogApi.StdoutAccessLog_LogFormat{
 			LogFormat: &pbEnvoyCoreV3.SubstitutionFormatString{
 				Format: &pbEnvoyCoreV3.SubstitutionFormatString_TextFormatSource{
 					TextFormatSource: &pbEnvoyCoreV3.DataSource{
 						Specifier: &pbEnvoyCoreV3.DataSource_InlineString{
-							InlineString: c.Options.GetAccessLogFormat(),
+							InlineString: format,
 						},
 					},
 				},
@@ -88,12 +170,11 @@ func (c Config) RenderAccessLog() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
 		return nil, errors.Wrapf(err, "Unable to create access log configuration")
 	}
 
-	return []*pbEnvoyAccessLogV3.AccessLog{
-		{
-			Name: "envoy.access_loggers.stdout",
-			ConfigType: &pbEnvoyAccessLogV3.AccessLog_TypedConfig{
-				TypedConfig: cfg,
-			},
+	return &pbEnvoyAccessLogV3.AccessLog{
+		Name:   "envoy.access_loggers.stdout",
+		Filter: filter,
+		ConfigType: &pbEnvoyAccessLogV3.AccessLog_TypedConfig{
+			TypedConfig: cfg,
 		},
 	}, nil
 }
@@ -455,14 +536,12 @@ func (c Config) RenderFilters() ([]*pbEnvoyListenerV3.Filter, error) {
 		),
 	}
 
-	if c.Options.GetAccessLog() {
-		accessLog, err := c.RenderAccessLog()
-		if err != nil {
-			return nil, err
-		}
-
-		httpConnectionManager.AccessLog = accessLog
+	accessLog, err := c.RenderAccessLog()
+	if err != nil {
+		return nil, err
 	}
+
+	httpConnectionManager.AccessLog = accessLog
 
 	// Enable RFC 8441 Extended CONNECT on the downstream listener only when the WebSockets-over-HTTP/2
 	// option is on (gated by the hidden gateway-websockets feature) and a destination allows a
@@ -541,7 +620,18 @@ func (c Config) HttpToHttpsChain() (*pbEnvoyListenerV3.FilterChain, error) {
 		return nil, errors.Wrapf(err, "Unable to create router filter configuration for HTTP to HTTPS redirect")
 	}
 
+	var accessLog []*pbEnvoyAccessLogV3.AccessLog
+
+	if c.Options.GetSecurityEvents() {
+		// The redirect does not have the access log, but it serves requests as well
+		accessLog, err = c.RenderAccessLog()
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	filterConfigType, err := anypb.New(&httpConnectionManagerAPI.HttpConnectionManager{
+		AccessLog:  accessLog,
 		StatPrefix: "ingress_http",
 		CodecType:  httpConnectionManagerAPI.HttpConnectionManager_AUTO,
 		RouteSpecifier: &httpConnectionManagerAPI.HttpConnectionManager_RouteConfig{

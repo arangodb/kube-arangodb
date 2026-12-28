@@ -28,6 +28,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/generated/metric_descriptions"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 func (o *operator) worker() {
@@ -58,6 +59,8 @@ func (o *operator) processNextItem() bool {
 			}
 
 			e.Error("Recovered from panic")
+
+			fipsLogger.SystemErrors().Str("operator", o.operator.name).Str("cause", fmt.Sprint(err)).Error("Panic recovered")
 		}
 	}()
 
@@ -70,6 +73,13 @@ func (o *operator) processNextItem() bool {
 	err := o.processObject(obj)
 
 	if err != nil {
+		fipsLogger.SystemErrors().
+			Str("operator", o.operator.name).
+			Str("kind", obj.Kind).
+			Str("namespace", obj.Namespace).
+			Str("name", obj.Name).
+			Err(err).
+			Error("Reconciliation failed")
 		loggerWorker.Stack().Err(err).Interface("object", obj).Error("Error during object handling: %v", err)
 		return true
 	}

@@ -25,6 +25,8 @@ import (
 
 	adbDriverV2 "github.com/arangodb/go-driver/v2/arangodb"
 	adbDriverV2Connection "github.com/arangodb/go-driver/v2/connection"
+
+	"github.com/arangodb/kube-arangodb/pkg/util/fips/transport"
 )
 
 func NewFactory(auth Authentication, client HTTPClient) Factory {
@@ -51,7 +53,7 @@ func (f factory) Connection(ctx context.Context, hosts ...string) (adbDriverV2Co
 	}
 
 	connConfig := adbDriverV2Connection.HttpConfiguration{
-		Transport: client,
+		Transport: transport.ArangoDB(client),
 		Endpoint:  adbDriverV2Connection.NewRoundRobinEndpoints(hosts),
 	}
 

@@ -62,6 +62,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cli"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	operatorHTTP "github.com/arangodb/kube-arangodb/pkg/util/http"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
@@ -388,6 +389,7 @@ func executeMain(cmd *cobra.Command, args []string) {
 	}
 
 	logger.Info("nice to meet you")
+	fipsLogger.SystemAccess().Str("pod", name).Str("version", version.GetVersionV1().String()).Info("Operator started")
 
 	// Print all enabled featured
 	features.Iterate(func(name string, feature features.Feature) {

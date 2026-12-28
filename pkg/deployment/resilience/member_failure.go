@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,6 +27,7 @@ import (
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/agency/state"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 const (
@@ -54,6 +55,7 @@ func (r *Resilience) CheckMemberFailure(ctx context.Context) error {
 			continue
 		case api.MemberPhaseUpgrading, api.MemberPhaseRotating, api.MemberPhaseCleanOut, api.MemberPhaseRotateStart, api.MemberPhaseShuttingDown:
 			if len(status.Plan) == 0 {
+				fipsLogger.SystemErrors().Str("member", m.ID).Str("group", group.AsRole()).Str("phase", string(m.Phase)).Error("Member failed, no plan for its phase")
 				log.Error("No plan but member is in phase %s - marking as failed", m.Phase)
 				m.Phase = api.MemberPhaseFailed
 				status.Members.Update(m, group)
@@ -74,6 +76,7 @@ func (r *Resilience) CheckMemberFailure(ctx context.Context) error {
 				// Member has terminated too often in recent history.
 				failureAcceptable, reason := r.isMemberFailureAcceptable(group, m)
 				if failureAcceptable {
+					fipsLogger.SystemErrors().Str("member", m.ID).Str("group", group.AsRole()).Int("terminations", count).Error("Member failed, terminated too often")
 					log.Info("Member has terminated too often in recent history, marking is failed")
 					m.Phase = api.MemberPhaseFailed
 					status.Members.Update(m, group)
