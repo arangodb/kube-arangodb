@@ -49,7 +49,7 @@ The default line, shown as the default value of `spec.gateway.logs.access.format
 
 Use `spec.gateway.logs.access.format` to set your own line, built from the [Envoy access log command operators](https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#command-operators). The Operator does not validate the format. The gateway rejects a configuration with an invalid format: a running gateway keeps serving its previous configuration, a starting one does not come up.
 
-While the [`fips140`](./fips140.md) feature is enabled, the gateway always logs the requests, also without `spec.gateway.logs.access.enabled`. Each line starts with the classifier of its security event: `arango-security-event-authentication` for the response code 401, `arango-security-event-violations` for 403 and `arango-security-event-api-calls` for all others.
+While the [`fips140`](./fips140.md) feature is enabled, the gateway always logs the requests, also without `spec.gateway.logs.access.enabled`. Each line starts with `security-event=` and the classifier of its security event: `arango-security-event-authentication` for the response code 401, `arango-security-event-violations` for 403 and `arango-security-event-api-calls` for all others. See [How to collect security events](../how-to/security_events.md).
 
 ## Destination TLS
 
