@@ -162,3 +162,12 @@ func Test_Events_Login(t *testing.T) {
 		})
 	}
 }
+
+func Test_Events_CreateToken_NotAuthenticated(t *testing.T) {
+	out := fipsLogger.Capture(t, true)
+
+	_, err := (&rbac{}).CreateToken(t.Context(), &pbAuthenticationV1.CreateTokenRequest{User: util.NewType("alice")})
+	require.Equal(t, codes.Unauthenticated, status.Code(err))
+
+	require.Equal(t, []string{"violations: Token creation rejected, the caller is not authenticated"}, out.Events(t))
+}

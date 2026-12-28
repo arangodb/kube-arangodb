@@ -30,7 +30,7 @@ import (
 
 // Kubernetes logs the changes sent to the Kubernetes API, and the failed requests
 func Kubernetes(parent goHttp.RoundTripper) goHttp.RoundTripper {
-	return roundTripper{parent: parent, target: "kubernetes", classify: classifyKubernetes}
+	return roundTripper{parent: parent, target: "kubernetes", classify: classifyKubernetes, failures: &failures{}}
 }
 
 // kubernetesObject is the object addressed by the URL of a request
@@ -75,6 +75,7 @@ func classifyKubernetes(req *goHttp.Request) request {
 
 	r := request{
 		write: isWrite(req),
+		key:   goStrings.Join([]string{o.group, o.namespace, o.resource, o.subresource}, "/"),
 		fields: func(l logging.Logger) logging.Logger {
 			return l.
 				Str("group", o.group).

@@ -25,6 +25,7 @@ import (
 	"io"
 	goHttp "net/http"
 	"net/http/httptest"
+	"strconv"
 	goStrings "strings"
 	"testing"
 
@@ -120,8 +121,12 @@ func Test_ArangoDB(t *testing.T) {
 		code         int
 		events       []string
 	}{
-		"Read":        {goHttp.MethodGet, "/_api/version", 200, nil},
-		"Agency read": {goHttp.MethodPost, "/_api/agency/read", 200, nil},
+		"Read":             {goHttp.MethodGet, "/_api/version", 200, nil},
+		"Agency read":      {goHttp.MethodPost, "/_api/agency/read", 200, nil},
+		"Backup list":      {goHttp.MethodPost, "/_admin/backup/list", 200, nil},
+		"Rebalance plan":   {goHttp.MethodPost, "/_admin/cluster/rebalance", 200, nil},
+		"Rebalance":        {goHttp.MethodPost, "/_admin/cluster/rebalance/execute", 200, []string{"api-calls: Request succeeded"}},
+		"Async job result": {goHttp.MethodPut, "/_api/job/123", 204, nil},
 		"Agency write": {goHttp.MethodPost, "/_api/agency/write", 200,
 			[]string{"api-calls: Request succeeded", "data-access: Change applied"}},
 		"Write":    {goHttp.MethodPut, "/_admin/cluster/maintenance", 200, []string{"api-calls: Request succeeded"}},
@@ -170,4 +175,84 @@ func Test_Connections(t *testing.T) {
 
 	// The connection is reused
 	require.Equal(t, []string{"system-access: Connection established"}, out.Events(t))
+}
+
+// Test_Failures checks that a host which is polled while it is down is recorded once per change of its state
+func Test_Failures(t *testing.T) {
+	const url = "https://arangodb:8529/_api/version"
+
+	out := fipsLogger.Capture(t, true)
+
+	results := []struct {
+		code int
+		err  error
+	}{
+		{code: 200},
+		{err: errors.Errorf("Refused")},
+		{err: errors.Errorf("Refused again")},
+		{code: 503},
+		{code: 503},
+		{code: 200},
+		{code: 200},
+		{code: 503},
+	}
+
+	id := 0
+	transport := ArangoDB(roundTripperFunc(func(*goHttp.Request) (*goHttp.Response, error) {
+		defer func() { id++ }()
+
+		if err := results[id].err; err != nil {
+			return nil, err
+		}
+
+		return &goHttp.Response{StatusCode: results[id].code}, nil
+	}))
+
+	for range results {
+		req, err := goHttp.NewRequestWithContext(t.Context(), goHttp.MethodGet, url, nil)
+		require.NoError(t, err)
+
+		_, _ = transport.RoundTrip(req)
+	}
+
+	require.Equal(t, []string{
+		"api-calls: Request failed", "system-errors: Connection failed",
+		"api-calls: Request failed", "system-errors: Request failed on the server",
+		"api-calls: Requests succeed again",
+		"api-calls: Request failed", "system-errors: Request failed on the server",
+	}, out.Events(t))
+}
+
+// Test_Failures_Keys checks that a failing resource does not hide or repeat the failures of another one
+func Test_Failures_Keys(t *testing.T) {
+	out := fipsLogger.Capture(t, true)
+
+	transport := Kubernetes(roundTripperFunc(func(req *goHttp.Request) (*goHttp.Response, error) {
+		if goStrings.Contains(req.URL.Path, "servicemonitors") {
+			return &goHttp.Response{StatusCode: goHttp.StatusForbidden}, nil
+		}
+
+		return &goHttp.Response{StatusCode: goHttp.StatusOK}, nil
+	}))
+
+	for i := 0; i < 3; i++ {
+		for _, path := range []string{"/apis/monitoring.coreos.com/v1/namespaces/ns/servicemonitors", "/api/v1/namespaces/ns/pods"} {
+			req, err := goHttp.NewRequestWithContext(t.Context(), goHttp.MethodGet, "https://kubernetes"+path, nil)
+			require.NoError(t, err)
+
+			_, _ = transport.RoundTrip(req)
+		}
+	}
+
+	require.Equal(t, []string{"api-calls: Request failed", "violations: Request rejected"}, out.Events(t))
+}
+
+func Test_Failures_Limit(t *testing.T) {
+	var f failures
+
+	for i := 0; i < 3*failuresMaxHosts; i++ {
+		_, changed := f.changed(strconv.Itoa(i), "error")
+		require.True(t, changed)
+		require.LessOrEqual(t, len(f.hosts), failuresMaxHosts)
+	}
 }

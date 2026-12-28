@@ -25,6 +25,8 @@ import (
 	"context"
 	goHttp "net/http"
 	"net/http/httptrace"
+	"strconv"
+	"sync"
 	"time"
 
 	"github.com/arangodb/kube-arangodb/pkg/logging"
@@ -40,6 +42,9 @@ type request struct {
 	// quiet requests repeat constantly without changing anything of interest, so only their failures are logged
 	quiet bool
 
+	// key groups the reads which fail together, see failures
+	key string
+
 	// events are the loggers of the categories the change belongs to, besides the API call
 	events []logging.Logger
 
@@ -51,9 +56,52 @@ type roundTripper struct {
 
 	target   string
 	classify func(req *goHttp.Request) request
+
+	failures *failures
 }
 
-// RoundTrip passes the request to the parent. Changes and failures are logged, but not successful reads.
+// failures keeps the last failure of the reads per host and request key. Reads are repeated constantly, so a host
+// which is down is recorded when it starts to fail, when the kind of the failure changes and when it responds again,
+// not with each read.
+type failures struct {
+	lock sync.Mutex
+
+	hosts map[string]string
+}
+
+const failuresMaxHosts = 1024
+
+// changed stores the failure of the host (empty if the read succeeded) and returns the previous one, if it differs
+func (f *failures) changed(host, failure string) (string, bool) {
+	f.lock.Lock()
+	defer f.lock.Unlock()
+
+	previous := f.hosts[host]
+	if previous == failure {
+		return previous, false
+	}
+
+	if failure == "" {
+		delete(f.hosts, host)
+		return previous, true
+	}
+
+	if len(f.hosts) >= failuresMaxHosts {
+		// Hosts which are gone for good never succeed again
+		f.hosts = map[string]string{}
+	}
+
+	if f.hosts == nil {
+		f.hosts = map[string]string{}
+	}
+
+	f.hosts[host] = failure
+
+	return previous, true
+}
+
+// RoundTrip passes the request to the parent. Changes and failures are logged, but not successful reads. Repeated
+// failures of the reads from a host are logged once, see failures.
 func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
 	if !fipsLogger.Enabled() {
 		return r.parent.RoundTrip(req)
@@ -88,7 +136,25 @@ func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
 		return resp, err
 	}
 
-	if !failed && (!c.write || c.quiet) {
+	recovered := false
+
+	if !c.write {
+		failure := ""
+		if err != nil {
+			failure = "error"
+		} else if failed {
+			failure = strconv.Itoa(resp.StatusCode)
+		}
+
+		previous, changed := r.failures.changed(req.URL.Host+" "+c.key, failure)
+		if !changed {
+			return resp, err
+		}
+
+		recovered = !failed && previous != ""
+	}
+
+	if !failed && !recovered && (!c.write || c.quiet) {
 		return resp, err
 	}
 
@@ -104,6 +170,12 @@ func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
 		}
 
 		return l.Int("code", resp.StatusCode)
+	}
+
+	if recovered {
+		fields(fipsLogger.APICalls()).Info("Requests succeed again")
+
+		return resp, nil
 	}
 
 	if !failed {

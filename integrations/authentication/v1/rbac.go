@@ -32,6 +32,7 @@ import (
 	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
@@ -98,6 +99,8 @@ func (r *rbac) CreateToken(ctx context.Context, request *pbAuthenticationV1.Crea
 	if caller == nil || caller.IsAnonymous() {
 		// No identity at all, or the anonymous one a permissive listener admits for a caller without
 		// credentials: minting a token always requires an authenticated caller.
+		fipsLogger.Violations().Str("user", request.GetUser()).Warn("Token creation rejected, the caller is not authenticated")
+
 		return nil, status.Error(codes.Unauthenticated, "Unauthenticated")
 	}
 

@@ -30,7 +30,7 @@ import (
 
 // ArangoDB logs the changes sent to ArangoDB, and the failed requests
 func ArangoDB(parent goHttp.RoundTripper) goHttp.RoundTripper {
-	return roundTripper{parent: parent, target: "arangodb", classify: classifyArangoDB}
+	return roundTripper{parent: parent, target: "arangodb", classify: classifyArangoDB, failures: &failures{}}
 }
 
 func classifyArangoDB(req *goHttp.Request) request {
@@ -43,10 +43,32 @@ func classifyArangoDB(req *goHttp.Request) request {
 
 	return request{
 		events: events,
-		// Reads of the agency use the POST method
-		write: isWrite(req) && !goStrings.HasSuffix(path, "/_api/agency/read"),
+		key:    path,
+		write:  isWrite(req) && !isArangoDBRead(req.Method, path),
 		fields: func(l logging.Logger) logging.Logger {
 			return l.Str("path", path)
 		},
 	}
+}
+
+// isArangoDBRead returns true for the requests which only read, although they do not use the GET method
+func isArangoDBRead(method, path string) bool {
+	switch method {
+	case goHttp.MethodPost:
+		for _, suffix := range []string{
+			"/_api/agency/read",
+			"/_admin/backup/list",
+			// Calculates the plan, which is applied by /_admin/cluster/rebalance/execute
+			"/_admin/cluster/rebalance",
+		} {
+			if goStrings.HasSuffix(path, suffix) {
+				return true
+			}
+		}
+	case goHttp.MethodPut:
+		// Fetches the result of an async job, which is logged when it is started
+		return goStrings.Contains(path, "/_api/job/")
+	}
+
+	return false
 }
