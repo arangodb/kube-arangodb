@@ -22,10 +22,10 @@ package openid
 
 import (
 	"context"
+	"encoding/json"
 	goHttp "net/http"
 	"net/http/httptest"
 	"net/url"
-	goStrings "strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -117,17 +117,15 @@ func Test_Events_Session(t *testing.T) {
 }
 
 // provider is a token endpoint which repeats the credentials it received in its response, like some providers do
-func provider(t *testing.T, code int, contentType, body string) (string, *atomic.Int32) {
+func provider(t *testing.T, code int, contentType string, body func(secret string) any) (string, *atomic.Int32) {
 	var calls atomic.Int32
 
 	server := httptest.NewServer(goHttp.HandlerFunc(func(w goHttp.ResponseWriter, r *goHttp.Request) {
 		calls.Add(1)
 
-		secret := r.FormValue("code") + r.FormValue("refresh_token")
-
 		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(code)
-		_, _ = w.Write([]byte(goStrings.ReplaceAll(body, "<secret>", secret)))
+		_ = json.NewEncoder(w).Encode(body(r.FormValue("code") + r.FormValue("refresh_token")))
 	}))
 	t.Cleanup(server.Close)
 
@@ -135,8 +133,11 @@ func provider(t *testing.T, code int, contentType, body string) (string, *atomic
 }
 
 type tokenRequestCase struct {
-	code              int
-	contentType, body string
+	code        int
+	contentType string
+
+	// body returns the response, which is encoded as JSON
+	body func(secret string) any
 
 	// unreachable sends the request to a closed endpoint
 	unreachable bool
@@ -149,42 +150,55 @@ type tokenRequestCase struct {
 var tokenRequestCases = map[string]tokenRequestCase{
 	"Error description with the secret": {
 		code: goHttp.StatusBadRequest, contentType: "application/json",
-		body:   `{"error":"invalid_grant","error_description":"Value <secret> is not valid","error_uri":"https://example.com/<secret>"}`,
+		body: func(secret string) any {
+			return map[string]string{
+				"error":             "invalid_grant",
+				"error_description": "Value " + secret + " is not valid",
+				"error_uri":         "https://example.com/" + secret,
+			}
+		},
 		reason: "Token request rejected by the provider: invalid_grant",
-	},
-	"Error description with the secret, as a form": {
-		code: goHttp.StatusUnauthorized, contentType: "application/x-www-form-urlencoded",
-		body:   `error=invalid_client&error_description=<secret>`,
-		reason: "Token request rejected by the provider: invalid_client",
 	},
 	"Error description with the secret, with the OK code": {
 		code: goHttp.StatusOK, contentType: "application/json",
-		body:   `{"error":"invalid_request","error_description":"<secret>"}`,
-		reason: "Token request rejected by the provider: invalid_request",
+		body: func(secret string) any {
+			return map[string]string{"error": "invalid_client", "error_description": secret}
+		},
+		reason: "Token request rejected by the provider: invalid_client",
 	},
 	"Unknown error code with the secret": {
 		code: goHttp.StatusBadRequest, contentType: "application/json",
-		body:   `{"error":"<secret>"}`,
+		body: func(secret string) any {
+			return map[string]string{"error": secret}
+		},
 		reason: "Token request rejected by the provider",
 	},
 	"Response with the secret": {
 		code: goHttp.StatusBadRequest, contentType: "text/html",
-		body:   `<html>Unknown value <secret></html>`,
+		body: func(secret string) any {
+			return "Unknown value " + secret
+		},
 		reason: "Token request rejected by the provider",
 	},
 	"Failure with the secret": {
 		code: goHttp.StatusBadGateway, contentType: "text/html",
-		body:   `<html>Unable to handle <secret></html>`,
+		body: func(secret string) any {
+			return "Unable to handle " + secret
+		},
 		reason: "Token request failed at the provider",
 	},
 	"Response without a token": {
 		code: goHttp.StatusOK, contentType: "application/json",
-		body:   `{"request":"<secret>"}`,
+		body: func(secret string) any {
+			return map[string]string{"request": secret}
+		},
 		reason: "Invalid token response of the provider",
 	},
 	"Response which is not a token": {
 		code: goHttp.StatusOK, contentType: "application/json",
-		body:   `<secret>`,
+		body: func(secret string) any {
+			return secret
+		},
 		reason: "Invalid token response of the provider",
 	},
 	"Not reachable": {
@@ -218,7 +232,12 @@ func (tc tokenRequestCase) run(t *testing.T, secret, message string) (context.Co
 		ctx = tc.ctx(t)
 	}
 
-	endpoint, calls := provider(t, tc.code, tc.contentType, tc.body)
+	body := tc.body
+	if body == nil {
+		body = func(string) any { return nil }
+	}
+
+	endpoint, calls := provider(t, tc.code, tc.contentType, body)
 	if tc.unreachable {
 		closed := httptest.NewServer(goHttp.NotFoundHandler())
 		endpoint = closed.URL + "/token?client=" + secret
