@@ -22,7 +22,7 @@ package v1
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	goHttp "net/http"
 	"net/http/httptest"
 	"testing"
@@ -132,7 +132,7 @@ func Test_Events_Login(t *testing.T) {
 			server := httptest.NewServer(goHttp.HandlerFunc(func(w goHttp.ResponseWriter, _ *goHttp.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.http)
-				_, _ = fmt.Fprintf(w, `{"jwt":%q}`, token)
+				_ = json.NewEncoder(w).Encode(map[string]string{"jwt": token})
 			}))
 			defer server.Close()
 

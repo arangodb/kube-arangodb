@@ -22,6 +22,7 @@ package transport
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"net"
 	goHttp "net/http"
 	"net/http/httptest"
@@ -39,16 +40,16 @@ import (
 func Test_Server_Handshake(t *testing.T) {
 	logger := logging.Global().RegisterAndGetLogger("test-handshake", logging.Info)
 
-	servers := map[string]func(t *testing.T) string{
-		"HTTP": func(t *testing.T) string {
+	servers := map[string]func(t *testing.T) (string, *x509.Certificate){
+		"HTTP": func(t *testing.T) (string, *x509.Certificate) {
 			server := httptest.NewUnstartedServer(goHttp.HandlerFunc(func(goHttp.ResponseWriter, *goHttp.Request) {}))
 			server.Config.ErrorLog = ServerErrorLog(logger)
 			server.StartTLS()
 			t.Cleanup(server.Close)
 
-			return server.Listener.Addr().String()
+			return server.Listener.Addr().String(), server.Certificate()
 		},
-		"GRPC": func(t *testing.T) string {
+		"GRPC": func(t *testing.T) (string, *x509.Certificate) {
 			certificates := httptest.NewUnstartedServer(nil)
 			certificates.StartTLS()
 			t.Cleanup(certificates.Close)
@@ -65,17 +66,24 @@ func Test_Server_Handshake(t *testing.T) {
 			}()
 			t.Cleanup(server.Stop)
 
-			return ln.Addr().String()
+			return ln.Addr().String(), certificates.Certificate()
 		},
 	}
 
 	for name, start := range servers {
 		t.Run(name, func(t *testing.T) {
 			out := fipsLogger.Capture(t, true)
-			addr := start(t)
+			addr, ca := start(t)
+
+			roots := x509.NewCertPool()
+			roots.AddCert(ca)
 
 			// Accepted
-			conn, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2", "http/1.1"}})
+			conn, err := tls.Dial("tcp", addr, &tls.Config{
+				RootCAs:    roots,
+				NextProtos: []string{"h2", "http/1.1"},
+				MinVersion: tls.VersionTLS13,
+			})
 			require.NoError(t, err)
 			require.NoError(t, conn.Close())
 

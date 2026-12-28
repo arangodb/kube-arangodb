@@ -21,7 +21,7 @@
 package token
 
 import (
-	"fmt"
+	"encoding/json"
 	goHttp "net/http"
 	"net/http/httptest"
 	"testing"
@@ -48,7 +48,7 @@ func Test_ensureArangoDBUser_Events(t *testing.T) {
 			server := httptest.NewServer(goHttp.HandlerFunc(func(w goHttp.ResponseWriter, _ *goHttp.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.code)
-				_, _ = fmt.Fprintf(w, `{"error":%t,"code":%d,"user":"alice"}`, tc.code >= 400, tc.code)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": tc.code >= 400, "code": tc.code, "user": "alice"})
 			}))
 			defer server.Close()
 
