@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Bugfix) Keep UpToDate stable while only routine maintenance actions run
 - (Bugfix) Hide secret data and helm values in the debug package
 - (Bugfix) Rotate members when a native sidecar changes
 - (Feature) Remove the ArangoLocalStorage CRD, its storage.arangodb.com API and its operator: the --operator.storage flag and the local-storage.pass-reclaim-policy feature are deprecated and ignored, and the chart fails while operator.features.storage is set, since the provisioned PersistentVolumes are owned by their ArangoLocalStorage
