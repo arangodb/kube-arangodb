@@ -222,6 +222,15 @@ func (c *client) run(ctx context.Context) {
 	for {
 		if err := c.runE(ctx); err != nil {
 			logger.Err(err).Warn("Authorization pool client error")
+
+			// The connection stays on the Pod it reached first. If this Pod does not answer or is not serving
+			// anymore, connect again, so the streams go through the Service to a ready Pod.
+			if f, ok := c.client.(interface {
+				Failed(ctx context.Context, err error) bool
+			}); ok && ctx.Err() == nil && f.Failed(ctx, err) {
+				logger.Warn("Authorization pool service did not answer, the connection is replaced")
+			}
+
 			time.Sleep(time.Second)
 		}
 
