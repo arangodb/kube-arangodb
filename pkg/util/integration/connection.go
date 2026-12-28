@@ -24,6 +24,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -45,21 +46,89 @@ import (
 	utilTokenLoader "github.com/arangodb/kube-arangodb/pkg/util/token/loader"
 )
 
-func NewIntegrationClientCache[T any](in func(cc grpc.ClientConnInterface) T) cache.Object[T] {
-	conn := NewIntegrationConnectionCache()
+// ClientCache is the cached client of the central integration service, which follows its connection
+type ClientCache[T any] interface {
+	cache.Object[T]
 
-	return cache.NewObject(func(ctx context.Context) (T, time.Duration, error) {
-		c, ttl, err := conn.GetWithTTL(ctx)
-		if err != nil {
-			return util.Default[T](), 0, err
-		}
-
-		return in(c), ttl, nil
-	})
+	// Failed reports the error of a call on the client. The connection of the client is replaced if the service
+	// did not answer, or does not report itself as serving. Returns true if the connection got replaced.
+	Failed(ctx context.Context, err error) bool
 }
 
-func NewIntegrationConnectionCache(opts ...grpc.DialOption) cache.Object[*grpc.ClientConn] {
-	return cache.NewObject[*grpc.ClientConn](func(ctx context.Context) (*grpc.ClientConn, time.Duration, error) {
+// NewIntegrationClientCache returns the client of the central integration service. The client is created again
+// when its connection is replaced.
+func NewIntegrationClientCache[T any](in func(cc grpc.ClientConnInterface) T) ClientCache[T] {
+	return NewClientCache(NewIntegrationConnectionCache(), in)
+}
+
+// NewClientCache returns the client which uses the connection
+func NewClientCache[T any](conn ugrpc.Connection, in func(cc grpc.ClientConnInterface) T) ClientCache[T] {
+	return &clientCache[T]{conn: conn, in: in}
+}
+
+type clientCache[T any] struct {
+	lock sync.Mutex
+
+	conn ugrpc.Connection
+	in   func(cc grpc.ClientConnInterface) T
+
+	current *grpc.ClientConn
+	client  T
+}
+
+func (c *clientCache[T]) Init(ctx context.Context) error {
+	_, err := c.Get(ctx)
+	return err
+}
+
+func (c *clientCache[T]) Get(ctx context.Context) (T, error) {
+	client, _, err := c.GetWithTTL(ctx)
+	return client, err
+}
+
+func (c *clientCache[T]) GetWithTTL(ctx context.Context) (T, time.Duration, error) {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	conn, ttl, err := c.conn.GetWithTTL(ctx)
+	if err != nil {
+		return util.Default[T](), 0, err
+	}
+
+	if c.current != conn {
+		c.current = conn
+		c.client = c.in(conn)
+	}
+
+	return c.client, ttl, nil
+}
+
+func (c *clientCache[T]) Failed(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+
+	c.lock.Lock()
+	conn := c.current
+	c.lock.Unlock()
+
+	if conn == nil {
+		return false
+	}
+
+	if c.conn.Failed(conn, err) {
+		return true
+	}
+
+	// The error does not tell if the service is fine, like the one of a service which lost its database. Ask the
+	// service: a failed health check always replaces the connection.
+	return c.conn.Check(ctx, conn) != nil
+}
+
+// NewIntegrationConnectionCache returns the connection to the central integration service. The address is a
+// Kubernetes Service, so the connection is replaced when the Pod it reached stops answering.
+func NewIntegrationConnectionCache(opts ...grpc.DialOption) ugrpc.Connection {
+	return ugrpc.NewConnection(func(ctx context.Context) (*grpc.ClientConn, time.Duration, error) {
 		conn, err := NewIntegrationConnection(opts...)
 		if err != nil {
 			return nil, 0, err

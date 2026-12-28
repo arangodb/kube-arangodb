@@ -69,6 +69,48 @@ func ProxyClientOpts() []grpc.DialOption {
 	}
 }
 
+// proxyCall keeps the upstream connection which a forwarded call uses
+type proxyCall struct {
+	conn *grpc.ClientConn
+}
+
+type proxyCallKey struct{}
+
+// proxyStream passes the proxyCall to the director with the context of the stream
+type proxyStream struct {
+	grpc.ServerStream
+
+	ctx context.Context
+}
+
+func (p proxyStream) Context() context.Context {
+	return p.ctx
+}
+
+// proxyFailed reports the failed call to a connection which can be replaced (ugrpc.Connection)
+func proxyFailed(obj cache.Object[*grpc.ClientConn], conn *grpc.ClientConn, err error) bool {
+	if conn == nil {
+		return false
+	}
+
+	if c, ok := obj.(interface {
+		Failed(conn *grpc.ClientConn, err error) bool
+	}); ok {
+		return c.Failed(conn, err)
+	}
+
+	return false
+}
+
+// proxyReset replaces a connection which can be replaced (ugrpc.Connection)
+func proxyReset(obj cache.Object[*grpc.ClientConn], conn *grpc.ClientConn) {
+	if c, ok := obj.(interface {
+		Reset(conn *grpc.ClientConn)
+	}); ok {
+		c.Reset(conn)
+	}
+}
+
 func ProxyServer(obj cache.Object[*grpc.ClientConn]) ([]grpc.ServerOption, Handler) {
 	handler := sproxy.TransparentHandler(Proxy(obj))
 
@@ -77,10 +119,19 @@ func ProxyServer(obj cache.Object[*grpc.ClientConn]) ([]grpc.ServerOption, Handl
 			method, _ := grpc.MethodFromServerStream(stream)
 			start := time.Now()
 
-			err := handler(srv, stream)
+			call := &proxyCall{}
+
+			err := handler(srv, proxyStream{ServerStream: stream, ctx: context.WithValue(stream.Context(), proxyCallKey{}, call)})
 
 			code := status.Code(err)
 			l := logger.Str("method", method).Str("code", code.String()).Dur("duration", time.Since(start))
+
+			// The connection stays on the Pod it reached first, also if this Pod is not ready anymore. If the
+			// upstream did not answer, connect again, so the next call goes through the Service to a ready Pod.
+			if err != nil && proxyFailed(obj, call.conn, err) {
+				l.Err(err).Warn("Proxy upstream did not answer, the connection is replaced")
+			}
+
 			switch {
 			case err == nil:
 				// Every forwarded call (sidecar -> central) is traced at debug: method, code and duration.
@@ -118,8 +169,11 @@ func (p *proxyHealthHandler) Health(ctx context.Context) HealthState {
 		return Unhealthy
 	}
 
+	// A failed health check always replaces the connection: it stays on the Pod it reached first, and only a new
+	// connection goes through the Service to a Pod which is ready.
 	resp, err := pbHealth.NewHealthClient(conn).Check(ctx, &pbHealth.HealthCheckRequest{})
 	if err != nil {
+		proxyReset(p.conn, conn)
 		logger.Err(err).Warn("Proxy upstream health check failed")
 		return Unhealthy
 	}
@@ -128,9 +182,11 @@ func (p *proxyHealthHandler) Health(ctx context.Context) HealthState {
 	case pbHealth.HealthCheckResponse_SERVING:
 		return Healthy
 	case pbHealth.HealthCheckResponse_NOT_SERVING:
+		proxyReset(p.conn, conn)
 		logger.Warn("Proxy upstream health check: not serving")
 		return Unhealthy
 	default:
+		proxyReset(p.conn, conn)
 		logger.Str("status", resp.GetStatus().String()).Warn("Proxy upstream health check: unknown status")
 		return Degraded
 	}
@@ -145,6 +201,9 @@ func Proxy(obj cache.Object[*grpc.ClientConn]) sproxy.StreamDirector {
 			return sproxy.One2One, nil, status.Errorf(codes.Unimplemented, "handled locally")
 		}
 
+		// Set by ProxyServer, to learn which connection the call used
+		call, _ := ctx.Value(proxyCallKey{}).(*proxyCall)
+
 		inMD, _ := metadata.FromIncomingContext(ctx)
 		outCtx := metadata.NewOutgoingContext(ctx, inMD)
 
@@ -158,6 +217,10 @@ func Proxy(obj cache.Object[*grpc.ClientConn]) sproxy.StreamDirector {
 						logger.Str("method", fullMethodName).Err(err).Warn("Proxy upstream connection failed")
 						return outCtx, nil, status.Errorf(codes.Unavailable, "Upstream Service not available")
 					}
+					if call != nil {
+						call.conn = conn
+					}
+
 					logger.Str("method", fullMethodName).Str("target", conn.Target()).Debug("Proxy upstream connected")
 					return outCtx, conn, nil
 				},

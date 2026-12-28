@@ -99,6 +99,31 @@ If the sidecar loses connection to ArangoDB:
 - The **sidecar pooler** keeps serving from its in-memory state.
 - New mutations (create/update/delete policies or roles) **fail**.
 - Read operations (permission evaluation) continue from the cached data.
+- The sidecar reports itself as **not serving**. It asks its ArangoDB server for
+  the server availability (`/_admin/server/availability`) every second, and
+  its health follows the answer. The Pod becomes not ready and leaves the
+  Service of the central sidecars.
+
+### What happens if a central sidecar is not ready?
+
+The other pods reach the central sidecars through a Service, which sends each
+new connection to a ready Pod. A connection which is already open stays on its
+Pod, also after this Pod became not ready. The clients therefore replace their
+connection themselves:
+
+- when the **health check** of the central sidecar fails or does not report it
+  as serving - always, and at once;
+- when a forwarded call is **not answered**: it fails with `Unavailable`,
+  `Internal` or `DeadlineExceeded`. A connection younger than 5 seconds is
+  kept, so a central service which is completely down is not dialed with each
+  call.
+
+The failed call itself is returned to the caller as it is. The next call uses
+a new connection, which the Service sends to a ready Pod. Calls which are still
+running on the replaced connection get 30 seconds to finish.
+
+Answers of the central sidecar like `PermissionDenied`, `Unauthenticated` or
+`NotFound` are not failures and keep the connection.
 
 ### What happens if the operator is down?
 
@@ -114,6 +139,7 @@ If the sidecar loses connection to ArangoDB:
 | Role/policy changed | ~30s propagation delay | Automatic |
 | User modifies own roles | Same delay, no re-login needed | Automatic |
 | Sidecar unreachable | Stale cache used, no deny-all | Automatic on reconnect |
-| ArangoDB unreachable | Reads from cache, writes fail | Automatic on reconnect |
+| ArangoDB unreachable | Reads from cache, writes fail, the sidecar is not serving | Automatic on reconnect |
+| Central sidecar not ready | Clients connect again and reach a ready Pod | Automatic |
 | Operator down | No new reconciliation | Automatic on restart |
 | Network split | Stale permissions in affected pods | Automatic on network restore |
