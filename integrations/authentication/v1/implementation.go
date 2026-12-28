@@ -140,6 +140,7 @@ func (i *implementation) Validate(ctx context.Context, request *pbAuthentication
 	}
 
 	fipsLogger.Authentication().Str("user", util.TypeOrDefault(user)).Strs("groups", roles...).Info("Token validated")
+	logger.Str("user", util.TypeOrDefault(user)).Debug("Token is valid")
 
 	return &pbAuthenticationV1.ValidateResponse{
 		IsValid: true,
@@ -356,6 +357,7 @@ func (i *implementation) Logout(ctx context.Context, req *pbAuthenticationV1.Log
 					logger.Err(err).Warn("Unable to set the cookie")
 				} else {
 					fipsLogger.SessionManagement().Str("cookie", l.Name).Info("Session ended by the logout")
+					logger.Str("cookie", l.Name).Debug("Session ended by the logout")
 				}
 			default:
 				continue

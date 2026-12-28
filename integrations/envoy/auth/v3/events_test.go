@@ -92,7 +92,7 @@ func Test_Events(t *testing.T) {
 			require.Equal(t, []string{tc.event}, out.Events(t))
 			require.NotContains(t, out.String(), "secret-code")
 
-			for _, record := range out.Records(t) {
+			for _, record := range out.EventRecords(t) {
 				require.Equal(t, "/callback", record["path"])
 			}
 		})

@@ -71,7 +71,7 @@ func Test_logActionResult(t *testing.T) {
 			logActionResult(logger, "example", tc.action, tc.done, tc.abort, tc.err)
 			require.Equal(t, tc.events, out.Events(t))
 
-			for _, record := range out.Records(t) {
+			for _, record := range out.EventRecords(t) {
 				require.Equal(t, "example", record["deployment"])
 				require.Equal(t, tc.action.Type.String(), record["action"])
 			}

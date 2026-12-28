@@ -75,6 +75,16 @@ func (i *Identity) EvaluatePermission(ctx context.Context, c pbImplAuthorization
 
 	pbImplAuthorizationV1Shared.LogDecision("Permission check", req, resp, err)
 
+	l := logger.Str("user", i.GetUser()).Str("action", action).Str("resource", resource)
+	switch {
+	case err != nil:
+		l.Err(err).Warn("Permission check failed")
+	case resp.GetEffect() == sidecarSvcAuthzTypes.Effect_Allow:
+		l.Debug("Permission granted")
+	default:
+		l.Str("reason", resp.GetMessage()).Info("Permission denied")
+	}
+
 	if err != nil {
 		return status.Error(codes.Internal, err.Error())
 	}

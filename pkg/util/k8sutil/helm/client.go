@@ -130,12 +130,16 @@ func (c *client) Status(ctx context.Context, name string, mods ...util.Mod[actio
 func (c *client) logOperation(operation, release string, err error) {
 	l := fipsLogger.ConfigurationChanges().Str("operation", operation).Str("release", release).Str("namespace", c.cfg.Namespace)
 
+	std := logger.Str("operation", operation).Str("release", release).Str("namespace", c.cfg.Namespace)
+
 	if err != nil {
 		l.Err(err).Error("Helm operation failed")
+		std.Err(err).Warn("Operation failed")
 		return
 	}
 
 	l.Info("Helm operation succeeded")
+	std.Info("Operation succeeded")
 }
 
 func (c *client) Uninstall(ctx context.Context, name string, mods ...util.Mod[action.Uninstall]) (*UninstallRelease, error) {

@@ -167,7 +167,7 @@ func Test_Worker_SecurityEvents(t *testing.T) {
 
 	require.Equal(t, []string{"system-errors: Reconciliation failed"}, out.Events(t))
 
-	for _, record := range out.Records(t) {
+	for _, record := range out.EventRecords(t) {
 		if record[fipsLogger.Field] != nil {
 			require.Equal(t, item.Kind, record["kind"])
 			require.Equal(t, item.Name, record["name"])

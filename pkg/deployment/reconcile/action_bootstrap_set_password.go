@@ -140,10 +140,12 @@ func (a actionBootstrapSetPassword) logUser(user, message string, err error) {
 
 	if err != nil {
 		l.Err(err).Error("User bootstrap failed")
+		a.log.Str("user", user).Err(err).Warn("User bootstrap failed")
 		return
 	}
 
 	l.Info("%s", message)
+	a.log.Str("user", user).Info("%s", message)
 }
 
 func (a actionBootstrapSetPassword) ensureUserPasswordSecret(ctx context.Context, user, secret string) (string, error) {

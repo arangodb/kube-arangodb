@@ -113,6 +113,13 @@ func (i *implementation) Evaluate(ctx context.Context, request *pbAuthorizationV
 	resp, err := i.plugin.Evaluate(ctx, request)
 
 	pbImplAuthorizationV1Shared.LogDecision("Access evaluation", request, resp, err)
+	logger.
+		Str("user", request.GetUser()).
+		Str("action", request.GetAction()).
+		Str("resource", request.GetResource()).
+		Str("effect", resp.GetEffect().String()).
+		Err(err).
+		Debug("Access evaluated")
 	if err == nil && resp.GetEffect() != sidecarSvcAuthzTypes.Effect_Allow {
 		pbImplAuthorizationV1Shared.LogViolation(request, resp)
 	}

@@ -54,7 +54,7 @@ func Test_Events_Evaluate(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.events, out.Events(t))
 
-			for _, record := range out.Records(t) {
+			for _, record := range out.EventRecords(t) {
 				require.Equal(t, "alice", record["user"])
 				require.Equal(t, "a:Read", record["action"])
 				require.Equal(t, "r", record["resource"])

@@ -40,7 +40,7 @@ func Test_Cache_logFailure(t *testing.T) {
 	}
 
 	var reasons []any
-	for _, record := range out.Records(t) {
+	for _, record := range out.EventRecords(t) {
 		if record[fipsLogger.Field] != nil {
 			reasons = append(reasons, record["error"])
 		}
