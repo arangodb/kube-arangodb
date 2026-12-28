@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"helm.sh/helm/v3/pkg/action"
 	authorizationApi "k8s.io/api/authorization/v1"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -40,6 +41,7 @@ import (
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
 	platformv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/platform/v1"
+	platformLabels "github.com/arangodb/kube-arangodb/pkg/platform/labels"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -318,12 +320,23 @@ func (i *implementation) deploymentWorkflow(ctx context.Context, name, call stri
 // uninstallWorkflow removes the ArangoPlatformWorkflow of the deployment. The finalizer of the operator uninstalls
 // the Helm release, and the workflow is gone once that is done. As the direct Helm call does, the call waits for it
 // unless the wait option is set to false, and returns the release as it was, with the state of its removal.
+// The release of a workflow without a chart is uninstalled here, see uninstallDiscoveredRelease.
 func (i *implementation) uninstallWorkflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2UninstallRequest) (*pbSchedulerV2.SchedulerV2UninstallResponse, error) {
 	name := in.GetName()
 
 	wf, err := i.deploymentWorkflow(ctx, name, "Uninstall")
 	if err != nil {
 		return nil, err
+	}
+
+	var info string
+
+	if wf.Spec.Chart == nil {
+		// Before the workflow is removed, so the release is not discovered again
+		info, err = i.uninstallDiscoveredRelease(ctx, in)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if err := i.workflows().Delete(ctx, name, meta.DeleteOptions{}); err != nil {
@@ -336,14 +349,6 @@ func (i *implementation) uninstallWorkflow(ctx context.Context, in *pbSchedulerV
 	}
 
 	release := newChartReleaseFromWorkflow(wf)
-
-	if wf.Spec.Chart == nil {
-		// A workflow without a chart only reflects a release it does not own, which the operator leaves in place
-		return &pbSchedulerV2.SchedulerV2UninstallResponse{
-			Info:    "Workflow removed, the discovered release is not uninstalled",
-			Release: release,
-		}, nil
-	}
 
 	wait := true
 	if o := in.GetOptions(); o != nil && o.Wait != nil {
@@ -376,8 +381,12 @@ func (i *implementation) uninstallWorkflow(ctx context.Context, in *pbSchedulerV
 		if !wait {
 			setChartReleaseUninstall(release, false, deleted)
 
+			if info == "" {
+				info = "Release deletion scheduled"
+			}
+
 			return &pbSchedulerV2.SchedulerV2UninstallResponse{
-				Info:    "Release deletion scheduled",
+				Info:    info,
 				Release: release,
 			}, nil
 		}
@@ -392,8 +401,52 @@ func (i *implementation) uninstallWorkflow(ctx context.Context, in *pbSchedulerV
 	setChartReleaseUninstall(release, true, deleted)
 
 	return &pbSchedulerV2.SchedulerV2UninstallResponse{
+		Info:    info,
 		Release: release,
 	}, nil
+}
+
+// uninstallDiscoveredRelease uninstalls the Helm release of a workflow without a chart, with the direct Helm call.
+// Such a workflow only reflects a release which was installed without it, so the finalizer of the operator leaves
+// the release in place. A release of this name which does not carry the name of the deployment is not touched.
+// It returns the info of Helm.
+func (i *implementation) uninstallDiscoveredRelease(ctx context.Context, in *pbSchedulerV2.SchedulerV2UninstallRequest) (string, error) {
+	name := in.GetName()
+
+	release, err := i.client.Status(ctx, name)
+	if err != nil {
+		logger.Err(err).Warn("Unable to run action: Status")
+		return "", status.Errorf(codes.Internal, "Unable to run action: Status: %s", err.Error())
+	}
+
+	if release == nil {
+		return "", nil
+	}
+
+	if platformLabels.DeploymentName(release) != i.cfg.Deployment {
+		return "", status.Errorf(codes.FailedPrecondition, "Release `%s` is not a release of the deployment", name)
+	}
+
+	var mods []util.Mod[action.Uninstall]
+
+	mods = append(mods, func(in *action.Uninstall) {
+		in.DeletionPropagation = "background"
+		in.IgnoreNotFound = true
+	})
+
+	mods = append(mods, in.GetOptions().Options()...)
+
+	resp, err := i.client.Uninstall(ctx, name, mods...)
+	if err != nil {
+		logger.Err(err).Warn("Unable to run action: Uninstall")
+		return "", status.Errorf(codes.Internal, "Unable to run action: Uninstall: %s", err.Error())
+	}
+
+	if resp == nil {
+		return "", nil
+	}
+
+	return resp.Info, nil
 }
 
 // setChartReleaseUninstall marks the release as uninstalled, or as being uninstalled, with the statuses and the
