@@ -36,6 +36,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 const JWTAuthorizationCookieName = "X-ArangoDB-Token-JWT"
@@ -110,6 +111,7 @@ func (p impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, c
 	}).Get() {
 		auth, err := p.cache.Get(ctx, pbImplEnvoyAuthV3Shared.Token(cookie.Value))
 		if err != nil {
+			pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Str("type", "cookie").Err(err).Warn("Gateway authentication failed")
 			logger.Err(err).Warn("Auth failure")
 			continue
 		}

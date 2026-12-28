@@ -21,17 +21,12 @@
 package authenticator
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net"
-	"os"
 	goStrings "strings"
-	"sync"
 	"testing"
 
-	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -41,8 +36,6 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
-	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
@@ -61,64 +54,20 @@ func (a authenticatorFunc) ValidateGRPC(ctx context.Context) (*Identity, error) 
 	return a(ctx)
 }
 
-type logBuffer struct {
-	lock sync.Mutex
-	data bytes.Buffer
-}
-
-func (l *logBuffer) Write(p []byte) (int, error) {
-	l.lock.Lock()
-	defer l.lock.Unlock()
-
-	return l.data.Write(p)
-}
-
-func (l *logBuffer) String() string {
-	l.lock.Lock()
-	defer l.lock.Unlock()
-
-	return l.data.String()
-}
-
-// records returns the "<category or standard>: <message>" lines and the parsed records
-func (l *logBuffer) records(t *testing.T) ([]string, []map[string]any) {
+// logLines returns the "<category or standard>: <message>" lines of the records
+func logLines(records []map[string]any) []string {
 	var lines []string
-	var records []map[string]any
 
-	for _, line := range goStrings.Split(goStrings.TrimSpace(l.String()), "\n") {
-		if line == "" {
-			continue
-		}
-
-		var record map[string]any
-		require.NoError(t, json.Unmarshal([]byte(line), &record))
-
+	for _, record := range records {
 		name := "standard"
 		if v, ok := record[fipsLogger.Field].(string); ok {
 			name = goStrings.TrimPrefix(v, fipsLogger.Prefix)
 		}
 
 		lines = append(lines, name+": "+record["message"].(string))
-		records = append(records, record)
 	}
 
-	return lines, records
-}
-
-func captureLogs(t *testing.T, fips bool) *logBuffer {
-	p := features.FIPS140().EnabledPointer()
-	previous := *p
-	*p = fips
-
-	var out logBuffer
-	logging.Global().SetRoot(zerolog.New(&out))
-
-	t.Cleanup(func() {
-		*p = previous
-		logging.Global().SetRoot(zerolog.New(os.Stdout))
-	})
-
-	return &out
+	return lines
 }
 
 // callTestService runs one call against a server which uses the authenticator
@@ -279,7 +228,7 @@ func Test_Interceptor_Logs(t *testing.T) {
 
 			for _, method := range methods {
 				for _, fips := range []bool{false, true} {
-					out := captureLogs(t, fips)
+					out := fipsLogger.Capture(t, fips)
 
 					require.Equal(t, tc.code, status.Code(callTestService(t, tc.auth, method, tc.result)))
 
@@ -288,8 +237,8 @@ func Test_Interceptor_Logs(t *testing.T) {
 						expected = append(append([]string{}, tc.events...), tc.standard...)
 					}
 
-					lines, records := out.records(t)
-					require.ElementsMatch(t, expected, lines)
+					records := out.Records(t)
+					require.ElementsMatch(t, expected, logLines(records))
 					require.NotContains(t, out.String(), testToken)
 
 					for _, record := range records {
