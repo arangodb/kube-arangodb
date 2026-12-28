@@ -24,6 +24,7 @@ package transport
 import (
 	"context"
 	goHttp "net/http"
+	"net/http/httptrace"
 	"time"
 
 	"github.com/arangodb/kube-arangodb/pkg/logging"
@@ -60,7 +61,19 @@ func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
 
 	start := time.Now()
 
-	resp, err := r.parent.RoundTrip(req)
+	resp, err := r.parent.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) {
+			if info.Reused {
+				return
+			}
+
+			l := fipsLogger.SystemAccess().Str("target", r.target).Str("host", req.URL.Host)
+			if info.Conn != nil {
+				l = l.Str("address", info.Conn.RemoteAddr().String())
+			}
+			l.Info("Connection established")
+		},
+	})))
 
 	if errors.Is(err, context.Canceled) {
 		return resp, err

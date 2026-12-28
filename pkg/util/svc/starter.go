@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 )
 
@@ -253,6 +254,7 @@ func newServiceStarter(ctx context.Context, service *service, health Health) Ser
 		st.address = fmt.Sprintf("%s:%d", pr.IP.String(), pr.Port)
 	}
 
+	fipsLogger.SystemAccess().Str("address", st.address).Bool("tls", service.tls).Info("Service listener started")
 	logger.Str("address", st.address).Info("Started GRPC Listener")
 
 	var gsln, hln, hxln, hsln net.Listener

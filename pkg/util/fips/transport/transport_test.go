@@ -24,6 +24,7 @@ import (
 	"context"
 	"io"
 	goHttp "net/http"
+	"net/http/httptest"
 	goStrings "strings"
 	"testing"
 
@@ -146,4 +147,25 @@ func Test_parseKubernetesPath(t *testing.T) {
 	} {
 		require.Equal(t, expected, parseKubernetesPath(path), path)
 	}
+}
+
+func Test_Connections(t *testing.T) {
+	server := httptest.NewServer(goHttp.HandlerFunc(func(goHttp.ResponseWriter, *goHttp.Request) {}))
+	defer server.Close()
+
+	out := fipsLogger.Capture(t, true)
+
+	client := goHttp.Client{Transport: ArangoDB(&goHttp.Transport{})}
+	defer client.CloseIdleConnections()
+
+	for i := 0; i < 3; i++ {
+		resp, err := client.Get(server.URL)
+		require.NoError(t, err)
+		_, err = io.Copy(io.Discard, resp.Body)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+	}
+
+	// The connection is reused
+	require.Equal(t, []string{"system-access: Connection established"}, out.Events(t))
 }
