@@ -259,6 +259,27 @@ func Test_Workflow_List(t *testing.T) {
 
 		require.Empty(t, releases)
 	})
+
+	t.Run("Status returns the labels of the request", func(t *testing.T) {
+		resp, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "dev"})
+		require.NoError(t, err)
+
+		require.Equal(t, "dev", resp.GetRelease().GetName())
+		require.Equal(t, map[string]string{
+			utilConstants.LabelArangoDBDeploymentName: "test-deployment",
+			"environment": "dev",
+		}, resp.GetRelease().GetLabels())
+	})
+
+	t.Run("Status of a missing workflow is NotFound", func(t *testing.T) {
+		_, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "missing"})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.NotFound)
+	})
+
+	t.Run("Status of a workflow of another deployment is NotFound", func(t *testing.T) {
+		_, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "other"})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.NotFound)
+	})
 }
 
 func Test_Workflow_Permissions(t *testing.T) {

@@ -101,6 +101,10 @@ func (i *implementation) Status(ctx context.Context, in *pbSchedulerV2.Scheduler
 		return nil, status.Errorf(codes.InvalidArgument, "Name cannot be empty")
 	}
 
+	if i.workflowEnabled() {
+		return i.statusWorkflow(ctx, in)
+	}
+
 	resp, err := i.client.Status(ctx, in.GetName())
 	if err != nil {
 		logger.Err(err).Warn("Unable to run action: Status")

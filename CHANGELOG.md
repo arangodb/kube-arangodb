@@ -29,7 +29,7 @@
 - (Bugfix) Expose native sidecar ports (init containers with the Always restart policy) on the member Services, so the gateway can reach the integration sidecar external endpoint (/_management) when native-sidecars is enabled
 - (Bugfix) Do not add gateway members before a serving member runs the central services integration sidecar, so enabling the gateway on a running deployment rotates the serving members first instead of blocking on gateways that can not become ready
 - (Maintenance) Fix CVE-2026-37236: bump grpc-gateway to 2.29.0 and ignore the X-HTTP-Method-Override header on the HTTP gateway listeners
-- (Bugfix) With scheduler-v2-workflow enabled, make SchedulerV2 List select the ArangoPlatformWorkflows by the labels of the request instead of reading the Helm releases (the sidecar now needs the list verb on arangoplatformworkflows), and fail the deprecated Install and Upgrade calls, which would bypass the workflow
+- (Bugfix) With scheduler-v2-workflow enabled, make SchedulerV2 List select the ArangoPlatformWorkflows by the labels of the request, and Status read the workflow, instead of reading the Helm releases (the sidecar now needs the list verb on arangoplatformworkflows), and fail the deprecated Install and Upgrade calls, which would bypass the workflow
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target

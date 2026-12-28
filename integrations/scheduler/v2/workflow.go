@@ -214,6 +214,29 @@ func (i *implementation) listWorkflows(ctx context.Context, in *pbSchedulerV2.Sc
 	}, nil
 }
 
+// statusWorkflow returns the release as the ArangoPlatformWorkflow describes it, so the labels of the request are
+// returned, as List returns them.
+func (i *implementation) statusWorkflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2StatusRequest) (*pbSchedulerV2.SchedulerV2StatusResponse, error) {
+	wf, err := i.workflows().Get(ctx, in.GetName(), meta.GetOptions{})
+	if err != nil {
+		if apiErrors.IsNotFound(err) {
+			return nil, status.Errorf(codes.NotFound, "Release `%s` not found", in.GetName())
+		}
+
+		logger.Err(err).Warn("Unable to read workflow: Status")
+		return nil, status.Errorf(codes.Internal, "Unable to read workflow: Status: %s", err.Error())
+	}
+
+	// Workflows of other deployments are not managed by this integration.
+	if wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName] != i.cfg.Deployment {
+		return nil, status.Errorf(codes.NotFound, "Release `%s` not found", in.GetName())
+	}
+
+	return &pbSchedulerV2.SchedulerV2StatusResponse{
+		Release: newChartReleaseFromWorkflow(wf),
+	}, nil
+}
+
 // uninstallWorkflow removes the ArangoPlatformWorkflow. The operator finalizer
 // uninstalls the underlying Helm release.
 func (i *implementation) uninstallWorkflow(ctx context.Context, name string) (*pbSchedulerV2.SchedulerV2UninstallResponse, error) {
