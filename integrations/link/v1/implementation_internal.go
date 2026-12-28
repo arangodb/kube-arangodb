@@ -38,16 +38,19 @@ import (
 )
 
 func (i *implementation) PickUpJob(ctx context.Context, _ *pbSharedV1.Empty) (_ *pbLinkV1.PickUpJobResponse, err error) {
-	defer authenticator.LogDataAccess(ctx, "link", "PickUpJob", i.linkID)(&err)
-
 	job, err := i.store.PickUp(ctx)
 	if err != nil {
+		authenticator.LogDataAccess(ctx, "link", "PickUpJob", i.linkID)(&err)
+
 		return nil, err
 	}
 
 	if job == nil {
+		// The handlers poll for jobs, nothing is accessed without one
 		return &pbLinkV1.PickUpJobResponse{}, nil
 	}
+
+	authenticator.LogDataAccess(ctx, "link", "PickUpJob", job.Id)(&err)
 
 	return &pbLinkV1.PickUpJobResponse{
 		Id: util.NewType(job.Id),
