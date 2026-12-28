@@ -30,6 +30,7 @@ import (
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 )
@@ -117,6 +118,8 @@ func (a actionBootstrapSetPassword) setUserPassword(ctx context.Context, user, s
 			return err
 		})
 
+		a.logUser(user, "User created", err)
+
 		return password, errors.WithStack(err)
 	} else {
 		err = globals.GetGlobalTimeouts().ArangoD().RunWithTimeout(ctx, func(ctxChild context.Context) error {
@@ -126,8 +129,21 @@ func (a actionBootstrapSetPassword) setUserPassword(ctx context.Context, user, s
 			return err
 		})
 
+		a.logUser(user, "User password set", err)
+
 		return password, errors.WithStack(err)
 	}
+}
+
+func (a actionBootstrapSetPassword) logUser(user, message string, err error) {
+	l := fipsLogger.AccountManagement().Str("deployment", a.actionCtx.GetName()).Str("user", user)
+
+	if err != nil {
+		l.Err(err).Error("User bootstrap failed")
+		return
+	}
+
+	l.Info("%s", message)
 }
 
 func (a actionBootstrapSetPassword) ensureUserPasswordSecret(ctx context.Context, user, secret string) (string, error) {

@@ -50,6 +50,7 @@ import (
 	sidecarSvcAuthzDefinition "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/definition"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/integration"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/kerrors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/patcher"
@@ -209,8 +210,13 @@ func (h *handler) finalizerUserRemoval(ctx context.Context, extension *permissio
 			return nil
 		}
 
+		fipsLogger.AccountManagement().Str("deployment", depl.GetName()).Str("user", userName).Err(err).Error("User removal failed")
+
 		return err
 	}
+
+	fipsLogger.AccountManagement().Str("deployment", depl.GetName()).Str("user", userName).Info("User removed")
+	logger.Str("name", userName).Info("Removed ArangoDB User")
 
 	return nil
 }
@@ -431,9 +437,15 @@ func (h *handler) ensureArangoDBUser(ctx context.Context, conn adbDriverV2.Clien
 		Active:   util.NewType(true),
 	}); err != nil {
 		if !adbDriverV2Shared.IsConflict(err) {
+			fipsLogger.AccountManagement().Str("user", name).Err(err).Error("User creation failed")
+
 			return err
 		}
+
+		return nil
 	}
+
+	fipsLogger.AccountManagement().Str("user", name).Info("User created")
 
 	return nil
 }
@@ -536,6 +548,13 @@ func (h *handler) HandleArangoSecret(ctx context.Context, item operation.Item, e
 
 	status.Secret.Checksum = util.NewType(hash)
 	status.Refresh = meta.NewTime(time.Now().Add(extension.Spec.GetTTL() / 2))
+
+	fipsLogger.AccountManagement().
+		Str("deployment", depl.GetName()).
+		Str("user", status.User.GetName()).
+		Str("secret", secret.GetName()).
+		Dur("lifetime", extension.Spec.GetTTL()).
+		Info("Token generated")
 
 	h.eventRecorder.Normal(extension, "Token Generated", "Token Generated with Hash %s and Expiration %s", hash, status.Refresh.Time.String())
 

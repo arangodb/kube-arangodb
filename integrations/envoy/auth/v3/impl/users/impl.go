@@ -35,6 +35,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuration) (pbImplEnvoyAuthV3Shared.AuthHandler, bool, error) {
@@ -73,6 +74,8 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 			Active:   util.NewType(true),
 		}); err != nil {
 			if !adbDriverV2Shared.IsConflict(err) {
+				fipsLogger.AccountManagement().Str("user", in).Err(err).Error("User creation failed")
+
 				return nil, util.Default[time.Time](), err
 			}
 
@@ -83,6 +86,8 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 			// user is present, which is all this handler needs.
 			return nil, time.Now().Add(24 * time.Hour), nil
 		} else {
+			fipsLogger.AccountManagement().Str("user", in).Info("User created")
+
 			return user, time.Now().Add(24 * time.Hour), nil
 		}
 	})
