@@ -23,6 +23,8 @@ Other compliance-sensitive behaviour can base its default on this feature, so en
 
 **Scope:** this gate governs operator *policy* behaviour that keys off FIPS mode. It does not replace the runtime crypto-capability checks in the low-level utilities (resource-name and content checksums, encryption): those select FIPS-approved algorithms based directly on `crypto/fips140.Enabled()` so that they never diverge from what the runtime actually permits.
 
+**Security events:** the operator and the integration sidecar have one logger per security event category. While this feature is enabled, their records are written regardless of `--log.level` and `--log.sampling`, and carry the `arango-security-event-<category>` classifier in the `security-event` field. While it is disabled, the records are dropped.
+
 **Benefits:**
 - One switch to align the operator's compliance-sensitive behaviour with the runtime FIPS mode.
 - Sensible default: no extra flags needed when the binary is already built/run for FIPS.
