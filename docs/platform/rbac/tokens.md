@@ -198,6 +198,12 @@ This creates a token scoped to read-only access. The scope acts as a boundary:
 even if the policy were later changed to grant broader permissions, this
 token's managed role would stay limited to read operations.
 
+A Deny statement in `spec.policy` also overrides what the roles in `spec.roles`
+allow, like a Deny of any other bound role. It applies only to the requests
+`spec.scope` allows. In the example above the scope allows only reads, so its
+Deny statements do not reach the writes another role of the token might grant;
+to deny those, the scope has to cover them.
+
 ## Example: Token with a Predefined Role
 
 ```yaml
