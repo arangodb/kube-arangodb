@@ -28,6 +28,7 @@ import (
 
 	"helm.sh/helm/v3/pkg/action"
 	helmRelease "helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/storage/driver"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -593,7 +594,7 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 			in.ReleaseName = extension.GetName()
 			in.Namespace = extension.GetNamespace()
 
-			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService))
+			in.Labels = releaseLabels(extension, status)
 		}, withInstallActionOverrides(extension.Spec.Install))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Install Failed", "Release Install failed: %s", err.Error())
@@ -666,7 +667,7 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		_, err = h.helm.Upgrade(ctx, extension.GetName(), helm.Chart(status.ChartInfo.Definition), helm.Values(status.Values), func(in *action.Upgrade) {
 			in.Namespace = extension.GetNamespace()
 
-			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService))
+			in.Labels = releaseLabels(extension, status)
 		}, withUpgradeActionOverrides(extension.Spec.Upgrade))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Upgrade Failed", "Release upgrade failed: %s", err.Error())
@@ -701,7 +702,7 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		_, err = h.helm.Upgrade(ctx, extension.GetName(), helm.Chart(status.ChartInfo.Definition), helm.Values(status.Values), func(in *action.Upgrade) {
 			in.Namespace = extension.GetNamespace()
 
-			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService))
+			in.Labels = releaseLabels(extension, status)
 		}, withUpgradeActionOverrides(extension.Spec.Upgrade))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Upgrade Failed", "Release upgrade failed: %s", err.Error())
@@ -715,6 +716,26 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 
 		return true, operator.Reconcile("Release Upgraded")
 	}
+}
+
+// releaseLabels adds the labels of a SchedulerV2 request to the release, as a direct Helm call does. The integration
+// marks its workflows with the deployment name label. Labels of other workflows are left out, because GitOps tools
+// that track objects by label could prune the Secret of the release.
+func releaseLabels(extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus) map[string]string {
+	own := labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService))
+
+	if _, ok := extension.GetLabels()[utilConstants.LabelArangoDBDeploymentName]; !ok {
+		return own
+	}
+
+	r := util.MergeMaps(true, extension.GetLabels(), own)
+
+	// Helm refuses the whole release if one of its reserved labels is set.
+	for _, k := range driver.GetSystemLabels() {
+		delete(r, k)
+	}
+
+	return r
 }
 
 func extractReleaseStatus(in *helm.Release, hash string) *platformApi.ArangoPlatformWorkflowStatusRelease {

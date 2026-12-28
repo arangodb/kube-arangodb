@@ -68,6 +68,9 @@ func Test_Workflow(t *testing.T) {
 			Name:   "app",
 			Chart:  "chart",
 			Values: [][]byte{values},
+			Options: &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{
+				Labels: map[string]string{"environment": "dev"},
+			},
 		})
 		require.NoError(t, err)
 
@@ -79,7 +82,11 @@ func Test_Workflow(t *testing.T) {
 		require.NotNil(t, wf.Spec.Chart)
 		require.Equal(t, "chart", wf.Spec.Chart.Name)
 		require.NotEmpty(t, wf.Spec.Values)
-		require.Equal(t, "test-deployment", wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName])
+		// The operator passes the labels on to the release only if the deployment name label is set.
+		require.Equal(t, map[string]string{
+			utilConstants.LabelArangoDBDeploymentName: "test-deployment",
+			"environment": "dev",
+		}, wf.GetLabels())
 	})
 
 	t.Run("UpgradeV2 updates the workflow spec", func(t *testing.T) {
