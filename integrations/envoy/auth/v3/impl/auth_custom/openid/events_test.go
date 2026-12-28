@@ -21,16 +21,20 @@
 package openid
 
 import (
+	"context"
 	goHttp "net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	pbEnvoyAuthV3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
+	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
 	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
@@ -58,4 +62,53 @@ func Test_Events_LoginFailed(t *testing.T) {
 
 	require.Equal(t, []string{"authentication: Gateway login failed"}, out.Events(t))
 	require.NotContains(t, out.String(), "secret-code")
+}
+
+type sessions map[string]*Session
+
+func (s sessions) Put(_ context.Context, _ time.Time, obj *Session) (string, error) {
+	return "", errors.Errorf("Not implemented")
+}
+
+func (s sessions) Get(_ context.Context, key string) (*Session, bool, time.Duration, error) {
+	v, ok := s[key]
+
+	return v, ok, time.Minute, nil
+}
+
+func (s sessions) Invalidate(context.Context, string) (bool, error) {
+	return false, nil
+}
+
+func Test_Events_Session(t *testing.T) {
+	i := &impl{session: sessions{
+		"secret-valid":   {Username: "alice", Token: oauth2.Token{AccessToken: "secret-token"}},
+		"secret-expired": {Username: "alice", Token: oauth2.Token{AccessToken: "secret-token", Expiry: time.Now().Add(-time.Hour)}},
+	}}
+
+	for key, events := range map[string][]string{
+		"secret-valid":   nil,
+		"secret-expired": {"session-management: Session expired"},
+		"secret-unknown": {"session-management: Session not found or ended"},
+	} {
+		t.Run(key, func(t *testing.T) {
+			request := &pbEnvoyAuthV3.CheckRequest{
+				Attributes: &pbEnvoyAuthV3.AttributeContext{
+					Request: &pbEnvoyAuthV3.AttributeContext_Request{
+						Http: &pbEnvoyAuthV3.AttributeContext_HttpRequest{
+							Headers: map[string]string{"cookie": platformAuthenticationApi.OpenIDJWTSessionID + "=" + key},
+						},
+					},
+				},
+			}
+
+			out := fipsLogger.Capture(t, true)
+
+			var current pbImplEnvoyAuthV3Shared.Response
+			require.NoError(t, i.handleOpenIDAuthentication(t.Context(), request, &current, oauth2.Config{}, platformAuthenticationApi.OpenID{}))
+
+			require.Equal(t, events, out.Events(t))
+			require.NotContains(t, out.String(), "secret-")
+		})
+	}
 }
