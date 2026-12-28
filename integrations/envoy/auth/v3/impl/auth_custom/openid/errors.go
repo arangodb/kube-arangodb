@@ -25,6 +25,7 @@ import (
 	goHttp "net/http"
 	"net/url"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
@@ -72,6 +73,22 @@ func providerError(err error) error {
 	}
 
 	return errors.Errorf("Provider configuration or discovery failed")
+}
+
+// idTokenError returns the reason an ID token is not verified, out of a fixed set of texts. The error itself is not
+// logged: a failed request for the keys of the provider repeats in it the whole response of the provider.
+func idTokenError(ctx context.Context, err error) error {
+	var expired *oidc.TokenExpiredError
+	if errors.As(err, &expired) {
+		return errors.Errorf("ID token expired")
+	}
+
+	// The verification does not keep the cause of a failed request for the keys, the context tells if it did not finish
+	if reason := requestError("ID token verification", ctx.Err()); reason != nil {
+		return reason
+	}
+
+	return errors.Errorf("ID token verification failed")
 }
 
 // requestError returns the reason of a request which did not get a response, nil if it got one

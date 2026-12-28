@@ -90,11 +90,22 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 			return nil, util.Default[time.Time](), err
 		}
 
-		v, err := verifier.Verify(ctx, in)
+		v, err := verifyIDToken(ctx, verifier, in)
 		return v, time.Now().Add(5 * time.Minute), err
 	})
 
 	return i, true, nil
+}
+
+// verifyIDToken verifies the ID token with the keys of the provider. Only the fixed reason of a failure is returned,
+// see idTokenError.
+func verifyIDToken(ctx context.Context, verifier *oidc.IDTokenVerifier, in string) (*oidc.IDToken, error) {
+	token, err := verifier.Verify(ctx, in)
+	if err != nil {
+		return nil, idTokenError(ctx, err)
+	}
+
+	return token, nil
 }
 
 // getOAuth2Config returns the configuration of the provider, which is discovered. Only the fixed reason of a failure

@@ -22,6 +22,8 @@ package openid
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	goHttp "net/http"
 	"net/http/httptest"
@@ -30,13 +32,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	pbEnvoyAuthV3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
 	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
 	platformAuthenticationApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1/authentication"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
@@ -449,4 +454,156 @@ func Test_ProviderError(t *testing.T) {
 
 	_, err := config.GetOAuth2Config(t.Context())
 	require.ErrorContains(t, err, "secret-body")
+}
+
+// idToken returns an ID token of the issuer for the client, signed with a key the provider is asked for
+func idToken(t *testing.T, expires time.Time) string {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": "https://issuer",
+		"aud": "client",
+		"sub": "alice",
+		"exp": expires.Unix(),
+		"iat": time.Now().Add(-time.Minute).Unix(),
+	})
+	token.Header["kid"] = "key"
+
+	signed, err := token.SignedString(key)
+	require.NoError(t, err)
+
+	return signed
+}
+
+func Test_Events_IDTokenFailed(t *testing.T) {
+	// The endpoint of the keys fails, and answers with a body
+	keys := httptest.NewServer(goHttp.HandlerFunc(func(w goHttp.ResponseWriter, _ *goHttp.Request) {
+		w.WriteHeader(goHttp.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{"request": "secret-body"})
+	}))
+	defer keys.Close()
+
+	verifier := oidc.NewVerifier("https://issuer", oidc.NewRemoteKeySet(t.Context(), keys.URL), &oidc.Config{ClientID: "client"})
+
+	i := &impl{
+		id: cache.NewCache(func(ctx context.Context, in string) (*oidc.IDToken, time.Time, error) {
+			v, err := verifyIDToken(ctx, verifier, in)
+			return v, time.Now().Add(time.Minute), err
+		}),
+	}
+
+	u, err := url.ParseRequestURI(platformAuthenticationApi.OpenIDRedirectURL + "?code=secret-code")
+	require.NoError(t, err)
+
+	request := &pbEnvoyAuthV3.CheckRequest{
+		Attributes: &pbEnvoyAuthV3.AttributeContext{
+			Request: &pbEnvoyAuthV3.AttributeContext_Request{
+				Http: &pbEnvoyAuthV3.AttributeContext_HttpRequest{Path: u.String()},
+			},
+		},
+	}
+
+	// Without the state check, which fails before the exchange
+	ocfg := platformAuthenticationApi.OpenID{Features: &platformAuthenticationApi.OpenIDFeatures{StateMaxAge: util.NewType(0)}}
+
+	for name, tc := range map[string]struct {
+		expires time.Time
+		reason  string
+	}{
+		"Keys not available": {
+			expires: time.Now().Add(time.Hour),
+			reason:  "ID token verification failed",
+		},
+		"Expired": {
+			expires: time.Now().Add(-time.Hour),
+			reason:  "ID token expired",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := idToken(t, tc.expires)
+
+			endpoint, _ := provider(t, goHttp.StatusOK, "application/json", func(string) any {
+				return map[string]any{
+					"access_token":  "secret-token",
+					"refresh_token": "secret-refresh",
+					"token_type":    "Bearer",
+					"expires_in":    3600,
+					"id_token":      raw,
+				}
+			})
+
+			cfg := oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: endpoint, AuthStyle: oauth2.AuthStyleInParams}}
+
+			check := func(t *testing.T, out *fipsLogger.Captured, message string) {
+				// The security event and the standard log
+				var messages []string
+				for _, record := range out.Records(t) {
+					messages = append(messages, record["message"].(string))
+
+					require.Equal(t, tc.reason, record["error"], record["message"])
+				}
+
+				require.Contains(t, messages, message)
+				require.Contains(t, messages, "Request `id_token` is not able to be verified")
+				require.Contains(t, messages, "Unable to extract token")
+
+				require.NotContains(t, out.String(), "secret-body")
+				require.NotContains(t, out.String(), raw)
+			}
+
+			t.Run("Login", func(t *testing.T) {
+				out := fipsLogger.Capture(t, true)
+
+				var denied pbImplEnvoyAuthV3Shared.DeniedResponse
+				require.ErrorAs(t, i.handleOpenIDResponse(t.Context(), request, u, cfg, ocfg), &denied)
+				require.EqualValues(t, goHttp.StatusForbidden, denied.Code)
+
+				require.Equal(t, []string{"authentication: Gateway login failed"}, out.Events(t))
+				check(t, out, "Gateway login failed")
+			})
+
+			t.Run("Refresh", func(t *testing.T) {
+				out := fipsLogger.Capture(t, true)
+
+				session, cookie, err := i.handleOpenIDRefresh(t.Context(), cfg, ocfg, &Session{
+					Username: "alice",
+					Token:    oauth2.Token{AccessToken: "secret-token", RefreshToken: "secret-refresh", Expiry: time.Now().Add(-time.Hour)},
+				}, true)
+				require.NoError(t, err)
+				require.Nil(t, session)
+				require.Nil(t, cookie)
+
+				require.Equal(t, []string{"session-management: Session refresh failed"}, out.Events(t))
+				check(t, out, "Session refresh failed")
+			})
+		})
+	}
+
+	raw := idToken(t, time.Now().Add(time.Hour))
+
+	// The error of the verification itself carries the response
+	_, err = verifier.Verify(t.Context(), raw)
+	require.ErrorContains(t, err, "secret-body")
+
+	t.Run("Timeout", func(t *testing.T) {
+		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		defer cancel()
+
+		_, err := verifyIDToken(ctx, verifier, raw)
+		require.EqualError(t, err, "ID token verification timed out")
+	})
+
+	t.Run("Cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err := verifyIDToken(ctx, verifier, raw)
+		require.EqualError(t, err, "ID token verification cancelled")
+	})
+
+	t.Run("Malformed", func(t *testing.T) {
+		_, err := verifyIDToken(t.Context(), verifier, "secret-body")
+		require.EqualError(t, err, "ID token verification failed")
+	})
 }

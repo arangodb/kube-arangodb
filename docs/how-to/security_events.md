@@ -239,6 +239,8 @@ A login or a session refresh which fails at the token endpoint of the OpenID pro
 
 The same applies if the configuration of the provider cannot be loaded, for which the request ends with `Gateway request check failed`: the reason is `Provider discovery timed out`, `Provider discovery cancelled`, `Provider not reachable` or `Provider configuration or discovery failed`, and the response of the provider is not logged.
 
+An ID token which cannot be verified is recorded with `ID token expired`, `ID token verification timed out`, `ID token verification cancelled` or `ID token verification failed`. The error of the verification is not logged, since a failed request for the keys of the provider carries the response of the provider.
+
 ### Integration data
 
 Written by the integration sidecar for the calls of the meta, storage, link and events integrations.
