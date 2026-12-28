@@ -177,7 +177,16 @@ func run(cmd *cobra.Command, args []string) error {
 func runWithContext(ctx context.Context, cmd *cobra.Command) error {
 	var handlers []svc.Handler
 
-	ctx = utilConstantsContext.ArangoDBClientCache.Set(ctx, arangoDBDatabaseClient(cmd))
+	database := arangoDBDatabaseClient(cmd)
+
+	ctx = utilConstantsContext.ArangoDBClientCache.Set(ctx, database)
+
+	if endpoint, err := flagArangodb.Get(cmd); err != nil {
+		return err
+	} else if endpoint != "" {
+		// The health of the sidecar follows the availability of its ArangoDB
+		handlers = append(handlers, newDatabaseHealth(database))
+	}
 
 	handler, authz, authzStrict, enabled, err := newAuthorizationClient(ctx, cmd)
 	if err != nil {
