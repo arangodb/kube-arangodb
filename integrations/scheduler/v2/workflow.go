@@ -23,6 +23,7 @@ package v2
 import (
 	"context"
 	goStrings "strings"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -49,6 +50,9 @@ import (
 // sidecar has no configured/explicit MaxHistory. It matches the ArangoPlatformWorkflow CRD default and
 // must be >= 1 (the CRD rejects 0).
 const defaultWorkflowMaxHistory = 10
+
+// workflowWaitInterval is the interval in which the workflow is read while a call waits for its release.
+const workflowWaitInterval = time.Second
 
 // workflowRequiredVerbs are the verbs the sidecar performs on ArangoPlatformWorkflow resources when the
 // scheduler-v2-workflow feature is enabled (Install/Upgrade Get+Create+Update, Uninstall Delete, List List).
@@ -98,9 +102,9 @@ func (i *implementation) workflows() platformv1.ArangoPlatformWorkflowInterface 
 	return i.kclient.Arango().PlatformV1().ArangoPlatformWorkflows(i.cfg.Namespace)
 }
 
-// installV2Workflow ensures the desired ArangoPlatformWorkflow and returns immediately.
-// The Helm release is reconciled asynchronously by the operator; callers observe
-// convergence via Status.
+// installV2Workflow ensures the desired ArangoPlatformWorkflow. The Helm release is reconciled asynchronously by the
+// operator: without the wait option the call returns immediately and callers observe convergence via Status, with
+// it the call waits for a workflow which has no release yet, see waitForWorkflow.
 func (i *implementation) installV2Workflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2InstallV2Request) (*pbSchedulerV2.SchedulerV2InstallV2Response, error) {
 	spec, err := i.workflowSpec(in.GetChart(), in.GetValues(), nil)
 	if err != nil {
@@ -114,12 +118,19 @@ func (i *implementation) installV2Workflow(ctx context.Context, in *pbSchedulerV
 		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: InstallV2: %s", err.Error())
 	}
 
+	wf, err = i.waitForWorkflow(ctx, wf, in.GetOptions().GetWait())
+	if err != nil {
+		logger.Err(err).Warn("Unable to wait for workflow: InstallV2")
+		return nil, err
+	}
+
 	return &pbSchedulerV2.SchedulerV2InstallV2Response{
 		Release: newChartReleaseFromWorkflow(wf),
 	}, nil
 }
 
-// upgradeV2Workflow ensures the desired ArangoPlatformWorkflow and returns immediately.
+// upgradeV2Workflow ensures the desired ArangoPlatformWorkflow. Without the wait option it returns immediately, with
+// it the call waits for a workflow which has no release yet, see waitForWorkflow.
 func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2UpgradeV2Request) (*pbSchedulerV2.SchedulerV2UpgradeV2Response, error) {
 	maxHistory := i.cfg.MaxHistory
 	if in.GetOptions() != nil && in.GetOptions().MaxHistory != nil {
@@ -141,15 +152,26 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 	}
 
 	before, err := i.workflows().Get(ctx, in.GetName(), meta.GetOptions{})
-	if err != nil && !apiErrors.IsNotFound(err) {
-		logger.Err(err).Warn("Unable to read workflow: UpgradeV2")
-		return nil, status.Errorf(codes.Internal, "Unable to read workflow: UpgradeV2: %s", err.Error())
+	if err != nil {
+		if !apiErrors.IsNotFound(err) {
+			logger.Err(err).Warn("Unable to read workflow: UpgradeV2")
+			return nil, status.Errorf(codes.Internal, "Unable to read workflow: UpgradeV2: %s", err.Error())
+		}
+
+		// There was no workflow, so there is no release to report as the one before
+		before = nil
 	}
 
 	wf, err := i.ensureWorkflow(ctx, in.GetName(), spec, in.GetOptions().GetLabels())
 	if err != nil {
 		logger.Err(err).Warn("Unable to apply workflow: UpgradeV2")
 		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: UpgradeV2: %s", err.Error())
+	}
+
+	wf, err = i.waitForWorkflow(ctx, wf, in.GetOptions().GetWait())
+	if err != nil {
+		logger.Err(err).Warn("Unable to wait for workflow: UpgradeV2")
+		return nil, err
 	}
 
 	var r pbSchedulerV2.SchedulerV2UpgradeV2Response
@@ -160,6 +182,45 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 	r.After = newChartReleaseFromWorkflow(wf)
 
 	return &r, nil
+}
+
+// waitForWorkflow returns the workflow as it is if the call does not wait, or if the status of the workflow already
+// describes a release. Otherwise the workflow is read until the operator reports it as ready, or the call ends.
+func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, wait bool) (*platformApi.ArangoPlatformWorkflow, error) {
+	if !wait || wf.Status.Release != nil {
+		return wf, nil
+	}
+
+	name := wf.GetName()
+
+	ticker := time.NewTicker(workflowWaitInterval)
+	defer ticker.Stop()
+
+	for !wf.Status.Conditions.IsTrue(platformApi.ReadyCondition) {
+		select {
+		case <-ctx.Done():
+			return nil, status.Errorf(status.FromContextError(ctx.Err()).Code(), "Release `%s` is not ready: %s", name, ctx.Err().Error())
+		case <-ticker.C:
+		}
+
+		current, err := i.workflows().Get(ctx, name, meta.GetOptions{})
+		if err != nil {
+			if apiErrors.IsNotFound(err) {
+				return nil, status.Errorf(codes.NotFound, "Release `%s` not found", name)
+			}
+
+			if ctx.Err() != nil {
+				// The call ended, which is reported above
+				continue
+			}
+
+			return nil, status.Errorf(codes.Internal, "Unable to read workflow: %s", err.Error())
+		}
+
+		wf = current
+	}
+
+	return wf, nil
 }
 
 // listWorkflows lists the ArangoPlatformWorkflows of the deployment that match the label selectors of the request.
@@ -354,6 +415,11 @@ func newChartReleaseFromWorkflow(in *platformApi.ArangoPlatformWorkflow) *pbSche
 	if r := in.Status.Release; r != nil {
 		rel.Version = int64(r.Version)
 		rel.Info = newChartReleaseInfoFromWorkflow(r)
+	} else {
+		// The operator did not describe a release yet
+		rel.Info = &pbSchedulerV2.SchedulerV2ReleaseInfo{
+			Status: pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_PENDINGINSTALL,
+		}
 	}
 
 	return &rel

@@ -23,9 +23,12 @@ package v2
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
+	helmRelease "helm.sh/helm/v3/pkg/release"
 	authorizationApi "k8s.io/api/authorization/v1"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -279,6 +282,170 @@ func Test_Workflow_List(t *testing.T) {
 	t.Run("Status of a workflow of another deployment is NotFound", func(t *testing.T) {
 		_, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "other"})
 		tgrpc.AsGRPCError(t, err).Code(t, codes.NotFound)
+	})
+}
+
+func Test_Workflow_Wait(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	const (
+		pending  = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_PENDINGINSTALL
+		deployed = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_DEPLOYED
+	)
+
+	// reconcile does what the operator does once the release of the workflow is installed
+	reconcile := func(t *testing.T, name string, version int) {
+		require.EventuallyWithT(t, func(t *assert.CollectT) {
+			wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+			require.NoError(t, err)
+
+			wf.Status.Release = &platformApi.ArangoPlatformWorkflowStatusRelease{
+				Name:    name,
+				Version: version,
+				Info: platformApi.ArangoPlatformWorkflowStatusReleaseInfo{
+					Status: helmRelease.StatusDeployed,
+				},
+			}
+			wf.Status.Conditions.Update(platformApi.ReadyCondition, true, "Ready", "Ready")
+
+			_, err = workflows.UpdateStatus(ctx, wf, meta.UpdateOptions{})
+			require.NoError(t, err)
+		}, 10*time.Second, 50*time.Millisecond)
+	}
+
+	wait := func(wait bool) *pbSchedulerV2.SchedulerV2InstallV2RequestOptions {
+		return &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{Wait: util.NewType(wait)}
+	}
+
+	t.Run("InstallV2 without wait returns the pending release", func(t *testing.T) {
+		for name, options := range map[string]*pbSchedulerV2.SchedulerV2InstallV2RequestOptions{
+			"default": nil,
+			"false":   wait(false),
+		} {
+			resp, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: name, Chart: "chart", Options: options})
+			require.NoError(t, err)
+			require.Equal(t, pending, resp.GetRelease().GetInfo().GetStatus())
+			require.Zero(t, resp.GetRelease().GetVersion())
+
+			status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: name})
+			require.NoError(t, err)
+			require.Equal(t, pending, status.GetRelease().GetInfo().GetStatus())
+
+			list, err := scheduler.List(ctx, &pbSchedulerV2.SchedulerV2ListRequest{})
+			require.NoError(t, err)
+			require.Equal(t, pending, list.GetReleases()[name].GetInfo().GetStatus())
+		}
+	})
+
+	t.Run("InstallV2 with wait returns once the workflow is ready", func(t *testing.T) {
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			// The call is still waiting
+			time.Sleep(workflowWaitInterval / 2)
+
+			reconcile(t, "waited", 1)
+		}()
+
+		start := time.Now()
+
+		resp, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "waited", Chart: "chart", Options: wait(true)})
+		require.NoError(t, err)
+
+		<-done
+
+		require.GreaterOrEqual(t, time.Since(start), workflowWaitInterval/2)
+		require.Equal(t, deployed, resp.GetRelease().GetInfo().GetStatus())
+		require.EqualValues(t, 1, resp.GetRelease().GetVersion())
+
+		status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "waited"})
+		require.NoError(t, err)
+		require.Equal(t, deployed, status.GetRelease().GetInfo().GetStatus())
+	})
+
+	t.Run("InstallV2 with wait ends with the call", func(t *testing.T) {
+		ctx, c := context.WithTimeout(ctx, 2*workflowWaitInterval)
+		defer c()
+
+		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "never", Chart: "chart", Options: wait(true)})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.DeadlineExceeded)
+
+		// The workflow stays
+		_, err = workflows.Get(context.Background(), "never", meta.GetOptions{})
+		require.NoError(t, err)
+	})
+
+	t.Run("InstallV2 with wait fails once the workflow is removed", func(t *testing.T) {
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			require.EventuallyWithT(t, func(t *assert.CollectT) {
+				require.NoError(t, workflows.Delete(ctx, "removed", meta.DeleteOptions{}))
+			}, 10*time.Second, 50*time.Millisecond)
+		}()
+
+		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "removed", Chart: "chart", Options: wait(true)})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.NotFound)
+
+		<-done
+	})
+
+	t.Run("UpgradeV2 with wait waits for a workflow without a release", func(t *testing.T) {
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			reconcile(t, "upgraded", 1)
+		}()
+
+		resp, err := scheduler.UpgradeV2(ctx, &pbSchedulerV2.SchedulerV2UpgradeV2Request{
+			Name:    "upgraded",
+			Chart:   "chart",
+			Options: &pbSchedulerV2.SchedulerV2UpgradeV2RequestOptions{Wait: util.NewType(true)},
+		})
+		require.NoError(t, err)
+
+		<-done
+
+		require.Nil(t, resp.GetBefore())
+		require.Equal(t, deployed, resp.GetAfter().GetInfo().GetStatus())
+	})
+
+	t.Run("UpgradeV2 with wait returns a workflow which has a release as it is", func(t *testing.T) {
+		wf, err := workflows.Get(ctx, "upgraded", meta.GetOptions{})
+		require.NoError(t, err)
+
+		// The operator did not handle the new specification yet
+		wf.Status.Conditions.Update(platformApi.ReadyCondition, false, "Pending", "Pending")
+
+		_, err = workflows.UpdateStatus(ctx, wf, meta.UpdateOptions{})
+		require.NoError(t, err)
+
+		resp, err := scheduler.UpgradeV2(ctx, &pbSchedulerV2.SchedulerV2UpgradeV2Request{
+			Name:    "upgraded",
+			Chart:   "chart-v2",
+			Options: &pbSchedulerV2.SchedulerV2UpgradeV2RequestOptions{Wait: util.NewType(true)},
+		})
+		require.NoError(t, err)
+
+		require.Equal(t, deployed, resp.GetBefore().GetInfo().GetStatus())
+		require.Equal(t, deployed, resp.GetAfter().GetInfo().GetStatus())
 	})
 }
 
