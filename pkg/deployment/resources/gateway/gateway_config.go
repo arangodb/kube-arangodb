@@ -90,12 +90,9 @@ func (c Config) RenderAccessLog() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
 }
 
 // renderSecurityEvents returns one logger per security event category. The filters are exclusive and cover all
-// response codes, so each request is logged once. The query of the request is not logged, also if the format asks
-// for it.
+// response codes, so each request is logged once.
 func (c Config) renderSecurityEvents() ([]*pbEnvoyAccessLogV3.AccessLog, error) {
 	var r []*pbEnvoyAccessLogV3.AccessLog
-
-	format := AccessLogFormatWithoutQuery(c.Options.GetAccessLogFormat())
 
 	for _, event := range []struct {
 		category fipsLogger.Category
@@ -124,7 +121,7 @@ func (c Config) renderSecurityEvents() ([]*pbEnvoyAccessLogV3.AccessLog, error) 
 			},
 		},
 	} {
-		accessLog, err := renderStdoutAccessLog(fmt.Sprintf("%s=%s %s", fipsLogger.Field, event.category.Classifier(), format), event.filter)
+		accessLog, err := renderStdoutAccessLog(fmt.Sprintf("%s=%s %s", fipsLogger.Field, event.category.Classifier(), c.Options.GetAccessLogFormat()), event.filter)
 		if err != nil {
 			return nil, err
 		}
