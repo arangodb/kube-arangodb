@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) (RBAC) Behaviour change: let an explicit Deny in the policies of a role win across all user and group bindings of a subject, within the scope of the binding which carries it: existing Deny statements may now remove access granted by other bindings
 - (Maintenance) Add a secret scan, a SAST scan of the changes, a Dockerfile credential check and a suppression date check to CI, block the promotion to qa on fixable CRITICAL and HIGH dependency CVEs, and run govulncheck on the go.mod toolchain
 - (Bugfix) Keep UpToDate stable while only routine maintenance actions run
 - (Bugfix) Hide secret data and helm values in the debug package

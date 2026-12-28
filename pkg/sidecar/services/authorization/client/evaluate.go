@@ -25,49 +25,81 @@ import (
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
 )
 
-func EvaluatePolicies(req *pbAuthorizationV1.AuthorizationV1PermissionRequest, policies ...*Policy) (resp *pbAuthorizationV1.AuthorizationV1PermissionResponse, err error) {
+// decision is the result of an evaluation. Unlike the effect of a response it keeps an explicit deny apart from the
+// deny which only means that nothing matched.
+type decision int
+
+const (
+	// decisionNoMatch means that no statement matched the request
+	decisionNoMatch decision = iota
+	// decisionAllow means that an Allow statement matched the request, and no Deny statement did
+	decisionAllow
+	// decisionExplicitDeny means that a Deny statement matched the request
+	decisionExplicitDeny
+)
+
+const (
+	messageAccessGranted    = "Access Granted"
+	messageExplicitDeny     = "Explicit deny"
+	messagePermissionDenied = "Permission denied"
+)
+
+// response returns the response of the decision
+func (d decision) response() *pbAuthorizationV1.AuthorizationV1PermissionResponse {
+	switch d {
+	case decisionAllow:
+		return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
+			Message: messageAccessGranted,
+			Effect:  sidecarSvcAuthzTypes.Effect_Allow,
+		}
+	case decisionExplicitDeny:
+		return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
+			Message: messageExplicitDeny,
+			Effect:  sidecarSvcAuthzTypes.Effect_Deny,
+		}
+	default:
+		return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
+			Message: messagePermissionDenied,
+			Effect:  sidecarSvcAuthzTypes.Effect_Deny,
+		}
+	}
+}
+
+// EvaluatePolicies evaluates the request against the policies: an explicit deny of any policy wins, otherwise the
+// request is allowed if any policy allows it.
+func EvaluatePolicies(req *pbAuthorizationV1.AuthorizationV1PermissionRequest, policies ...*Policy) (*pbAuthorizationV1.AuthorizationV1PermissionResponse, error) {
+	return evaluatePolicies(req, policies...).response(), nil
+}
+
+func evaluatePolicies(req *pbAuthorizationV1.AuthorizationV1PermissionRequest, policies ...*Policy) (result decision) {
 	// Debug tracing: the exact action/resource evaluated (e.g. arangod's external-RBAC UseApiVersion
 	// check) and the resulting effect. Emitted at Debug so default (Info) operation is unaffected;
 	// enable with --log.level=debug (or authz-pool-client=debug).
 	defer func() {
-		if resp != nil {
-			logger.
-				Str("user", req.GetUser()).
-				Str("action", req.GetAction()).
-				Str("resource", req.GetResource()).
-				Int("policies", len(policies)).
-				Str("effect", resp.GetEffect().String()).
-				Str("message", resp.GetMessage()).
-				Debug("AUTHZ-EVAL-DIAG EvaluatePolicies")
-		}
+		resp := result.response()
+
+		logger.
+			Str("user", req.GetUser()).
+			Str("action", req.GetAction()).
+			Str("resource", req.GetResource()).
+			Int("policies", len(policies)).
+			Str("effect", resp.GetEffect().String()).
+			Str("message", resp.GetMessage()).
+			Debug("AUTHZ-EVAL-DIAG EvaluatePolicies")
 	}()
 
 	context := req.GetContext().GetContext()
 
-	var allowed bool
+	result = decisionNoMatch
 
 	for _, policy := range policies {
-		if a, err := policy.Evaluate(req.GetAction(), req.GetResource(), context); err != nil {
-			if sidecarSvcAuthzTypes.IsPermissionDenied(err) {
-				return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
-					Message: "Explicit deny",
-					Effect:  sidecarSvcAuthzTypes.Effect_Deny,
-				}, nil
-			}
-		} else if a {
-			allowed = true
+		switch policy.decide(req.GetAction(), req.GetResource(), context) {
+		case decisionExplicitDeny:
+			return decisionExplicitDeny
+		case decisionAllow:
+			result = decisionAllow
 		}
 	}
 
-	if allowed {
-		return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
-			Message: "Access Granted",
-			Effect:  sidecarSvcAuthzTypes.Effect_Allow,
-		}, nil
-	}
-
-	return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
-		Message: "Permission denied",
-		Effect:  sidecarSvcAuthzTypes.Effect_Deny,
-	}, nil
+	return result
 }

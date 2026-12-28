@@ -18,7 +18,9 @@ regular `ArangoPermissionRole` objects, see
   `ArangoPermissionRoleGroupBinding`) with a scope.
 - **Predefined only (MVP).** Users assign and scope roles; they do not create
   predefined roles.
-- **Deny and allow effects**; a Deny takes precedence within a binding (see
+- **Deny and allow effects**; a Deny in the policies of a role takes precedence
+  over every Allow of the subject, across all its user and group bindings and
+  within the scope of the binding which carries it (see
   [Evaluation](evaluation.md#evaluation-algorithm)).
 - **Scoping** is applied per user-role or group-role binding at resource-type level, with one,
   many, and pattern (URN) matching (see [Data Model](data_model.md)).
@@ -111,8 +113,9 @@ Predefined roles cannot be renamed or deleted, but they are **extensible**:
 - **Per-user composition.** A user's effective permissions are the union of what
   each of their role bindings (and the bindings of their groups) allows, so a
   user can be granted an additional custom `ArangoPermissionRole` on top of a
-  predefined one. A `Deny` statement only applies within its own binding and
-  does not revoke what another binding allows.
+  predefined one. A `Deny` statement in the policies of a bound role revokes
+  what any other binding of the user allows, a predefined role included, for
+  the requests the scope of its binding allows.
 
 See [docs/platform/rbac/predefined_roles.md](../../docs/platform/rbac/predefined_roles.md#extending-predefined-roles).
 

@@ -29,23 +29,23 @@ import (
 // ScopedPolicies maps group names to their resolved ScopedPolicy.
 type ScopedPolicies map[string]ScopedPolicy
 
-// Evaluate iterates groups and returns Allow if any group grants access.
+// Evaluate evaluates all bindings of the subject, of the user and of its groups alike. An explicit deny of the policies
+// of any binding wins, as long as the scope of that binding covers the request. Otherwise the request is allowed if any
+// binding allows it. The result does not depend on the order of the bindings.
 func (s ScopedPolicies) Evaluate(req *pbAuthorizationV1.AuthorizationV1PermissionRequest) (*pbAuthorizationV1.AuthorizationV1PermissionResponse, error) {
-	for _, g := range s {
-		resp, err := g.Evaluate(req)
-		if err != nil {
-			return nil, err
-		}
+	result := decisionNoMatch
 
-		if resp.GetEffect() == sidecarSvcAuthzTypes.Effect_Allow {
-			return resp, nil
+	for _, g := range s {
+		switch g.decide(req) {
+		case decisionExplicitDeny:
+			// Nothing overrides an explicit deny, so the remaining bindings do not matter
+			return decisionExplicitDeny.response(), nil
+		case decisionAllow:
+			result = decisionAllow
 		}
 	}
 
-	return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
-		Message: "Permission denied",
-		Effect:  sidecarSvcAuthzTypes.Effect_Deny,
-	}, nil
+	return result.response(), nil
 }
 
 func (s ScopedPolicies) Hash() string {
@@ -80,8 +80,21 @@ func (s *ScopedPolicy) Hash() string {
 	)
 }
 
-// Evaluate checks whether the policies allow the action and the scope permits it.
-// Returns Allow only when both agree. Nil scope means the group is not considered.
+// decide evaluates the binding. The scope is only a boundary: a binding without a scope, or whose scope does not allow
+// the request (it does not match, or it denies it), is not considered at all, so it neither allows nor denies. Within
+// the scope the decision of the policies is returned, which keeps an explicit deny apart from no match.
+func (s *ScopedPolicy) decide(req *pbAuthorizationV1.AuthorizationV1PermissionRequest) decision {
+	if s == nil || s.Scope == nil {
+		return decisionNoMatch
+	}
+
+	if evaluatePolicies(req, s.Scope) != decisionAllow {
+		return decisionNoMatch
+	}
+
+	return evaluatePolicies(req, s.Policies...)
+}
+
 // Evaluate checks scope first, then policies. Returns Allow only when both agree.
 // Nil scope means the group is not considered.
 func (s *ScopedPolicy) Evaluate(req *pbAuthorizationV1.AuthorizationV1PermissionRequest) (*pbAuthorizationV1.AuthorizationV1PermissionResponse, error) {
