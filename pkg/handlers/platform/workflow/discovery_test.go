@@ -97,6 +97,30 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		require.Equal(t, "depl-a", wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName])
 	})
 
+	t.Run("The labels of the release are copied to the workflow", func(t *testing.T) {
+		h := newHandler()
+
+		r := release("app", "gral")
+		r.Labels["environment"] = "dev"
+		r.Labels[utilConstants.HelmLabelArangoDBManaged] = "true"
+		// The name of the deployment the release is discovered for wins
+		r.Labels[utilConstants.LabelArangoDBDeploymentName] = "depl-b"
+
+		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, r))
+
+		wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{
+			"environment":                             "dev",
+			utilConstants.HelmLabelArangoDBManaged:    "true",
+			utilConstants.HelmLabelArangoDBChart:      "gral",
+			utilConstants.LabelArangoDBDeploymentName: "depl-a",
+		}, wf.GetLabels())
+
+		// The labels of the release are not changed
+		require.Equal(t, "depl-b", r.Labels[utilConstants.LabelArangoDBDeploymentName])
+	})
+
 	t.Run("Chart label without a chart CR creates a chart-less workflow", func(t *testing.T) {
 		h := newHandler()
 

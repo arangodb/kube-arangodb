@@ -289,6 +289,56 @@ func Test_Workflow_List(t *testing.T) {
 	})
 }
 
+func Test_Workflow_Upgrade_Labels(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
+		Name:    "app",
+		Chart:   "chart",
+		Options: &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{Labels: map[string]string{"environment": "dev", "team": "a"}},
+	})
+	require.NoError(t, err)
+
+	// As with the install, the labels of the request are set on the workflow, which is all the call changes
+	resp, err := scheduler.UpgradeV2(ctx, &pbSchedulerV2.SchedulerV2UpgradeV2Request{
+		Name:    "app",
+		Chart:   "chart",
+		Options: &pbSchedulerV2.SchedulerV2UpgradeV2RequestOptions{Labels: map[string]string{"environment": "prod", "tier": "x"}},
+	})
+	require.NoError(t, err)
+
+	// The labels of the request are merged into the ones of the workflow, as Helm merges them on a release
+	expected := map[string]string{
+		utilConstants.LabelArangoDBDeploymentName: "test-deployment",
+		"environment": "prod",
+		"team":        "a",
+		"tier":        "x",
+	}
+
+	require.Equal(t, expected, resp.GetAfter().GetLabels())
+
+	wf, err := workflows.Get(ctx, "app", meta.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, expected, wf.GetLabels())
+
+	list, err := scheduler.List(ctx, &pbSchedulerV2.SchedulerV2ListRequest{
+		Options: &pbSchedulerV2.SchedulerV2ListRequestOptions{Selectors: map[string]string{"environment": "prod", "tier": "x"}},
+	})
+	require.NoError(t, err)
+	require.Contains(t, list.GetReleases(), "app")
+}
+
 func Test_Workflow_Wait(t *testing.T) {
 	*features.SchedulerV2Workflow().EnabledPointer() = true
 	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })

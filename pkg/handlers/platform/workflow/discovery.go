@@ -171,13 +171,18 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 		}
 	}
 
+	// The labels of the release are copied, so the workflow can be selected by them as the release is
+	wfLabels := make(map[string]string, len(release.Labels)+1)
+	for k, v := range release.Labels {
+		wfLabels[k] = v
+	}
+	wfLabels[utilConstants.LabelArangoDBDeploymentName] = depl.GetName()
+
 	wf := &platformApi.ArangoPlatformWorkflow{
 		ObjectMeta: meta.ObjectMeta{
 			Name:      name,
 			Namespace: depl.GetNamespace(),
-			Labels: map[string]string{
-				utilConstants.LabelArangoDBDeploymentName: depl.GetName(),
-			},
+			Labels:    wfLabels,
 		},
 		Spec: spec,
 	}
