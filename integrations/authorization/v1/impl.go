@@ -113,13 +113,16 @@ func (i *implementation) Evaluate(ctx context.Context, request *pbAuthorizationV
 	resp, err := i.plugin.Evaluate(ctx, request)
 
 	pbImplAuthorizationV1Shared.LogDecision("Access evaluation", request, resp, err)
-	logger.
+	l := logger.
 		Str("user", request.GetUser()).
 		Str("action", request.GetAction()).
-		Str("resource", request.GetResource()).
-		Str("effect", resp.GetEffect().String()).
-		Err(err).
-		Debug("Access evaluated")
+		Str("resource", request.GetResource())
+	if err == nil {
+		// A failed evaluation has no response, and the effect of a missing response reads as a denial
+		l = l.Str("effect", resp.GetEffect().String())
+	}
+
+	l.Err(err).Debug("Access evaluated")
 	if err == nil && resp.GetEffect() != sidecarSvcAuthzTypes.Effect_Allow {
 		pbImplAuthorizationV1Shared.LogViolation(request, resp)
 	}
