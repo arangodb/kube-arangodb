@@ -410,6 +410,45 @@ func Test_Failures_Keys(t *testing.T) {
 	require.Equal(t, []string{"api-calls: Request failed", "violations: Request rejected"}, out.Events(t))
 }
 
+// Test_Failures_Names checks that the denied read of an object does not hide the denial of another one, and that a
+// read of a third object which succeeds is not reported as a recovery
+func Test_Failures_Names(t *testing.T) {
+	out := fipsLogger.Capture(t, true)
+
+	transport := Kubernetes(roundTripperFunc(func(req *goHttp.Request) (*goHttp.Response, error) {
+		if goStrings.HasSuffix(req.URL.Path, "/allowed") {
+			return &goHttp.Response{StatusCode: goHttp.StatusOK}, nil
+		}
+
+		return &goHttp.Response{StatusCode: goHttp.StatusForbidden}, nil
+	}))
+
+	read := func(name string) {
+		req, err := goHttp.NewRequestWithContext(t.Context(), goHttp.MethodGet, "https://kubernetes/api/v1/namespaces/ns/secrets/"+name, nil)
+		require.NoError(t, err)
+
+		_, _ = transport.RoundTrip(req)
+	}
+
+	for i := 0; i < 3; i++ {
+		read("first")
+		read("second")
+		read("allowed")
+	}
+
+	require.Equal(t, []string{
+		"api-calls: Request failed", "violations: Request rejected",
+		"api-calls: Request failed", "violations: Request rejected",
+	}, out.Events(t))
+
+	var names []any
+	for _, record := range out.Records(t) {
+		names = append(names, record["name"])
+	}
+
+	require.Equal(t, []any{"first", "first", "second", "second"}, names)
+}
+
 func Test_Failures_Limit(t *testing.T) {
 	var f failures
 

@@ -44,6 +44,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
@@ -121,7 +122,9 @@ func (c Config) renderSecurityEvents() ([]*pbEnvoyAccessLogV3.AccessLog, error) 
 			},
 		},
 	} {
-		accessLog, err := renderStdoutAccessLog(fmt.Sprintf("%s=%s %s", fipsLogger.Field, event.category.Classifier(), c.Options.GetAccessLogFormat()), event.filter)
+		// Always in the default format, also if the access log has its own: that one can write the query of the
+		// request, which carries the authorization code of the OpenID callback
+		accessLog, err := renderStdoutAccessLog(fmt.Sprintf("%s=%s %s\n", fipsLogger.Field, event.category.Classifier(), api.DeploymentSpecGatewayLogsAccessDefaultFormat), event.filter)
 		if err != nil {
 			return nil, err
 		}

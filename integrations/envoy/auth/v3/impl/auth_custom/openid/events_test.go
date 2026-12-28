@@ -374,3 +374,79 @@ func Test_ParseRequestPath(t *testing.T) {
 		require.EqualError(t, err, "Unable to parse request path", path)
 	}
 }
+
+func Test_ProviderError(t *testing.T) {
+	server := httptest.NewServer(goHttp.HandlerFunc(func(w goHttp.ResponseWriter, _ *goHttp.Request) {
+		w.WriteHeader(goHttp.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{"request": "secret-body"})
+	}))
+	defer server.Close()
+
+	closed := httptest.NewServer(goHttp.NotFoundHandler())
+	closed.Close()
+
+	provider := func(issuer string) platformAuthenticationApi.OpenID {
+		return platformAuthenticationApi.OpenID{
+			Provider: platformAuthenticationApi.OpenIDProvider{Issuer: util.NewType(issuer)},
+			Endpoint: "https://example.com",
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		config platformAuthenticationApi.OpenID
+		ctx    func(t *testing.T) context.Context
+		reason string
+	}{
+		"Response with the secret": {
+			config: provider(server.URL),
+			reason: "Provider configuration or discovery failed",
+		},
+		"Not reachable": {
+			config: provider(closed.URL + "/issuer?client=secret-body"),
+			reason: "Provider not reachable",
+		},
+		"Timeout": {
+			config: provider(server.URL),
+			ctx: func(t *testing.T) context.Context {
+				ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+				t.Cleanup(cancel)
+
+				return ctx
+			},
+			reason: "Provider discovery timed out",
+		},
+		"Cancelled": {
+			config: provider(server.URL),
+			ctx: func(t *testing.T) context.Context {
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+
+				return ctx
+			},
+			reason: "Provider discovery cancelled",
+		},
+		"Without the issuer": {
+			config: platformAuthenticationApi.OpenID{Endpoint: "https://example.com"},
+			reason: "Provider configuration or discovery failed",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.ctx != nil {
+				ctx = tc.ctx(t)
+			}
+
+			_, err := getOAuth2Config(ctx, tc.config)
+			require.EqualError(t, err, tc.reason)
+
+			_, err = getIDTokenVerifier(ctx, tc.config)
+			require.EqualError(t, err, tc.reason)
+		})
+	}
+
+	// The error of the discovery itself carries the response
+	config := provider(server.URL)
+
+	_, err := config.GetOAuth2Config(t.Context())
+	require.ErrorContains(t, err, "secret-body")
+}

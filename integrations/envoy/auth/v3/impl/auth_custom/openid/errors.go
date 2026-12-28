@@ -57,23 +57,41 @@ func tokenRequestError(err error) error {
 		return errors.Errorf("Token request rejected by the provider")
 	}
 
+	if reason := requestError("Token request", err); reason != nil {
+		return reason
+	}
+
+	return errors.Errorf("Invalid token response of the provider")
+}
+
+// providerError returns the reason the configuration of the provider is not available, out of a fixed set of texts.
+// The error itself is not logged: the discovery repeats in it the whole response of the provider.
+func providerError(err error) error {
+	if reason := requestError("Provider discovery", err); reason != nil {
+		return reason
+	}
+
+	return errors.Errorf("Provider configuration or discovery failed")
+}
+
+// requestError returns the reason of a request which did not get a response, nil if it got one
+func requestError(request string, err error) error {
 	if errors.Is(err, context.Canceled) {
-		return errors.Errorf("Token request cancelled")
+		return errors.Errorf("%s cancelled", request)
 	}
 
 	if errors.Is(err, context.DeadlineExceeded) {
-		return errors.Errorf("Token request timed out")
+		return errors.Errorf("%s timed out", request)
 	}
 
-	// The requests which did not get a response
 	var failed *url.Error
 	if errors.As(err, &failed) {
 		if failed.Timeout() {
-			return errors.Errorf("Token request timed out")
+			return errors.Errorf("%s timed out", request)
 		}
 
 		return errors.Errorf("Provider not reachable")
 	}
 
-	return errors.Errorf("Invalid token response of the provider")
+	return nil
 }

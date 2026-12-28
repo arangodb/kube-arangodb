@@ -122,6 +122,39 @@ func Test_gatewayConfigOptions_SecurityEvents(t *testing.T) {
 		require.False(t, options.GetAccessLog())
 		require.Equal(t, api.DeploymentSpecGatewayLogsAccessDefaultFormat+"\n", options.GetAccessLogFormat())
 	})
+
+	access := func(enabled bool) api.DeploymentSpec {
+		return api.DeploymentSpec{Gateway: &api.DeploymentSpecGateway{Logs: &api.DeploymentSpecGatewayLogs{
+			Access: &api.DeploymentSpecGatewayLogsAccess{
+				Enabled: util.NewType(enabled),
+				Format:  util.NewType("%REQ(:PATH)%"),
+			},
+		}}}
+	}
+
+	t.Run("Enabled with a format, without the access log", func(t *testing.T) {
+		fipsLogger.Capture(t, true)
+
+		options, err := gatewayConfigOptions(access(false))
+		require.NoError(t, err)
+
+		// The format belongs to the access log, which is not enabled
+		require.True(t, options.GetSecurityEvents())
+		require.False(t, options.GetAccessLog())
+		require.Nil(t, options.AccessLogFormat)
+		require.Equal(t, api.DeploymentSpecGatewayLogsAccessDefaultFormat+"\n", options.GetAccessLogFormat())
+	})
+
+	t.Run("Enabled with a format, with the access log", func(t *testing.T) {
+		fipsLogger.Capture(t, true)
+
+		options, err := gatewayConfigOptions(access(true))
+		require.NoError(t, err)
+
+		require.True(t, options.GetSecurityEvents())
+		require.True(t, options.GetAccessLog())
+		require.Equal(t, "%REQ(:PATH)%\n", options.GetAccessLogFormat())
+	})
 }
 
 func Test_gatewayConfigOptions_UpstreamTLS(t *testing.T) {

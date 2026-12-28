@@ -72,7 +72,7 @@ The gateway writes plain access log lines, not JSON. A line starts with the clas
 security-event=arango-security-event-api-calls ...
 ```
 
-The classifier of a gateway line is chosen by the response code: `arango-security-event-authentication` for `401`, `arango-security-event-violations` for `403` and `arango-security-event-api-calls` for all other codes. Each request is logged once. The lines are written also without `spec.gateway.logs.access.enabled`, and they use the format of `spec.gateway.logs.access.format` if it is set.
+The classifier of a gateway line is chosen by the response code: `arango-security-event-authentication` for `401`, `arango-security-event-violations` for `403` and `arango-security-event-api-calls` for all other codes. Each request is logged once. The lines are written also without `spec.gateway.logs.access.enabled`, and always in the default format of the access log, which does not write the query string: `spec.gateway.logs.access.format` does not apply to them.
 
 ## Select the records
 
@@ -236,6 +236,8 @@ A login or a session refresh which fails at the token endpoint of the OpenID pro
 | `Provider not reachable` | The connection to the provider failed |
 | `Invalid token response of the provider` | The provider answered, but not with a token |
 | `Session without a refresh token` | The session expired and the provider did not issue a refresh token for it |
+
+The same applies if the configuration of the provider cannot be loaded, for which the request ends with `Gateway request check failed`: the reason is `Provider discovery timed out`, `Provider discovery cancelled`, `Provider not reachable` or `Provider configuration or discovery failed`, and the response of the provider is not logged.
 
 ### Integration data
 

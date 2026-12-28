@@ -77,7 +77,9 @@ func classifyKubernetes(req *goHttp.Request) request {
 
 	r := request{
 		write: isWrite(req),
-		key:   goStrings.Join([]string{o.group, o.namespace, o.resource, o.subresource}, "/"),
+		// With the name: a read of an object which is denied must not hide the denial of the next one, nor be
+		// reported as recovered by a read of another object which succeeds
+		key: goStrings.Join([]string{o.group, o.namespace, o.resource, o.name, o.subresource}, "/"),
 		fields: func(l logging.Logger) logging.Logger {
 			return l.
 				Str("group", o.group).

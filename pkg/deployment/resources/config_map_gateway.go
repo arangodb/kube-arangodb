@@ -380,9 +380,9 @@ func gatewayConfigOptions(spec api.DeploymentSpec) (*gateway.ConfigOptions, erro
 		options.AccessLogFormat = util.NewType(access.GetFormat())
 	}
 
+	// The security events are written in the default format, so the format of the access log is not set for them
 	if fipsLogger.Enabled() {
 		options.SecurityEvents = util.NewType(true)
-		options.AccessLogFormat = util.NewType(spec.Gateway.GetLogs().GetAccess().GetFormat())
 	}
 
 	return options, nil

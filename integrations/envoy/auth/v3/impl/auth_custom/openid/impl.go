@@ -54,13 +54,9 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 	c := cache.NewConfigFile[platformAuthenticationApi.OpenID](configuration.Auth.Path, time.Minute)
 
 	i := &impl{
-		fileConfig: c,
-		oauth2Config: cache.NewHashedConfiguration(c, func(ctx context.Context, in platformAuthenticationApi.OpenID) (oauth2.Config, error) {
-			return in.GetOAuth2Config(ctx)
-		}),
-		verifier: cache.NewHashedConfiguration(c, func(ctx context.Context, in platformAuthenticationApi.OpenID) (*oidc.IDTokenVerifier, error) {
-			return in.GetIDTokenVerifier(ctx)
-		}),
+		fileConfig:   c,
+		oauth2Config: cache.NewHashedConfiguration(c, getOAuth2Config),
+		verifier:     cache.NewHashedConfiguration(c, getIDTokenVerifier),
 		client: cache.NewHashedConfiguration(c, func(ctx context.Context, in platformAuthenticationApi.OpenID) (*goHttp.Client, error) {
 			return in.HTTP.Client()
 		}),
@@ -99,6 +95,28 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 	})
 
 	return i, true, nil
+}
+
+// getOAuth2Config returns the configuration of the provider, which is discovered. Only the fixed reason of a failure
+// is returned, see providerError.
+func getOAuth2Config(ctx context.Context, in platformAuthenticationApi.OpenID) (oauth2.Config, error) {
+	cfg, err := in.GetOAuth2Config(ctx)
+	if err != nil {
+		return oauth2.Config{}, providerError(err)
+	}
+
+	return cfg, nil
+}
+
+// getIDTokenVerifier returns the verifier of the provider, which is discovered. Only the fixed reason of a failure
+// is returned, see providerError.
+func getIDTokenVerifier(ctx context.Context, in platformAuthenticationApi.OpenID) (*oidc.IDTokenVerifier, error) {
+	verifier, err := in.GetIDTokenVerifier(ctx)
+	if err != nil {
+		return nil, providerError(err)
+	}
+
+	return verifier, nil
 }
 
 type impl struct {

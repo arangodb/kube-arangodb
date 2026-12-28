@@ -208,7 +208,8 @@ func Test_GatewayConfig_SecurityEvents(t *testing.T) {
 				}
 			}
 
-			require.Equal(t, []string{"security-event=" + expected.Classifier() + " %RESPONSE_CODE%\n"}, formats, "code %d", code)
+			// In the default format, not in the one of the access log
+			require.Equal(t, []string{"security-event=" + expected.Classifier() + " " + api.DeploymentSpecGatewayLogsAccessDefaultFormat + "\n"}, formats, "code %d", code)
 		}
 	}
 }
