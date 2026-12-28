@@ -29,6 +29,7 @@ import (
 	sidecarSvcAuthzDefinition "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/definition"
 	"github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/pool"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
@@ -113,6 +114,7 @@ func (a *implementation) APIAssignGroupRole(ctx context.Context, request *sideca
 		return nil, status.Error(codes.Internal, err.Error())
 	} else {
 		identity := authenticator.GetIdentity(ctx)
+		fipsLogger.AccessControl().Str("targetGroup", request.GetGroup()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("Group role assigned")
 		logger.Str("targetGroup", request.GetGroup()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("Group role assigned")
 
 		return &sidecarSvcAuthzDefinition.AuthorizationAPIGroupRoleBindingResponse{
@@ -151,6 +153,7 @@ func (a *implementation) APIRemoveGroupRole(ctx context.Context, request *sideca
 		return nil, status.Error(codes.Internal, err.Error())
 	} else {
 		identity := authenticator.GetIdentity(ctx)
+		fipsLogger.AccessControl().Str("targetGroup", request.GetGroup()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("Group role removed")
 		logger.Str("targetGroup", request.GetGroup()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("Group role removed")
 
 		return &sidecarSvcAuthzDefinition.AuthorizationAPIGroupRoleBindingResponse{
@@ -205,6 +208,7 @@ func (a *implementation) APIReplaceGroupRoleScope(ctx context.Context, request *
 		return nil, status.Error(codes.Internal, err.Error())
 	} else {
 		identity := authenticator.GetIdentity(ctx)
+		fipsLogger.AccessControl().Str("targetGroup", request.GetGroup()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("Group role scope replaced")
 		logger.Str("targetGroup", request.GetGroup()).Str("role", request.GetRole()).Str("user", identity.GetUser()).Info("Group role scope replaced")
 
 		return &sidecarSvcAuthzDefinition.AuthorizationAPIGroupRoleBindingResponse{

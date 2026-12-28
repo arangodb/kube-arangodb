@@ -29,6 +29,7 @@ import (
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
 	sidecarSvcAuthzDefinition "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/definition"
 	"github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/pool"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
@@ -99,6 +100,7 @@ func (a *implementation) APIDeletePolicy(ctx context.Context, request *sidecarSv
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
+	fipsLogger.AccessControl().Str("policy", request.GetName()).Str("user", identity.GetUser()).Info("Policy deleted")
 	logger.Str("policy", request.GetName()).Str("user", identity.GetUser()).Info("Policy deleted")
 
 	return &sidecarSvcAuthzDefinition.AuthorizationAPIPolicyResponse{
@@ -136,6 +138,7 @@ func (a *implementation) APICreatePolicy(ctx context.Context, request *sidecarSv
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
+	fipsLogger.AccessControl().Str("policy", request.GetName()).Str("user", identity.GetUser()).Info("Policy created")
 	logger.Str("policy", request.GetName()).Str("user", identity.GetUser()).Info("Policy created")
 
 	return &sidecarSvcAuthzDefinition.AuthorizationAPIPolicyResponse{
@@ -182,6 +185,7 @@ func (a *implementation) APIUpdatePolicy(ctx context.Context, request *sidecarSv
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
+	fipsLogger.AccessControl().Str("policy", request.GetName()).Str("user", identity.GetUser()).Info("Policy updated")
 	logger.Str("policy", request.GetName()).Str("user", identity.GetUser()).Info("Policy updated")
 
 	return &sidecarSvcAuthzDefinition.AuthorizationAPIPolicyResponse{

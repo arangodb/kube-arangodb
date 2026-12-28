@@ -110,7 +110,14 @@ func (i *implementation) Evaluate(ctx context.Context, request *pbAuthorizationV
 		return nil, err
 	}
 
-	return i.plugin.Evaluate(ctx, request)
+	resp, err := i.plugin.Evaluate(ctx, request)
+
+	pbImplAuthorizationV1Shared.LogDecision("Access evaluation", request, resp, err)
+	if err == nil && resp.GetEffect() != sidecarSvcAuthzTypes.Effect_Allow {
+		pbImplAuthorizationV1Shared.LogViolation(request, resp)
+	}
+
+	return resp, err
 }
 
 // refreshIfRequested re-pulls the authorization pools from the store before evaluating when the caller
