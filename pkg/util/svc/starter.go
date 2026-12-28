@@ -30,7 +30,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 
@@ -293,7 +292,7 @@ func newServiceStarter(ctx context.Context, service *service, health Health) Ser
 	if gateway := service.cfg.Gateway; gateway != nil && gateway.Address != "" {
 		logger.Str("address", service.cfg.Gateway.Address).Info("Starting HTTP Listener")
 
-		mux := runtime.NewServeMux(gateway.MuxExtensions...)
+		mux := gateway.newServeMux()
 
 		for _, handler := range service.handlers {
 			if h, ok := handler.(HandlerGateway); ok {
@@ -327,7 +326,7 @@ func newServiceStarter(ctx context.Context, service *service, health Health) Ser
 	if gateway := service.cfg.Gateway; gateway != nil && gateway.ExternalAddress != "" {
 		logger.Str("address", gateway.ExternalAddress).Info("Starting External HTTP Listener")
 
-		mux := runtime.NewServeMux(gateway.MuxExtensions...)
+		mux := gateway.newServeMux()
 
 		for _, handler := range service.handlers {
 			if h, ok := handler.(HandlerGateway); ok {
@@ -367,7 +366,7 @@ func newServiceStarter(ctx context.Context, service *service, health Health) Ser
 			return serviceError{err}
 		}
 
-		mux := runtime.NewServeMux(gateway.MuxExtensions...)
+		mux := gateway.newServeMux()
 
 		for _, handler := range service.handlers {
 			if h, ok := handler.(HandlerGateway); ok {
