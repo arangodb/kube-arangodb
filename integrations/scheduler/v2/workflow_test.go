@@ -460,11 +460,13 @@ func Test_Workflow_Wait(t *testing.T) {
 			resp, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: name, Chart: "chart", Options: options})
 			require.NoError(t, err)
 			require.Equal(t, pending, resp.GetRelease().GetInfo().GetStatus())
+			require.Equal(t, workflowPendingDescription, resp.GetRelease().GetInfo().GetDescription())
 			require.Zero(t, resp.GetRelease().GetVersion())
 
 			status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: name})
 			require.NoError(t, err)
 			require.Equal(t, pending, status.GetRelease().GetInfo().GetStatus())
+			require.Equal(t, workflowPendingDescription, status.GetRelease().GetInfo().GetDescription())
 
 			list, err := scheduler.List(ctx, &pbSchedulerV2.SchedulerV2ListRequest{})
 			require.NoError(t, err)

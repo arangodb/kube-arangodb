@@ -488,6 +488,9 @@ func mergeWorkflowValues(in [][]byte) (sharedApi.Any, error) {
 	return sharedApi.Any(values), nil
 }
 
+// workflowPendingDescription is the description of the release until the operator describes it
+const workflowPendingDescription = "Waiting for the operator"
+
 func newChartReleaseFromWorkflow(in *platformApi.ArangoPlatformWorkflow) *pbSchedulerV2.SchedulerV2Release {
 	if in == nil {
 		return nil
@@ -512,7 +515,8 @@ func newChartReleaseFromWorkflow(in *platformApi.ArangoPlatformWorkflow) *pbSche
 	} else {
 		// The operator did not describe a release yet
 		rel.Info = &pbSchedulerV2.SchedulerV2ReleaseInfo{
-			Status: pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_PENDINGINSTALL,
+			Status:      pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_PENDINGINSTALL,
+			Description: workflowPendingDescription,
 		}
 	}
 
