@@ -335,7 +335,7 @@ func (h *handler) HandleDeployment(ctx context.Context, item operation.Item, ext
 // HandleDiscovery reflects an existing Helm release (installed out-of-band, e.g. by the SchedulerV2
 // sidecar) into the workflow status without owning its lifecycle. Used when the workflow has no Chart.
 func (h *handler) HandleDiscovery(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment) (bool, error) {
-	release, err := h.helm.Status(ctx, extension.GetName())
+	release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
 	if err != nil {
 		return false, err
 	}
@@ -581,7 +581,7 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
 	expectedChecksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, status.Values.SHA256())
 
-	release, err := h.helm.Status(ctx, extension.Name)
+	release, err := h.helm.Status(ctx, extension.Name, helm.WithoutResources)
 	if err != nil {
 		return false, err
 	}

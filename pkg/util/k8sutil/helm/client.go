@@ -103,6 +103,11 @@ func (c *client) Namespace() string {
 	return c.cfg.Namespace
 }
 
+// WithoutResources makes Status return just the release recorded by Helm, without reading its resources from the cluster
+func WithoutResources(in *action.Status) {
+	in.ShowResources = false
+}
+
 func (c *client) Status(ctx context.Context, name string, mods ...util.Mod[action.Status]) (*Release, error) {
 	act := action.NewStatus(c.helm)
 
