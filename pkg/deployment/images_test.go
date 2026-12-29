@@ -381,7 +381,8 @@ func TestEnsureImages(t *testing.T) {
 			Before: func(t *testing.T, deployment *Deployment) {
 				pod := core.Pod{
 					ObjectMeta: meta.ObjectMeta{
-						Name: k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						Name:              k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						CreationTimestamp: meta.Now(),
 					},
 					Status: core.PodStatus{
 						Conditions: []core.PodCondition{
@@ -410,7 +411,8 @@ func TestEnsureImages(t *testing.T) {
 			Before: func(t *testing.T, deployment *Deployment) {
 				pod := core.Pod{
 					ObjectMeta: meta.ObjectMeta{
-						Name: k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						Name:              k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						CreationTimestamp: meta.Now(),
 					},
 					Status: core.PodStatus{
 						Conditions: []core.PodCondition{
@@ -440,7 +442,8 @@ func TestEnsureImages(t *testing.T) {
 			Before: func(t *testing.T, deployment *Deployment) {
 				pod := core.Pod{
 					ObjectMeta: meta.ObjectMeta{
-						Name: k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						Name:              k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						CreationTimestamp: meta.Now(),
 					},
 					Status: core.PodStatus{
 						Conditions: []core.PodCondition{
@@ -460,6 +463,100 @@ func TestEnsureImages(t *testing.T) {
 			After: func(t *testing.T, deployment *Deployment) {
 				pods := deployment.GetCachedStatus().Pod().V1().ListSimple()
 				require.Len(t, pods, 1)
+			},
+		},
+		{
+			Name: "Image is being updated in not ready phase for too long",
+			ArangoDeployment: &api.ArangoDeployment{
+				Spec: api.DeploymentSpec{
+					Image: util.NewType[string](testNewImage),
+				},
+			},
+			RetrySoon: true,
+			Before: func(t *testing.T, deployment *Deployment) {
+				pod := core.Pod{
+					ObjectMeta: meta.ObjectMeta{
+						Name:              k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						CreationTimestamp: meta.NewTime(time.Now().Add(-imageIDPodMaxAge)),
+					},
+					Status: core.PodStatus{
+						Conditions: []core.PodCondition{
+							{
+								Type: core.PodScheduled,
+							},
+						},
+					},
+				}
+				_, err := deployment.PodsModInterface().Create(context.Background(), &pod, meta.CreateOptions{})
+				require.NoError(t, err)
+			},
+			After: func(t *testing.T, deployment *Deployment) {
+				pods := deployment.GetCachedStatus().Pod().V1().ListSimple()
+				require.Len(t, pods, 0)
+			},
+		},
+		{
+			Name: "Image is being updated in not ready phase just before the limit",
+			ArangoDeployment: &api.ArangoDeployment{
+				Spec: api.DeploymentSpec{
+					Image: util.NewType[string](testNewImage),
+				},
+			},
+			RetrySoon: true,
+			Before: func(t *testing.T, deployment *Deployment) {
+				pod := core.Pod{
+					ObjectMeta: meta.ObjectMeta{
+						Name:              k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						CreationTimestamp: meta.NewTime(time.Now().Add(-imageIDPodMaxAge + time.Minute)),
+					},
+					Status: core.PodStatus{
+						Conditions: []core.PodCondition{
+							{
+								Type: core.PodScheduled,
+							},
+						},
+					},
+				}
+				_, err := deployment.PodsModInterface().Create(context.Background(), &pod, meta.CreateOptions{})
+				require.NoError(t, err)
+			},
+			After: func(t *testing.T, deployment *Deployment) {
+				pods := deployment.GetCachedStatus().Pod().V1().ListSimple()
+				require.Len(t, pods, 1)
+			},
+		},
+		{
+			Name: "Can not get API version of arnagod for too long",
+			ArangoDeployment: &api.ArangoDeployment{
+				Spec: api.DeploymentSpec{
+					Image: util.NewType[string](testNewImage),
+				},
+			},
+			RetrySoon: true,
+			Before: func(t *testing.T, deployment *Deployment) {
+				pod := core.Pod{
+					ObjectMeta: meta.ObjectMeta{
+						Name:              k8sutil.CreatePodName(testDeploymentName, api.ServerGroupImageDiscovery.AsRole(), id, ""),
+						CreationTimestamp: meta.NewTime(time.Now().Add(-imageIDPodMaxAge)),
+					},
+					Status: core.PodStatus{
+						Conditions: []core.PodCondition{
+							{
+								Type:   core.PodReady,
+								Status: core.ConditionTrue,
+							},
+						},
+						ContainerStatuses: []core.ContainerStatus{
+							{},
+						},
+					},
+				}
+				_, err := deployment.PodsModInterface().Create(context.Background(), &pod, meta.CreateOptions{})
+				require.NoError(t, err)
+			},
+			After: func(t *testing.T, deployment *Deployment) {
+				pods := deployment.GetCachedStatus().Pod().V1().ListSimple()
+				require.Len(t, pods, 0)
 			},
 		},
 	}
