@@ -48,6 +48,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/platform/labels"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/patcher"
 )
@@ -150,7 +151,9 @@ func (h *handler) finalizer(ctx context.Context, extension *platformApi.ArangoPl
 	for _, finalizer := range extension.GetFinalizers() {
 		switch finalizer {
 		case platformApi.FinalizerArangoPlatformWorkflowRelease:
-			if uninstallsRelease(extension) {
+			// The status has the release only if the workflow installed it, or if the discovery found it. Another
+			// release of this name is left in place.
+			if extension.Status.Release != nil {
 				if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
 					in.IgnoreNotFound = true
 					in.Wait = true
@@ -165,16 +168,6 @@ func (h *handler) finalizer(ctx context.Context, extension *platformApi.ArangoPl
 	}
 
 	return "", nil
-}
-
-// uninstallsRelease tells if the Helm release is uninstalled with the workflow. The release of a workflow with a chart
-// is, once the workflow installed or upgraded it, which sets the hash of the applied configuration. A release which
-// existed before is left in place until then, e.g. if the configuration of the workflow was never valid. A workflow
-// without a chart never has the hash, and its removal removes the release it discovered (see HandleDiscovery).
-func uninstallsRelease(extension *platformApi.ArangoPlatformWorkflow) bool {
-	release := extension.Status.Release
-
-	return release != nil && (extension.Spec.Chart == nil || release.Hash != "")
 }
 
 func (h *handler) Timeout() time.Duration {
@@ -594,6 +587,13 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 	return false, nil
 }
 
+// errReleaseExists is returned if the name of the workflow is used by a release which is not in its status. The status
+// is set by the install, or by the discovery for a release which existed before (see discover). As the install of Helm,
+// the workflow does not take over any other release.
+func errReleaseExists(name string) error {
+	return errors.Errorf("cannot re-use a name that is still in use: release %s already exists and does not belong to the workflow", name)
+}
+
 // HandleConfiguration runs the dry run of the release with the accepted chart and the merged values, and reflects
 // the outcome in the ConfigurationValid condition. The release is not installed or upgraded while the configuration is
 // invalid. The valid configuration is checked again only if the chart or the values changed, the invalid one also once
@@ -620,6 +620,16 @@ func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, 
 	release, err := h.helm.Status(ctx, extension.GetName())
 	if err != nil {
 		return false, err
+	}
+
+	if release != nil && status.Release == nil {
+		err := errReleaseExists(extension.GetName())
+
+		logger.WrapObj(item).Err(err).Warn("Release already exists")
+
+		updateFailedCondition(&status.Conditions, platformApi.ConfigurationValidCondition, "Release already exists", err, checksum, revision)
+
+		return true, operator.Reconcile("Condition Changed")
 	}
 
 	if _, err := h.helm.Install(ctx, helm.Chart(status.ChartInfo.Definition), helm.Values(status.Values), func(in *action.Install) {
@@ -714,6 +724,15 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		h.eventRecorder.Normal(extension, "Release Installed", "Release installed with version %d on chart %s (%s)", status.Release.Version, status.ChartInfo.Details.Name, status.ChartInfo.Details.Version)
 
 		return true, operator.Reconcile("Release Installed")
+	} else if status.Release == nil {
+		// The release was installed after the check of the configuration
+		err := errReleaseExists(extension.GetName())
+
+		logger.WrapObj(item).Err(err).Warn("Release already exists")
+
+		updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release already exists", err, expectedChecksum, revision)
+
+		return true, operator.Reconcile("Condition Changed")
 	} else if !labels.IsPlatformManaged(release) {
 		return false, operator.Stop("Release already installed")
 	}
@@ -749,21 +768,13 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		return true, operator.Reconcile("Recovered pending release")
 	}
 
-	if status.Release == nil || status.Release.Version != release.Version {
+	if status.Release.Version != release.Version {
 		logger.WrapObj(item).Info("Fetch Helm Release Info")
 
 		// Keep the hash of the configuration which was applied the last time: a new version of the release does not
 		// mean that the current one is applied, as Helm creates a version also when it rolls a failed upgrade back.
-		//
-		// Without a release in the status we are seeing it for the first time. The status is populated at install
-		// time, so the release existed before. It has no hash, so the upgrade below runs once and converges it to the
-		// desired chart and values.
-		var hash string
-		if status.Release != nil {
-			hash = status.Release.Hash
-		}
-
-		status.Release = extractReleaseStatus(release, hash)
+		// A discovered release has no hash, so the upgrade below converges it to the desired chart and values.
+		status.Release = extractReleaseStatus(release, status.Release.Hash)
 
 		return true, operator.Reconcile("Release Fetched")
 	}

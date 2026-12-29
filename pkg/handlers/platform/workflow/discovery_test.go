@@ -23,13 +23,18 @@ package workflow
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+	helmRelease "helm.sh/helm/v3/pkg/release"
+	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
+	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
@@ -145,6 +150,68 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, wf.Spec.Chart)
 		require.Equal(t, "gral", wf.Spec.Chart.GetName())
+
+		// The release belongs to the workflow, and is upgraded as it has no hash
+		require.NotNil(t, wf.Status.Release)
+		require.Equal(t, "app", wf.Status.Release.Name)
+		require.Empty(t, wf.Status.Release.Hash)
+	})
+
+	t.Run("Pending release without a workflow is not discovered", func(t *testing.T) {
+		h := newHandler()
+
+		r := release("app", "")
+		r.Info.Status = helmRelease.StatusPendingInstall
+		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, r))
+
+		_, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+		require.True(t, apiErrors.IsNotFound(err))
+	})
+
+	t.Run("Release in the status of an existing workflow", func(t *testing.T) {
+		known := &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 7, Hash: "hash"}
+
+		for name, tc := range map[string]struct {
+			deployment string
+			created    time.Time
+			deleted    bool
+			release    *platformApi.ArangoPlatformWorkflowStatusRelease
+
+			expected *platformApi.ArangoPlatformWorkflowStatusRelease
+		}{
+			"Missing": {
+				deployment: "depl-a",
+				created:    time.Now().Add(-discoveryWorkflowAge),
+				expected:   &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app"},
+			},
+			"Known":                     {deployment: "depl-a", release: known, expected: known},
+			"Workflow was just created": {deployment: "depl-a", created: time.Now()},
+			"Workflow is being removed": {deployment: "depl-a", deleted: true},
+			"Another deployment":        {deployment: "depl-b"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				h := newHandler()
+
+				wf := &platformApi.ArangoPlatformWorkflow{
+					ObjectMeta: meta.ObjectMeta{Name: "app", Namespace: ns, CreationTimestamp: meta.NewTime(tc.created)},
+					Spec:       platformApi.ArangoPlatformWorkflowSpec{Deployment: &sharedApi.Object{Name: tc.deployment}},
+					Status:     platformApi.ArangoPlatformWorkflowStatus{Release: tc.release},
+				}
+				if tc.deleted {
+					wf.DeletionTimestamp = util.NewType(meta.Now())
+					wf.Finalizers = []string{platformApi.FinalizerArangoPlatformWorkflowRelease}
+				}
+
+				_, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Create(context.Background(), wf, meta.CreateOptions{})
+				require.NoError(t, err)
+
+				require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, release("app", "")))
+
+				wf, err = h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+				require.NoError(t, err)
+				require.Equal(t, tc.expected, wf.Status.Release)
+			})
+		}
 	})
 
 	t.Run("Existing workflow is left untouched", func(t *testing.T) {

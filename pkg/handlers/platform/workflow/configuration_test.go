@@ -204,9 +204,20 @@ func Test_HandleConfiguration(t *testing.T) {
 		require.False(t, run(t, true, true).IsTrue())
 	})
 
+	t.Run("Existing release which does not belong to the workflow", func(t *testing.T) {
+		c.err = nil
+		c.release = &helm.Release{Name: "app"}
+		elapse(retryInterval)
+
+		condition := run(t, false, true)
+		require.False(t, condition.IsTrue())
+		require.Contains(t, condition.Message, "cannot re-use a name that is still in use")
+	})
+
 	t.Run("Existing release is rendered as an upgrade", func(t *testing.T) {
 		c.err = nil
 		c.release = &helm.Release{Name: "app"}
+		status.Release = &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app"}
 		elapse(retryInterval)
 
 		require.True(t, run(t, true, true).IsTrue())
@@ -599,44 +610,98 @@ func Test_Handle_Uninstall(t *testing.T) {
 		require.False(t, remove(t, e, c, wf))
 	})
 
-	t.Run("Existing release, the configuration is invalid", func(t *testing.T) {
-		c := &helmInstalls{release: existing()}
-		e := newWorkflowEnv(t, c)
+	for name, values := range map[string]string{
+		"invalid": `{}`,
+		"valid":   `{"database":"a"}`,
+	} {
+		t.Run("Existing release, the configuration is "+name, func(t *testing.T) {
+			c := &helmInstalls{release: existing()}
+			e := newWorkflowEnv(t, c)
+			e.update(t, values)
 
-		wf := e.reconcile(t)
-		require.False(t, wf.Status.Conditions.IsTrue(platformApi.ConfigurationValidCondition))
-		require.False(t, remove(t, e, c, wf))
-		require.Equal(t, existing(), c.release)
-	})
+			wf := e.reconcile(t)
 
-	t.Run("Existing release, the upgrade fails", func(t *testing.T) {
-		c := &helmInstalls{release: existing(), err: errors.Errorf("upgrade is forbidden")}
+			condition, ok := wf.Status.Conditions.Get(platformApi.ConfigurationValidCondition)
+			require.True(t, ok)
+			require.False(t, condition.IsTrue())
+			require.Contains(t, condition.Message, "cannot re-use a name that is still in use")
+
+			// The release is not touched
+			require.Nil(t, wf.Status.Release)
+			require.Zero(t, c.installs+c.upgrades)
+			require.False(t, remove(t, e, c, wf))
+			require.Equal(t, existing(), c.release)
+		})
+	}
+
+	t.Run("Existing release, installed after the check of the configuration", func(t *testing.T) {
+		c := &helmInstalls{err: errors.Errorf("install is forbidden")}
 		e := newWorkflowEnv(t, c)
 		e.update(t, `{"database":"a"}`)
 
 		wf := e.reconcile(t)
-		require.NotZero(t, c.upgrades)
-		require.False(t, remove(t, e, c, wf))
-		require.NotNil(t, c.release)
+		require.True(t, wf.Status.Conditions.IsTrue(platformApi.ConfigurationValidCondition))
+		require.Equal(t, 1, c.installs)
 
-		// Once the workflow upgrades the release, it is uninstalled together with it
+		c.err = nil
+		c.release = existing()
+		e.elapse(t, platformApi.InstalledCondition)
+
+		wf = e.reconcile(t)
+
+		condition, ok := wf.Status.Conditions.Get(platformApi.InstalledCondition)
+		require.True(t, ok)
+		require.False(t, condition.IsTrue())
+		require.Contains(t, condition.Message, "cannot re-use a name that is still in use")
+
+		require.Zero(t, c.upgrades)
+		require.False(t, remove(t, e, c, wf))
+	})
+
+	t.Run("Existing release, set by the discovery", func(t *testing.T) {
+		c := &helmInstalls{release: existing(), err: errors.Errorf("upgrade is forbidden")}
+		e := newWorkflowEnv(t, c)
+		e.update(t, `{"database":"a"}`)
+
+		require.Nil(t, e.reconcile(t).Status.Release)
+
+		require.NoError(t, e.h.ensureDiscoveredWorkflow(t.Context(), &api.ArangoDeployment{
+			ObjectMeta: meta.ObjectMeta{Name: "deployment", Namespace: "test"},
+		}, c.release))
+		e.elapse(t, platformApi.ConfigurationValidCondition)
+
+		// The release is rolled back if the upgrade fails, and still belongs to the workflow
+		wf := e.reconcile(t)
+		require.Equal(t, 1, c.upgrades)
+		require.NotNil(t, wf.Status.Release)
+		require.Empty(t, wf.Status.Release.Hash)
+
 		c.err = nil
 		e.elapse(t, platformApi.InstalledCondition)
 
 		wf = e.reconcile(t)
+		require.Equal(t, 2, c.upgrades)
+		require.True(t, wf.Status.Conditions.IsTrue(platformApi.ReadyCondition))
+		require.NotEmpty(t, wf.Status.Release.Hash)
 		require.True(t, remove(t, e, c, wf))
 	})
 
-	t.Run("Existing release which is not managed", func(t *testing.T) {
+	t.Run("Interrupted install, set by the discovery", func(t *testing.T) {
 		release := existing()
-		release.Labels = nil
+		release.Info.Status = helmRelease.StatusPendingInstall
 
 		c := &helmInstalls{release: release}
 		e := newWorkflowEnv(t, c)
 		e.update(t, `{"database":"a"}`)
 
+		require.NoError(t, e.h.ensureDiscoveredWorkflow(t.Context(), &api.ArangoDeployment{
+			ObjectMeta: meta.ObjectMeta{Name: "deployment", Namespace: "test"},
+		}, release))
+
 		wf := e.reconcile(t)
-		require.False(t, remove(t, e, c, wf))
+		require.Equal(t, 1, c.uninstalls)
+		require.Equal(t, 1, c.installs)
+		require.True(t, wf.Status.Conditions.IsTrue(platformApi.ReadyCondition))
 	})
 
 	t.Run("Discovered without a chart", func(t *testing.T) {

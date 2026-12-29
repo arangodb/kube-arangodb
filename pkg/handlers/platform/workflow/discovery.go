@@ -25,10 +25,12 @@ import (
 	"time"
 
 	"helm.sh/helm/v3/pkg/action"
+	helmRelease "helm.sh/helm/v3/pkg/release"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
+	"k8s.io/client-go/util/retry"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
@@ -43,6 +45,10 @@ import (
 // discoveryInterval is how often the operator scans for platform service Helm releases that have no
 // owning ArangoPlatformWorkflow yet. Mirrors the ArangoBackup discovery loop.
 const discoveryInterval = 2 * time.Minute
+
+// discoveryWorkflowAge is the age from which the discovery sets a release in the status of an existing workflow. The
+// calls of the SchedulerV2 remove their workflow if it is refused, which must not uninstall the release of its name.
+const discoveryWorkflowAge = time.Minute
 
 // platformValuesKey is the top-level values key the operator injects into a managed release (the
 // `arangodb_platform` section, see types.Service). It is stripped from discovered values so the workflow
@@ -77,8 +83,8 @@ func (h *handler) runDiscovery(stopCh <-chan struct{}) {
 }
 
 // discover scans every ArangoDeployment in the operator namespace for platform service Helm releases and
-// creates a chart-less ArangoPlatformWorkflow for each release that is not yet owned by one. The reconcile
-// handler then adopts the release and reflects it in the workflow status.
+// creates an ArangoPlatformWorkflow for each release that is not yet owned by one. The release is set in the status of
+// the workflow, as the reconcile handler does not take over a release which is not there.
 func (h *handler) discover(ctx context.Context) error {
 	ns := h.operator.Namespace()
 
@@ -99,6 +105,8 @@ func (h *handler) discover(ctx context.Context) error {
 func (h *handler) discoverDeployment(ctx context.Context, depl *api.ArangoDeployment) error {
 	releases, err := h.helm.List(ctx, func(in *action.List) {
 		in.Selector = discoverySelector(depl.GetName())
+		// An interrupted install or upgrade leaves a pending release
+		in.StateMask = action.ListDeployed | action.ListFailed | action.ListPendingInstall | action.ListPendingUpgrade | action.ListPendingRollback
 	})
 	if err != nil {
 		return err
@@ -139,11 +147,22 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 	// workflow name.
 	name := release.Name
 
-	if _, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Get(ctx, name, meta.GetOptions{}); err == nil {
-		// Already owned by a workflow.
-		return nil
+	if wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Get(ctx, name, meta.GetOptions{}); err == nil {
+		// Already owned by a workflow. Its status misses the release if it was not saved, e.g. if the operator was
+		// restarted during the install.
+		if wf.Spec.Deployment.GetName() != depl.GetName() || time.Since(wf.GetCreationTimestamp().Time) < discoveryWorkflowAge {
+			return nil
+		}
+
+		return h.setDiscoveredRelease(ctx, wf, release)
 	} else if !apiErrors.IsNotFound(err) {
 		return err
+	}
+
+	switch release.Info.Status {
+	case helmRelease.StatusPendingInstall, helmRelease.StatusPendingUpgrade, helmRelease.StatusPendingRollback:
+		// Another operation is in progress
+		return nil
 	}
 
 	spec := platformApi.ArangoPlatformWorkflowSpec{
@@ -187,7 +206,8 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 		Spec: spec,
 	}
 
-	if _, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Create(ctx, wf, meta.CreateOptions{}); err != nil {
+	wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Create(ctx, wf, meta.CreateOptions{})
+	if err != nil {
 		if apiErrors.IsAlreadyExists(err) {
 			return nil
 		}
@@ -196,7 +216,34 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 
 	logger.Str("workflow", name).Str("deployment", depl.GetName()).Info("Discovered ArangoPlatformWorkflow from Helm release")
 
-	return nil
+	return h.setDiscoveredRelease(ctx, wf, release)
+}
+
+// setDiscoveredRelease sets the release in the status of the workflow if it is not there, so the workflow takes it over.
+// If the handler replaces the status at the same time, the release is set by the next discovery.
+func (h *handler) setDiscoveredRelease(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, release *helm.Release) error {
+	client := h.client.PlatformV1().ArangoPlatformWorkflows(wf.GetNamespace())
+
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		current, err := client.Get(ctx, wf.GetName(), meta.GetOptions{})
+		if err != nil {
+			return err
+		}
+
+		if current.GetUID() != wf.GetUID() || current.GetDeletionTimestamp() != nil || current.Status.Release != nil {
+			return nil
+		}
+
+		current.Status.Release = extractReleaseStatus(release, "")
+
+		_, err = client.UpdateStatus(ctx, current, meta.UpdateOptions{})
+		return err
+	})
+	if apiErrors.IsNotFound(err) {
+		return nil
+	}
+
+	return err
 }
 
 // discoverReleaseValues returns the release's user-provided values with the operator-injected platform

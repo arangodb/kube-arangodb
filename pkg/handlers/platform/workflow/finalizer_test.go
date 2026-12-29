@@ -54,9 +54,7 @@ func (h *helmReleases) Uninstall(_ context.Context, name string, _ ...util.Mod[a
 }
 
 func Test_Finalizer(t *testing.T) {
-	release := func(hash string) *platformApi.ArangoPlatformWorkflowStatusRelease {
-		return &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 1, Hash: hash}
-	}
+	release := &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 1}
 
 	for name, tc := range map[string]struct {
 		chart   *sharedApi.Object
@@ -64,23 +62,19 @@ func Test_Finalizer(t *testing.T) {
 
 		uninstalled bool
 	}{
-		"With a chart, applied": {
+		"With a chart": {
 			chart:       &sharedApi.Object{Name: "chart"},
-			release:     release("hash"),
+			release:     release,
 			uninstalled: true,
 		},
-		"With a chart, the release existed before and was not upgraded": {
-			chart:   &sharedApi.Object{Name: "chart"},
-			release: release(""),
-		},
-		"With a chart, never installed": {
+		"With a chart, without the release": {
 			chart: &sharedApi.Object{Name: "chart"},
 		},
-		"Discovered": {
-			release:     release(""),
+		"Without a chart": {
+			release:     release,
 			uninstalled: true,
 		},
-		"Discovered, without the release": {},
+		"Without a chart and the release": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := &helmReleases{}
