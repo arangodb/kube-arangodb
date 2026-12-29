@@ -54,6 +54,10 @@ import (
 
 var logger = logging.Global().RegisterAndGetLogger("platform-workflow-operator", logging.Info)
 
+// retryInterval is the minimal interval between the attempts of a failed dry run, install or upgrade of the same chart
+// and values
+const retryInterval = 15 * time.Second
+
 type handler struct {
 	client     arangoClientSet.Interface
 	kubeClient kubernetes.Interface
@@ -612,9 +616,10 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 }
 
 // HandleConfiguration runs the dry run of the release with the accepted chart and the merged values, and reflects
-// the outcome in the ConfigurationValid condition. The valid configuration is checked again only if the chart or the
-// values changed, the invalid one is checked every time. The revision tells for which specification of the workflow the
-// condition was evaluated.
+// the outcome in the ConfigurationValid condition. The release is not installed or upgraded while the configuration is
+// invalid. The valid configuration is checked again only if the chart or the values changed, the invalid one also once
+// retryInterval passed. The revision tells for which specification of the workflow the condition was
+// evaluated.
 func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
 	checksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, status.Values.SHA256())
 	revision := operator.NewObjectRevision(extension).Revision()
@@ -627,6 +632,10 @@ func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, 
 		}
 
 		return false, nil
+	}
+
+	if waitForRetry(status.Conditions, platformApi.ConfigurationValidCondition, checksum, revision) {
+		return false, operator.Stop("Configuration is invalid")
 	}
 
 	release, err := h.helm.Status(ctx, extension.GetName())
@@ -644,16 +653,9 @@ func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, 
 		// Render an existing release as an upgrade. The upgrade action refuses the dry run of a pending release
 		in.IsUpgrade = release != nil
 	}); err != nil {
-		message := err.Error()
-
-		// The order of the schema validation errors is random, do not update the condition if only the order differs
-		if current.Hash == checksum && ptr.Equal(current.Revision, revision) && equalLines(current.Message, message) {
-			return false, nil
-		}
-
 		logger.WrapObj(item).Err(err).Warn("Configuration is invalid")
 
-		status.Conditions.UpdateWithHashAndRevision(platformApi.ConfigurationValidCondition, false, "Configuration is invalid", message, checksum, revision)
+		updateFailedCondition(&status.Conditions, platformApi.ConfigurationValidCondition, "Configuration is invalid", err, checksum, revision)
 
 		return true, operator.Reconcile("Condition Changed")
 	}
@@ -661,6 +663,27 @@ func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, 
 	status.Conditions.UpdateWithHashAndRevision(platformApi.ConfigurationValidCondition, true, "Configuration is valid", "Configuration is valid", checksum, revision)
 
 	return true, operator.Reconcile("Condition Changed")
+}
+
+// waitForRetry tells if the condition failed for the same checksum and revision within the retryInterval
+func waitForRetry(conditions sharedApi.ConditionList, condition sharedApi.ConditionType, checksum string, revision *int64) bool {
+	c, ok := conditions.Get(condition)
+
+	return ok && !c.IsTrue() && c.Hash == checksum && ptr.Equal(c.Revision, revision) && time.Since(c.LastUpdateTime.Time) < retryInterval
+}
+
+// updateFailedCondition sets the condition to false with the error as the message, and starts the next retryInterval
+func updateFailedCondition(conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, reason string, err error, checksum string, revision *int64) {
+	message := err.Error()
+
+	// The order of the schema validation errors is random, keep the message if only the order differs
+	if c, ok := conditions.Get(condition); ok && equalLines(c.Message, message) {
+		message = c.Message
+	}
+
+	if !conditions.UpdateWithHashAndRevision(condition, false, reason, message, checksum, revision) {
+		conditions.Touch(condition)
+	}
 }
 
 // equalLines checks if both messages have the same lines, in any order
@@ -673,8 +696,16 @@ func equalLines(a, b string) bool {
 	return slices.Equal(al, bl)
 }
 
+// HandleRelease installs and upgrades the release, and reflects the outcome in the Installed condition. A failed
+// install or upgrade is repeated once retryInterval passed, or if the workflow, the chart or the values changed. A failed
+// install is uninstalled, so it does not leave a part of its resources.
 func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
 	expectedChecksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, status.Values.SHA256())
+	revision := operator.NewObjectRevision(extension).Revision()
+
+	if waitForRetry(status.Conditions, platformApi.InstalledCondition, expectedChecksum, revision) {
+		return false, operator.Stop("Release is not installed")
+	}
 
 	release, err := h.helm.Status(ctx, extension.Name, helm.WithoutResources)
 	if err != nil {
@@ -692,7 +723,20 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		}, withInstallActionOverrides(extension.Spec.Install))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Install Failed", "Release Install failed: %s", err.Error())
-			return false, err
+			logger.WrapObj(item).Err(err).Warn("Release Install failed")
+
+			// The atomic option of Helm does the same, but it also waits for the resources to become ready
+			if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
+				in.IgnoreNotFound = true
+				in.Timeout = extension.Spec.Install.GetTimeout()
+			}); err != nil {
+				h.eventRecorder.Warning(extension, "Release Cleanup Failed", "Cleanup of the failed install failed: %s", err.Error())
+				logger.WrapObj(item).Err(err).Warn("Cleanup of the failed install failed")
+			}
+
+			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release install failed", err, expectedChecksum, revision)
+
+			return true, operator.Reconcile("Release Install Failed")
 		}
 
 		status.Release = extractReleaseStatus(release, expectedChecksum)
@@ -765,8 +809,11 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		}, withUpgradeActionOverrides(extension.Spec.Upgrade))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Upgrade Failed", "Release upgrade failed: %s", err.Error())
+			logger.WrapObj(item).Err(err).Warn("Release upgrade failed")
 
-			return false, err
+			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release upgrade failed", err, expectedChecksum, revision)
+
+			return true, operator.Reconcile("Release Upgrade Failed")
 		}
 
 		status.Release = extractReleaseStatus(release, expectedChecksum)
@@ -784,6 +831,10 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 
 	switch status.Release.Info.Status {
 	case helmRelease.StatusDeployed:
+		if status.Conditions.UpdateWithHashAndRevision(platformApi.InstalledCondition, true, "Release is installed", "Release is installed", expectedChecksum, revision) {
+			return true, operator.Reconcile("Condition Changed")
+		}
+
 		return false, nil
 
 	case helmRelease.StatusUnknown:
@@ -800,8 +851,11 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		}, withUpgradeActionOverrides(extension.Spec.Upgrade))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Upgrade Failed", "Release upgrade failed: %s", err.Error())
+			logger.WrapObj(item).Err(err).Warn("Release upgrade failed")
 
-			return false, err
+			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release upgrade failed", err, expectedChecksum, revision)
+
+			return true, operator.Reconcile("Release Upgrade Failed")
 		}
 
 		status.Release = extractReleaseStatus(release, expectedChecksum)

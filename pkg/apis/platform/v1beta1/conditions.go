@@ -39,4 +39,7 @@ const (
 
 	// ConfigurationValidCondition indicates that the chart renders with the values of the release.
 	ConfigurationValidCondition api.ConditionType = "ConfigurationValid"
+
+	// InstalledCondition indicates that the release is installed, or upgraded, with the current chart and values.
+	InstalledCondition api.ConditionType = "Installed"
 )

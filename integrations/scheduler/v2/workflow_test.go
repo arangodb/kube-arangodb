@@ -94,6 +94,11 @@ func mockWorkflowOperator(t *testing.T, client kclient.Client, ns string, handle
 		stored := wf.DeepCopy()
 
 		if condition, status, message := handle(wf); condition != "" {
+			if condition == platformApi.InstalledCondition {
+				// The operator installs only a valid configuration
+				stored.Status.Conditions.UpdateWithRevision(platformApi.ConfigurationValidCondition, true, "Configuration is valid", "Configuration is valid", util.NewType(wf.Generation))
+			}
+
 			stored.Status.Conditions.UpdateWithRevision(condition, status, message, message, util.NewType(wf.Generation))
 		}
 
@@ -665,8 +670,10 @@ func Test_Workflow_Configuration(t *testing.T) {
 		invalid      = `{"config":"invalid"}`
 		unsupported  = `{"config":"unsupported"}`
 		notValidated = `{"config":"notValidated"}`
+		notInstalled = `{"config":"notInstalled"}`
 
-		message = "database name is required to install the service"
+		message        = "database name is required to install the service"
+		installMessage = "install is forbidden"
 	)
 
 	mockWorkflowOperator(t, client, ns, func(wf *platformApi.ArangoPlatformWorkflow) (sharedApi.ConditionType, bool, string) {
@@ -677,6 +684,8 @@ func Test_Workflow_Configuration(t *testing.T) {
 			return platformApi.ConfigurationValidCondition, false, message
 		case unsupported:
 			return platformApi.RequirementsFulfilledCondition, false, "Requirements not fulfilled"
+		case notInstalled:
+			return platformApi.InstalledCondition, false, installMessage
 		default:
 			return "", false, ""
 		}
@@ -710,6 +719,10 @@ func Test_Workflow_Configuration(t *testing.T) {
 				err := run(ctx, name, "chart", invalid)
 				tgrpc.AsGRPCError(t, err).Code(t, codes.Internal)
 				require.ErrorContains(t, err, "Unable to run action: "+call+": "+message)
+
+				// The workflow which the call created is removed
+				_, err = workflows.Get(ctx, name, meta.GetOptions{})
+				require.True(t, apiErrors.IsNotFound(err))
 			})
 
 			t.Run("The error of the previous request is not returned", func(t *testing.T) {
@@ -726,8 +739,53 @@ func Test_Workflow_Configuration(t *testing.T) {
 			t.Run("Does not wait if the requirements of the chart are not fulfilled", func(t *testing.T) {
 				require.NoError(t, run(ctx, name, "chart", unsupported))
 			})
+
+			t.Run("The workflow which existed before the failed call stays", func(t *testing.T) {
+				tgrpc.AsGRPCError(t, run(ctx, name, "chart", invalid)).Code(t, codes.Internal)
+
+				wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+				require.NoError(t, err)
+				require.Nil(t, wf.DeletionTimestamp)
+			})
+
+			t.Run("The workflow stays if the call ends", func(t *testing.T) {
+				callCtx, c := context.WithTimeout(ctx, workflowWaitInterval/2)
+				defer c()
+
+				tgrpc.AsGRPCError(t, run(callCtx, name+"-ended", "chart", notValidated)).Code(t, codes.DeadlineExceeded)
+
+				_, err := workflows.Get(ctx, name+"-ended", meta.GetOptions{})
+				require.NoError(t, err)
+			})
 		})
 	}
+	t.Run("The error of the install", func(t *testing.T) {
+		run := func(name string, wait bool) error {
+			_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
+				Name:    name,
+				Chart:   "chart",
+				Values:  [][]byte{[]byte(notInstalled)},
+				Options: &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{Wait: util.NewType(wait)},
+			})
+			return err
+		}
+
+		t.Run("Is returned with wait, and the workflow is removed", func(t *testing.T) {
+			err := run("waited", true)
+			tgrpc.AsGRPCError(t, err).Code(t, codes.Internal)
+			require.ErrorContains(t, err, "Unable to run action: InstallV2: "+installMessage)
+
+			_, err = workflows.Get(ctx, "waited", meta.GetOptions{})
+			require.True(t, apiErrors.IsNotFound(err))
+		})
+
+		t.Run("Is not awaited without wait", func(t *testing.T) {
+			require.NoError(t, run("not-waited", false))
+
+			_, err := workflows.Get(ctx, "not-waited", meta.GetOptions{})
+			require.NoError(t, err)
+		})
+	})
 }
 
 func Test_Workflow_Uninstall(t *testing.T) {
