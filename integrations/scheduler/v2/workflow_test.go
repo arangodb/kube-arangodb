@@ -338,6 +338,77 @@ func Test_Workflow_Upgrade_Labels(t *testing.T) {
 	require.Contains(t, list.GetReleases(), "app")
 }
 
+func Test_Workflow_Values(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	requested, err := helm.NewValues(map[string]string{"A": "B"})
+	require.NoError(t, err)
+
+	rendered, err := helm.NewValues(map[string]string{"A": "B", "C": "D"})
+	require.NoError(t, err)
+
+	// check asserts the values of the release in the Status and List calls
+	check := func(t *testing.T, name string, expected []byte) {
+		status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: name})
+		require.NoError(t, err)
+		require.JSONEq(t, string(expected), string(status.GetRelease().GetValues()))
+
+		list, err := scheduler.List(ctx, &pbSchedulerV2.SchedulerV2ListRequest{})
+		require.NoError(t, err)
+		require.JSONEq(t, string(expected), string(list.GetReleases()[name].GetValues()))
+	}
+
+	t.Run("Requested values are returned until the operator renders them", func(t *testing.T) {
+		resp, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "app", Chart: "chart", Values: [][]byte{requested}})
+		require.NoError(t, err)
+		require.JSONEq(t, string(requested), string(resp.GetRelease().GetValues()))
+
+		check(t, "app", requested)
+	})
+
+	t.Run("Requested values of an upgrade are returned", func(t *testing.T) {
+		resp, err := scheduler.UpgradeV2(ctx, &pbSchedulerV2.SchedulerV2UpgradeV2Request{Name: "app", Chart: "chart", Values: [][]byte{rendered}})
+		require.NoError(t, err)
+		require.JSONEq(t, string(requested), string(resp.GetBefore().GetValues()))
+		require.JSONEq(t, string(rendered), string(resp.GetAfter().GetValues()))
+
+		check(t, "app", rendered)
+	})
+
+	t.Run("Rendered values are returned once the operator set them", func(t *testing.T) {
+		wf, err := workflows.Get(ctx, "app", meta.GetOptions{})
+		require.NoError(t, err)
+
+		wf.Spec.Values = sharedApi.Any(requested)
+		wf.Status.Values = sharedApi.Any(rendered)
+
+		_, err = workflows.Update(ctx, wf, meta.UpdateOptions{})
+		require.NoError(t, err)
+
+		_, err = workflows.UpdateStatus(ctx, wf, meta.UpdateOptions{})
+		require.NoError(t, err)
+
+		check(t, "app", rendered)
+	})
+
+	t.Run("Release without values has none", func(t *testing.T) {
+		resp, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "empty", Chart: "chart"})
+		require.NoError(t, err)
+		require.Empty(t, resp.GetRelease().GetValues())
+	})
+}
+
 func Test_Workflow_Wait(t *testing.T) {
 	*features.SchedulerV2Workflow().EnabledPointer() = true
 	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
