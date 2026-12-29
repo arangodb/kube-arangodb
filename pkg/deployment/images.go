@@ -48,6 +48,9 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/tolerations"
 )
 
+// imageIDPodMaxAge defines the time after which the Image ID Pod is recreated if the image has not been identified.
+const imageIDPodMaxAge = 30 * time.Minute
+
 var _ interfaces.PodCreator = &ImageUpdatePod{}
 var _ interfaces.ContainerCreator = &ContainerIdentity{}
 
@@ -162,6 +165,7 @@ func (ib *imagesBuilder) fetchArangoDBImageIDAndVersion(ctx context.Context, cac
 		}
 		if !k8sutil.IsPodReady(pod) {
 			log.Debug("Image ID  ArangoSchedulerPod is not yet ready")
+			ib.deleteExpiredImageIDPod(ctx, log, pod)
 			return true, nil
 		}
 
@@ -175,6 +179,7 @@ func (ib *imagesBuilder) fetchArangoDBImageIDAndVersion(ctx context.Context, cac
 		client, err := arangod.CreateArangodImageIDClient(ctx, ib.APIObject, pod.Status.PodIP, false)
 		if err != nil {
 			log.Err(err).Warn("Failed to create Image ID  ArangoSchedulerPod client")
+			ib.deleteExpiredImageIDPod(ctx, log, pod)
 			return true, nil
 		}
 		ctxChild, cancel = globals.GetGlobalTimeouts().ArangoD().WithTimeout(ctx)
@@ -182,6 +187,7 @@ func (ib *imagesBuilder) fetchArangoDBImageIDAndVersion(ctx context.Context, cac
 		v, err := client.Version(ctxChild)
 		if err != nil {
 			log.Err(err).Debug("Failed to fetch version from Image ID  ArangoSchedulerPod")
+			ib.deleteExpiredImageIDPod(ctx, log, pod)
 			return true, nil
 		}
 		version := v.Version
@@ -259,6 +265,28 @@ func (ib *imagesBuilder) fetchArangoDBImageIDAndVersion(ctx context.Context, cac
 	}
 	// Come back soon to inspect the pod
 	return true, nil
+}
+
+// deleteExpiredImageIDPod deletes the Image ID Pod which did not identify the image within imageIDPodMaxAge.
+// The Pod is created again, from the current spec, in the next inspection.
+func (ib *imagesBuilder) deleteExpiredImageIDPod(ctx context.Context, log logging.Logger, pod *core.Pod) {
+	if k8sutil.IsPodMarkedForDeletion(pod) || time.Since(pod.GetCreationTimestamp().Time) < imageIDPodMaxAge {
+		return
+	}
+
+	err := globals.GetGlobalTimeouts().Kubernetes().RunWithTimeout(ctx, func(ctxChild context.Context) error {
+		return ib.Context.ACS().CurrentClusterCache().PodsModInterface().V1().Delete(ctxChild, pod.GetName(), meta.DeleteOptions{
+			Preconditions: meta.NewUIDPreconditions(string(pod.GetUID())),
+		})
+	})
+	if err != nil {
+		if !kerrors.IsNotFound(err) {
+			log.Err(err).Warn("Failed to delete expired Image ID Pod")
+		}
+		return
+	}
+
+	log.Dur("max-age", imageIDPodMaxAge).Info("Image has not been identified in time, recreating Image ID Pod")
 }
 
 func (i *ImageUpdatePod) Annotations() map[string]string {
