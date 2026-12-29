@@ -555,8 +555,8 @@ func Test_Handle_Retry(t *testing.T) {
 	})
 }
 
-// Test_Handle_Created checks which releases are uninstalled together with the workflow
-func Test_Handle_Created(t *testing.T) {
+// Test_Handle_Uninstall checks which releases are uninstalled together with the workflow
+func Test_Handle_Uninstall(t *testing.T) {
 	// existing is a release installed before the workflow was created
 	existing := func() *helm.Release {
 		return &helm.Release{
@@ -585,7 +585,6 @@ func Test_Handle_Created(t *testing.T) {
 		e.update(t, `{"database":"a"}`)
 
 		wf := e.reconcile(t)
-		require.Equal(t, util.NewType(true), wf.Status.Created)
 		require.True(t, remove(t, e, c, wf))
 	})
 
@@ -596,7 +595,6 @@ func Test_Handle_Created(t *testing.T) {
 
 		wf := e.reconcile(t)
 		require.Equal(t, 1, c.installs)
-		require.Nil(t, wf.Status.Created)
 		require.Nil(t, c.release)
 		require.False(t, remove(t, e, c, wf))
 	})
@@ -607,7 +605,6 @@ func Test_Handle_Created(t *testing.T) {
 
 		wf := e.reconcile(t)
 		require.False(t, wf.Status.Conditions.IsTrue(platformApi.ConfigurationValidCondition))
-		require.Nil(t, wf.Status.Created)
 		require.False(t, remove(t, e, c, wf))
 		require.Equal(t, existing(), c.release)
 	})
@@ -619,7 +616,6 @@ func Test_Handle_Created(t *testing.T) {
 
 		wf := e.reconcile(t)
 		require.NotZero(t, c.upgrades)
-		require.Equal(t, util.NewType(false), wf.Status.Created)
 		require.False(t, remove(t, e, c, wf))
 		require.NotNil(t, c.release)
 
@@ -628,7 +624,6 @@ func Test_Handle_Created(t *testing.T) {
 		e.elapse(t, platformApi.InstalledCondition)
 
 		wf = e.reconcile(t)
-		require.Equal(t, util.NewType(true), wf.Status.Created)
 		require.True(t, remove(t, e, c, wf))
 	})
 
@@ -641,26 +636,7 @@ func Test_Handle_Created(t *testing.T) {
 		e.update(t, `{"database":"a"}`)
 
 		wf := e.reconcile(t)
-		require.Nil(t, wf.Status.Created)
 		require.False(t, remove(t, e, c, wf))
-	})
-
-	t.Run("Discovered with a chart, the upgrade fails", func(t *testing.T) {
-		c := &helmInstalls{release: existing(), err: errors.Errorf("upgrade is forbidden")}
-		e := newWorkflowEnv(t, c)
-		e.update(t, `{"database":"a"}`)
-
-		workflows := e.h.client.PlatformV1().ArangoPlatformWorkflows("test")
-		wf, err := workflows.Get(t.Context(), "app", meta.GetOptions{})
-		require.NoError(t, err)
-		wf.Status.Created = util.NewType(true)
-		_, err = workflows.UpdateStatus(t.Context(), wf, meta.UpdateOptions{})
-		require.NoError(t, err)
-
-		wf = e.reconcile(t)
-		require.NotZero(t, c.upgrades)
-		require.Equal(t, util.NewType(true), wf.Status.Created)
-		require.True(t, remove(t, e, c, wf))
 	})
 
 	t.Run("Discovered without a chart", func(t *testing.T) {
@@ -678,13 +654,11 @@ func Test_Handle_Created(t *testing.T) {
 		require.NoError(t, err)
 
 		wf = e.reconcile(t)
-		require.Equal(t, util.NewType(true), wf.Status.Created)
 
 		// The release was replaced by one of another deployment
 		release.Labels[utilConstants.LabelArangoDBDeploymentName] = "other"
 
 		other := e.reconcile(t)
-		require.Nil(t, other.Status.Created)
 		require.False(t, remove(t, e, c, other))
 
 		require.True(t, remove(t, e, c, wf))

@@ -54,60 +54,56 @@ func (h *helmReleases) Uninstall(_ context.Context, name string, _ ...util.Mod[a
 }
 
 func Test_Finalizer(t *testing.T) {
-	release := &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 1}
+	release := func(hash string) *platformApi.ArangoPlatformWorkflowStatusRelease {
+		return &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 1, Hash: hash}
+	}
 
 	for name, tc := range map[string]struct {
-		created *bool
+		chart   *sharedApi.Object
 		release *platformApi.ArangoPlatformWorkflowStatusRelease
 
 		uninstalled bool
 	}{
-		"Created": {
-			created:     util.NewType(true),
-			release:     release,
+		"With a chart, applied": {
+			chart:       &sharedApi.Object{Name: "chart"},
+			release:     release("hash"),
 			uninstalled: true,
 		},
-		"Created, without the release in the status": {
-			created:     util.NewType(true),
+		"With a chart, the release existed before and was not upgraded": {
+			chart:   &sharedApi.Object{Name: "chart"},
+			release: release(""),
+		},
+		"With a chart, never installed": {
+			chart: &sharedApi.Object{Name: "chart"},
+		},
+		"Discovered": {
+			release:     release(""),
 			uninstalled: true,
 		},
-		"Existed before": {
-			created: util.NewType(false),
-			release: release,
-		},
-		"Never installed": {},
-		"Installed before the field was introduced": {
-			release:     release,
-			uninstalled: true,
-		},
+		"Discovered, without the release": {},
 	} {
-		for chart, ref := range map[string]*sharedApi.Object{
-			"with a chart":    {Name: "chart"},
-			"without a chart": nil,
-		} {
-			t.Run(name+", "+chart, func(t *testing.T) {
-				h := &helmReleases{}
+		t.Run(name, func(t *testing.T) {
+			h := &helmReleases{}
 
-				finalizer, err := (&handler{helm: h}).finalizer(context.Background(), &platformApi.ArangoPlatformWorkflow{
-					ObjectMeta: meta.ObjectMeta{
-						Name:       "app",
-						Namespace:  "test",
-						Finalizers: []string{platformApi.FinalizerArangoPlatformWorkflowRelease},
-					},
-					Spec:   platformApi.ArangoPlatformWorkflowSpec{Chart: ref},
-					Status: platformApi.ArangoPlatformWorkflowStatus{Created: tc.created, Release: tc.release},
-				})
-				require.NoError(t, err)
-
-				// The finalizer is removed in each case, so the workflow can go
-				require.Equal(t, platformApi.FinalizerArangoPlatformWorkflowRelease, finalizer)
-
-				if tc.uninstalled {
-					require.Equal(t, []string{"app"}, h.uninstalled)
-				} else {
-					require.Empty(t, h.uninstalled)
-				}
+			finalizer, err := (&handler{helm: h}).finalizer(context.Background(), &platformApi.ArangoPlatformWorkflow{
+				ObjectMeta: meta.ObjectMeta{
+					Name:       "app",
+					Namespace:  "test",
+					Finalizers: []string{platformApi.FinalizerArangoPlatformWorkflowRelease},
+				},
+				Spec:   platformApi.ArangoPlatformWorkflowSpec{Chart: tc.chart},
+				Status: platformApi.ArangoPlatformWorkflowStatus{Release: tc.release},
 			})
-		}
+			require.NoError(t, err)
+
+			// The finalizer is removed in each case, so the workflow can go
+			require.Equal(t, platformApi.FinalizerArangoPlatformWorkflowRelease, finalizer)
+
+			if tc.uninstalled {
+				require.Equal(t, []string{"app"}, h.uninstalled)
+			} else {
+				require.Empty(t, h.uninstalled)
+			}
+		})
 	}
 }

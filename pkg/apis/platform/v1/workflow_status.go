@@ -44,8 +44,4 @@ type ArangoPlatformWorkflowStatus struct {
 
 	// Release keeps the release status
 	Release *ArangoPlatformWorkflowStatusRelease `json:"release,omitempty"`
-
-	// Created defines if the release was installed, upgraded or discovered by the Workflow, so it is uninstalled
-	// together with it. It is false for a release which existed before the Workflow, until the Workflow upgrades it.
-	Created *bool `json:"created,omitempty"`
 }
