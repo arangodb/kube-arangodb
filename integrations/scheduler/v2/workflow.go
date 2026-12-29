@@ -198,11 +198,15 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 
 // waitForRelease waits until the operator checked the configuration of the workflow, and with the wait option until it
 // installed the release. If this fails the workflow is removed if the call created it, as the direct Helm call does not
-// leave a release whose chart did not render. The workflow stays if the call ended while it was waiting.
+// leave a release whose chart did not render. The workflow stays if the call ended while it was waiting. The wait option
+// is ignored for a workflow which had a release before the call.
 func (i *implementation) waitForRelease(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, created, wait bool, call string) (*platformApi.ArangoPlatformWorkflow, error) {
+	// The operator can install the release while the call waits for the configuration, so check it before
+	wait = wait && wf.Status.Release == nil
+
 	current, err := i.waitForConfiguration(ctx, wf, call)
-	if err == nil {
-		current, err = i.waitForWorkflow(ctx, current, wait, call)
+	if err == nil && wait {
+		current, err = i.waitForWorkflow(ctx, current, call)
 	}
 
 	if err == nil {
@@ -271,14 +275,9 @@ func workflowCondition(wf *platformApi.ArangoPlatformWorkflow, condition sharedA
 	return c, true
 }
 
-// waitForWorkflow returns the workflow as it is if the call does not wait, or if the status of the workflow already
-// describes a release. Otherwise the workflow is read until the operator reports it as ready, or the call ends. As in the
-// direct Helm call, the error of a failed install fails the call.
-func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, wait bool, call string) (*platformApi.ArangoPlatformWorkflow, error) {
-	if !wait || wf.Status.Release != nil {
-		return wf, nil
-	}
-
+// waitForWorkflow reads the workflow until the operator reports it as ready, or the call ends. As in the direct Helm
+// call, the error of a failed install fails the call.
+func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, call string) (*platformApi.ArangoPlatformWorkflow, error) {
 	generation := wf.GetGeneration()
 
 	return i.pollWorkflow(ctx, wf, "is not ready", func(wf *platformApi.ArangoPlatformWorkflow) (bool, error) {

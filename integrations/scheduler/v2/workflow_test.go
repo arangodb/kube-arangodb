@@ -786,6 +786,56 @@ func Test_Workflow_Configuration(t *testing.T) {
 			require.NoError(t, err)
 		})
 	})
+	// The operator can install the release before the sidecar reads the workflow for the first time
+	t.Run("With wait the workflow is ready once the call returns, also if the release is already there", func(t *testing.T) {
+		const name = "installed"
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
+				Name:    name,
+				Chart:   "chart",
+				Values:  [][]byte{[]byte(notValidated)},
+				Options: &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{Wait: util.NewType(true)},
+			})
+			done <- err
+		}()
+
+		update := func(mod func(status *platformApi.ArangoPlatformWorkflowStatus, revision *int64)) {
+			var wf *platformApi.ArangoPlatformWorkflow
+			require.Eventually(t, func() bool {
+				var err error
+				wf, err = workflows.Get(ctx, name, meta.GetOptions{})
+				return err == nil
+			}, 5*time.Second, 10*time.Millisecond)
+
+			mod(&wf.Status, util.NewType(wf.Generation))
+			_, err := workflows.UpdateStatus(ctx, wf, meta.UpdateOptions{})
+			require.NoError(t, err)
+		}
+
+		update(func(status *platformApi.ArangoPlatformWorkflowStatus, revision *int64) {
+			status.Conditions.UpdateWithRevision(platformApi.ConfigurationValidCondition, true, "Configuration is valid", "Configuration is valid", revision)
+			status.Release = &platformApi.ArangoPlatformWorkflowStatusRelease{Name: name, Version: 1}
+		})
+
+		select {
+		case err := <-done:
+			require.Failf(t, "The call returned before the workflow is ready", "error: %v", err)
+		case <-time.After(3 * workflowWaitInterval):
+		}
+
+		update(func(status *platformApi.ArangoPlatformWorkflowStatus, _ *int64) {
+			status.Conditions.Update(platformApi.ReadyCondition, true, "Ready", "Ready")
+		})
+
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * workflowWaitInterval):
+			require.Fail(t, "The call did not return")
+		}
+	})
 }
 
 func Test_Workflow_Uninstall(t *testing.T) {
