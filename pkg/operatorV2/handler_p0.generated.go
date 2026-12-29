@@ -59,14 +59,14 @@ func HandleP0WithStop(ctx context.Context, handler ...HandleP0Func) (bool, error
 	return changed, err
 }
 
-func HandleP0WithCondition(ctx context.Context, conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, handler ...HandleP0Func) (bool, error) {
+func HandleP0WithCondition(ctx context.Context, conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, hash Hash, revision Revision, handler ...HandleP0Func) (bool, error) {
 	changed, err := HandleP0(ctx, handler...)
-	return WithCondition(conditions, condition, changed, err)
+	return WithCondition(conditions, condition, hash, revision, changed, err)
 }
 
-func HandleP0Condition(extract HandleP0ConditionExtract, condition sharedApi.ConditionType, handler HandleP0ConditionFunc) HandleP0Func {
+func HandleP0Condition(extract HandleP0ConditionExtract, condition sharedApi.ConditionType, hash Hash, revision Revision, handler HandleP0ConditionFunc) HandleP0Func {
 	return func(ctx context.Context) (bool, error) {
 		c, changed, err := handler(ctx)
-		return WithConditionChange(extract(ctx), condition, c, changed, err)
+		return WithConditionChange(extract(ctx), condition, c, hash, revision, changed, err)
 	}
 }

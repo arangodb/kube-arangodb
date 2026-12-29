@@ -143,7 +143,7 @@ func (h *handler) finalizer(ctx context.Context, extension *permissionApi.Arango
 }
 
 func (h *handler) handle(ctx context.Context, item operation.Item, extension *permissionApi.ArangoPermissionRole, status *permissionApi.ArangoPermissionRoleStatus) (bool, error) {
-	return operator.HandleP3WithCondition(ctx, &status.Conditions, permissionApi.ReadyCondition, item, extension, status, h.HandleSpecValidity, h.HandleDeployment)
+	return operator.HandleP3WithCondition(ctx, &status.Conditions, permissionApi.ReadyCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), item, extension, status, h.HandleSpecValidity, h.HandleDeployment)
 }
 
 func (h *handler) HandleSpecValidity(ctx context.Context, item operation.Item, extension *permissionApi.ArangoPermissionRole, status *permissionApi.ArangoPermissionRoleStatus) (bool, error) {

@@ -21,8 +21,9 @@
 package operator
 
 import (
+	"cmp"
+
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
-	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 )
 
 type Condition struct {
@@ -32,16 +33,14 @@ type Condition struct {
 	Hash    string
 }
 
-func WithCondition(conditions *api.ConditionList, condition api.ConditionType, changed bool, err error) (bool, error) {
-	var hash string
-
+func WithCondition(conditions *api.ConditionList, condition api.ConditionType, hash Hash, revision Revision, changed bool, err error) (bool, error) {
 	if changed || err != nil {
 		// Condition should be false
-		if conditions.UpdateWithHash(condition, false, "Not ready", "Not ready", hash) {
+		if updateCondition(conditions, condition, false, "Not ready", "Not ready", hash.Checksum(), revision.Revision()) {
 			changed = true
 		}
 	} else {
-		if conditions.UpdateWithHash(condition, true, "Ready", "Ready", hash) {
+		if updateCondition(conditions, condition, true, "Ready", "Ready", hash.Checksum(), revision.Revision()) {
 			changed = true
 		}
 	}
@@ -55,13 +54,14 @@ func WithCondition(conditions *api.ConditionList, condition api.ConditionType, c
 	return changed, err
 }
 
-func WithConditionChange(conditions *api.ConditionList, condition api.ConditionType, c *Condition, changed bool, err error) (bool, error) {
+// WithConditionChange applies the condition returned by the handler. The hash of the condition is used if the hash is empty
+func WithConditionChange(conditions *api.ConditionList, condition api.ConditionType, c *Condition, hash Hash, revision Revision, changed bool, err error) (bool, error) {
 	if c == nil {
 		if conditions.Remove(condition) {
 			changed = true
 		}
 	} else {
-		if conditions.UpdateWithHash(condition, c.Status, c.Reason, c.Message, c.Hash) {
+		if updateCondition(conditions, condition, c.Status, c.Reason, c.Message, cmp.Or(hash.Checksum(), c.Hash), revision.Revision()) {
 			changed = true
 		}
 	}
@@ -79,49 +79,8 @@ func WithConditionChange(conditions *api.ConditionList, condition api.ConditionT
 	return changed, err
 }
 
-func WithSharedCondition(conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, changed bool, err error) (bool, error) {
-	var hash string
-
-	if changed || err != nil {
-		// Condition should be false
-		if conditions.UpdateWithHash(condition, false, "Not ready", "Not ready", hash) {
-			changed = true
-		}
-	} else {
-		if conditions.UpdateWithHash(condition, true, "Ready", "Ready", hash) {
-			changed = true
-		}
-	}
-
-	if err == nil || IsStop(err) {
-		if changed {
-			err = Reconcile("Condition changed")
-		}
-	}
-
-	return changed, err
-}
-
-func WithSharedConditionChange(conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, c *Condition, changed bool, err error) (bool, error) {
-	if c == nil {
-		if conditions.Remove(condition) {
-			changed = true
-		}
-	} else {
-		if conditions.UpdateWithHash(condition, c.Status, c.Reason, c.Message, c.Hash) {
-			changed = true
-		}
-	}
-
-	if err == nil || IsStop(err) {
-		if changed {
-			err = Reconcile("Condition changed")
-		}
-	}
-
-	if err == nil && changed {
-		err = Reconcile("Condition changed")
-	}
-
-	return changed, err
+// updateCondition updates the condition together with its hash and revision
+// Returns true when changes were made, false otherwise.
+func updateCondition(conditions *api.ConditionList, condition api.ConditionType, status bool, reason, message, hash string, revision *int64) bool {
+	return conditions.UpdateWithHashAndRevision(condition, status, reason, message, hash, revision)
 }

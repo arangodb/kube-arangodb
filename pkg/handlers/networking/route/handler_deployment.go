@@ -78,5 +78,5 @@ func (h *handler) HandleArangoDeployment(ctx context.Context, item operation.Ite
 	return operator.HandleP4(ctx, item, extension, status, deployment,
 		operator.HandleP4Condition(func(_ context.Context, _ operation.Item, _ *networkingApi.ArangoRoute, status *networkingApi.ArangoRouteStatus, _ *api.ArangoDeployment) *api.ConditionList {
 			return &status.Conditions
-		}, networkingApi.DestinationValidCondition, h.HandleArangoDestinationWithTargets), h.HandleDestinationRequired)
+		}, networkingApi.DestinationValidCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), h.HandleArangoDestinationWithTargets), h.HandleDestinationRequired)
 }
