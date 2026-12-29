@@ -23,6 +23,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"slices"
 	goStrings "strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/utils/ptr"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
@@ -519,7 +521,7 @@ func (h *handler) HandleChart(ctx context.Context, item operation.Item, extensio
 		return false, operator.Stop("Chart Not Ready")
 	}
 
-	return operator.HandleP5WithCondition(ctx, &status.Conditions, platformApi.ReleaseReadyCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), item, extension, status, depl, chart, h.HandleChartInfo, h.HandleRequirements, h.HandleValues, h.HandleRelease)
+	return operator.HandleP5WithCondition(ctx, &status.Conditions, platformApi.ReleaseReadyCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), item, extension, status, depl, chart, h.HandleChartInfo, h.HandleRequirements, h.HandleValues, h.HandleConfiguration, h.HandleRelease)
 }
 
 // HandleRequirements evaluates the chart's platform requirements - the reserved ArangoDB and Operator
@@ -532,6 +534,8 @@ func (h *handler) HandleRequirements(ctx context.Context, item operation.Item, e
 		requirements = info.Details.GetPlatform().GetRequirements()
 	}
 
+	revision := operator.NewObjectRevision(extension).Revision()
+
 	failures := platform.EvaluateRequirements(h.Charts(), item.Namespace, requirements, depl)
 
 	if len(failures) > 0 {
@@ -539,14 +543,14 @@ func (h *handler) HandleRequirements(ctx context.Context, item operation.Item, e
 
 		// Gate the install/upgrade: stop before HandleValues/HandleRelease so an incompatible chart is
 		// never rendered or released against this deployment.
-		if status.Conditions.Update(platformApi.RequirementsFulfilledCondition, false, message, message) {
+		if status.Conditions.UpdateWithRevision(platformApi.RequirementsFulfilledCondition, false, message, message, revision) {
 			return true, operator.Stop("Requirements not fulfilled")
 		}
 
 		return false, operator.Stop("Requirements not fulfilled")
 	}
 
-	if status.Conditions.Update(platformApi.RequirementsFulfilledCondition, true, "Requirements fulfilled", "Requirements fulfilled") {
+	if status.Conditions.UpdateWithRevision(platformApi.RequirementsFulfilledCondition, true, "Requirements fulfilled", "Requirements fulfilled", revision) {
 		return true, operator.Reconcile("Condition Changed")
 	}
 
@@ -605,6 +609,68 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 	}
 
 	return false, nil
+}
+
+// HandleConfiguration runs the dry run of the release with the accepted chart and the merged values, and reflects
+// the outcome in the ConfigurationValid condition. The valid configuration is checked again only if the chart or the
+// values changed, the invalid one is checked every time. The revision tells for which specification of the workflow the
+// condition was evaluated.
+func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
+	checksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, status.Values.SHA256())
+	revision := operator.NewObjectRevision(extension).Revision()
+
+	current, _ := status.Conditions.Get(platformApi.ConfigurationValidCondition)
+
+	if current.IsTrue() && current.Hash == checksum {
+		if status.Conditions.UpdateWithHashAndRevision(platformApi.ConfigurationValidCondition, true, current.Reason, current.Message, checksum, revision) {
+			return true, operator.Reconcile("Condition Changed")
+		}
+
+		return false, nil
+	}
+
+	release, err := h.helm.Status(ctx, extension.GetName())
+	if err != nil {
+		return false, err
+	}
+
+	if _, err := h.helm.Install(ctx, helm.Chart(status.ChartInfo.Definition), helm.Values(status.Values), func(in *action.Install) {
+		in.ReleaseName = extension.GetName()
+		in.Namespace = extension.GetNamespace()
+
+		in.DryRun = true
+		// Allow the lookup function in the templates, same as during the install
+		in.DryRunOption = "server"
+		// Render an existing release as an upgrade. The upgrade action refuses the dry run of a pending release
+		in.IsUpgrade = release != nil
+	}); err != nil {
+		message := err.Error()
+
+		// The order of the schema validation errors is random, do not update the condition if only the order differs
+		if current.Hash == checksum && ptr.Equal(current.Revision, revision) && equalLines(current.Message, message) {
+			return false, nil
+		}
+
+		logger.WrapObj(item).Err(err).Warn("Configuration is invalid")
+
+		status.Conditions.UpdateWithHashAndRevision(platformApi.ConfigurationValidCondition, false, "Configuration is invalid", message, checksum, revision)
+
+		return true, operator.Reconcile("Condition Changed")
+	}
+
+	status.Conditions.UpdateWithHashAndRevision(platformApi.ConfigurationValidCondition, true, "Configuration is valid", "Configuration is valid", checksum, revision)
+
+	return true, operator.Reconcile("Condition Changed")
+}
+
+// equalLines checks if both messages have the same lines, in any order
+func equalLines(a, b string) bool {
+	al, bl := goStrings.Split(a, "\n"), goStrings.Split(b, "\n")
+
+	slices.Sort(al)
+	slices.Sort(bl)
+
+	return slices.Equal(al, bl)
 }
 
 func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
