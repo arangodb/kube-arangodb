@@ -26,6 +26,7 @@
 - (Bugfix) Expose native sidecar ports (init containers with the Always restart policy) on the member Services, so the gateway can reach the integration sidecar external endpoint (/_management) when native-sidecars is enabled
 - (Bugfix) Do not add gateway members before a serving member runs the central services integration sidecar, so enabling the gateway on a running deployment rotates the serving members first instead of blocking on gateways that can not become ready
 - (Maintenance) Fix CVE-2026-37236: bump grpc-gateway to 2.29.0 and ignore the X-HTTP-Method-Override header on the HTTP gateway listeners
+- (Bugfix) Require a token and the matching permission for MetaV1 calls that carry a secret, also while RBAC runs in permissive mode, and refuse to set, delete or move an encrypted object without a secret (with central-services on, the ArangoDB Platform needs release 4.3.0 or newer)
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)
 - (Maintenance) Run each code check in its own CI job, in parallel, and install each tool through its own make target

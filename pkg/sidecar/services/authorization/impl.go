@@ -107,10 +107,10 @@ func (a *implementation) Plugin() pbImplAuthorizationV1Shared.Plugin {
 	}
 }
 
-// StrictPlugin returns the evaluator for security-critical decisions: minting tokens and managing RBAC
-// itself. Unlike Plugin it is never permissive - in permissive mode an unauthorized (or anonymous) caller
-// is still denied here, because being allowed these would let it become any user (a token for root) or
-// rewrite the rules that are about to be enforced.
+// StrictPlugin returns the evaluator for security-critical decisions: minting tokens, managing RBAC itself
+// and Meta calls that carry a secret. Unlike Plugin it is never permissive - in permissive mode an
+// unauthorized (or anonymous) caller is still denied here. Being allowed the first two would let it become
+// any user (a token for root) or rewrite the rules that are about to be enforced.
 func (a *implementation) StrictPlugin() pbImplAuthorizationV1Shared.Plugin {
 	switch a.authType {
 	case pbImplAuthorizationV1.ConfigurationTypeCentral, pbImplAuthorizationV1.ConfigurationTypeCentralPermissive:
@@ -135,7 +135,7 @@ func (a *implementation) authorize(ctx context.Context, action, resource string)
 // authorizePool authorizes the caller for a stream of the pool service. The snapshot of one kind of RBAC
 // object and the stream of its changes hand out the same objects, so both need the rbac:Pool<Kind> action
 // of that kind. It follows the configured mode (Plugin): permissive mode logs a denial instead of enforcing
-// it, as for every action but minting tokens and managing RBAC.
+// it, as for every action but minting tokens, managing RBAC and Meta calls that carry a secret.
 func (a *implementation) authorizePool(ctx context.Context, action string) error {
 	return authenticator.GetIdentity(ctx).EvaluatePermission(ctx, a.Plugin(), action, "")
 }

@@ -25,6 +25,10 @@ request.
 | `meta:DeleteKey` | the key being deleted |
 | `meta:ListKey` | the key prefix being listed |
 
+A call that carries a secret needs a valid token and the permission in
+[permissive mode](../platform/rbac/enabling.md) too. An encrypted object cannot be read, changed or deleted
+without a secret, and it cannot be moved.
+
 Example policy statement granting read access to keys under `config/`:
 
 ```yaml

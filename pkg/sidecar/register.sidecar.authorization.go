@@ -36,7 +36,8 @@ import (
 
 // newAuthorizationClient builds the authorization service. It returns two evaluators: the one for ordinary
 // authorization, which follows the configured mode (so it allows everything in permissive mode), and the
-// strict one for security-critical decisions (minting tokens), which is never permissive.
+// strict one for security-critical decisions (minting tokens, Meta calls that carry a secret), which is never
+// permissive.
 func newAuthorizationClient(ctx context.Context, cmd *cobra.Command) (svc.Handler, pbImplAuthorizationV1Shared.Evaluator, pbImplAuthorizationV1Shared.Evaluator, bool, error) {
 	p, err := flagAuth.Get(cmd)
 	if err != nil {
