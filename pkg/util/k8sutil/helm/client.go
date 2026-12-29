@@ -31,7 +31,6 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/flowcontrol"
@@ -55,7 +54,7 @@ func NewClient(cfg Configuration) (Client, error) {
 		return nil, err
 	}
 
-	dClient, err := discovery.NewDiscoveryClientForConfig(cfg.Config)
+	dClient, err := kconfig.GetCachedDiscovery(cfg.Config)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +62,7 @@ func NewClient(cfg Configuration) (Client, error) {
 	return &client{
 		cfg:         cfg,
 		helm:        &helm,
-		discovery:   memory.NewMemCacheClient(dClient),
+		discovery:   dClient,
 		restClients: map[schema.GroupVersion]rest.Interface{},
 	}, nil
 }
@@ -102,6 +101,11 @@ type client struct {
 
 func (c *client) Namespace() string {
 	return c.cfg.Namespace
+}
+
+// WithoutResources makes Status return just the release recorded by Helm, without reading its resources from the cluster
+func WithoutResources(in *action.Status) {
+	in.ShowResources = false
 }
 
 func (c *client) Status(ctx context.Context, name string, mods ...util.Mod[action.Status]) (*Release, error) {

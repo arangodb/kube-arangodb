@@ -475,7 +475,7 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformService, status *platformApi.ArangoPlatformServiceStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
 	expectedChecksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, status.Values.SHA256())
 
-	release, err := h.helm.Status(ctx, extension.Name)
+	release, err := h.helm.Status(ctx, extension.Name, helm.WithoutResources)
 	if err != nil {
 		return false, err
 	}
