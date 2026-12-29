@@ -34,6 +34,7 @@ import (
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
 	"github.com/arangodb/kube-arangodb/pkg/deployment/features"
+	operator "github.com/arangodb/kube-arangodb/pkg/operatorV2"
 	platformLabels "github.com/arangodb/kube-arangodb/pkg/platform/labels"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
@@ -187,10 +188,19 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 		Spec: spec,
 	}
 
-	if _, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Create(ctx, wf, meta.CreateOptions{}); err != nil {
+	created, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Create(ctx, wf, meta.CreateOptions{})
+	if err != nil {
 		if apiErrors.IsAlreadyExists(err) {
 			return nil
 		}
+		return err
+	}
+
+	// The discovered release is uninstalled together with the workflow. The status is not set by the create call
+	status := created.Status.DeepCopy()
+	status.Created = util.NewType(true)
+
+	if _, err := operator.WithArangoPlatformWorkflowUpdateStatusInterfaceRetry(ctx, h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()), created, *status, meta.UpdateOptions{}); err != nil {
 		return err
 	}
 

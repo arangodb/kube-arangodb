@@ -1009,6 +1009,11 @@ func (in *ArangoPlatformWorkflowStatus) DeepCopyInto(out *ArangoPlatformWorkflow
 		*out = new(ArangoPlatformWorkflowStatusRelease)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.Created != nil {
+		in, out := &in.Created, &out.Created
+		*out = new(bool)
+		**out = **in
+	}
 	return
 }
 

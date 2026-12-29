@@ -28,6 +28,8 @@ import (
 
 func withUpgradeActionOverrides(spec *platformApi.ArangoPlatformWorkflowSpecUpgrade) func(in *action.Upgrade) {
 	return func(in *action.Upgrade) {
+		// Wait for the resources, and roll the release back if the upgrade fails
+		in.Atomic = true
 		in.Timeout = spec.GetTimeout()
 		in.MaxHistory = spec.GetMaxHistory()
 	}
@@ -35,6 +37,8 @@ func withUpgradeActionOverrides(spec *platformApi.ArangoPlatformWorkflowSpecUpgr
 
 func withInstallActionOverrides(spec *platformApi.ArangoPlatformWorkflowSpecInstall) func(in *action.Install) {
 	return func(in *action.Install) {
+		// Wait for the resources, and uninstall the release if the install fails
+		in.Atomic = true
 		in.Timeout = spec.GetTimeout()
 	}
 }

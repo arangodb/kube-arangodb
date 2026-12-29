@@ -39,6 +39,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/event"
 	"github.com/arangodb/kube-arangodb/pkg/operatorV2/operation"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
@@ -256,14 +257,17 @@ func (h *helmInstalls) Install(_ context.Context, _ helm.Chart, values helm.Valu
 		return release, nil
 	}
 
-	h.release = release
-
 	if h.err != nil {
-		// As Helm does, a failed install is stored as a failed release
-		release.Info.Status = helmRelease.StatusFailed
+		// As Helm does, a failed install is stored as a failed release, or uninstalled with the atomic option
+		if !in.Atomic {
+			release.Info.Status = helmRelease.StatusFailed
+			h.release = release
+		}
 
 		return nil, h.err
 	}
+
+	h.release = release
 
 	return release, nil
 }
@@ -275,17 +279,25 @@ func (h *helmInstalls) Uninstall(context.Context, string, ...util.Mod[action.Uni
 	return nil, nil
 }
 
-func (h *helmInstalls) Upgrade(_ context.Context, _ string, _ helm.Chart, _ helm.Values, _ ...util.Mod[action.Upgrade]) (*helm.UpgradeResponse, error) {
+func (h *helmInstalls) Upgrade(_ context.Context, _ string, _ helm.Chart, _ helm.Values, mods ...util.Mod[action.Upgrade]) (*helm.UpgradeResponse, error) {
+	var in action.Upgrade
+	util.ApplyMods(&in, mods...)
+
 	h.upgrades++
 
 	before := h.release
 
-	// As Helm does, a failed upgrade is stored as a failed version of the release
+	// As Helm does, a failed upgrade is stored as a failed version of the release, and with the atomic option the
+	// previous one is deployed again as the next version
 	after := *before
 	after.Version++
 	after.Info.Status = helmRelease.StatusDeployed
 	if h.err != nil {
-		after.Info.Status = helmRelease.StatusFailed
+		if in.Atomic {
+			after.Version++
+		} else {
+			after.Info.Status = helmRelease.StatusFailed
+		}
 	}
 	h.release = &after
 
@@ -296,14 +308,29 @@ func (h *helmInstalls) Upgrade(_ context.Context, _ string, _ helm.Chart, _ helm
 	return &helm.UpgradeResponse{Before: before, After: h.release}, nil
 }
 
-func Test_Handle_Retry(t *testing.T) {
+// workflowEnv handles the workflow app of the chart in a fake cluster
+type workflowEnv struct {
+	h *handler
+
+	// reconcile handles the workflow until it settles
+	reconcile func(t *testing.T) *platformApi.ArangoPlatformWorkflow
+
+	// elapse moves the last attempt to the past
+	elapse func(t *testing.T, condition sharedApi.ConditionType)
+
+	// update changes the values of the workflow
+	update func(t *testing.T, values string)
+}
+
+func newWorkflowEnv(t *testing.T, c *helmInstalls) workflowEnv {
+	var e workflowEnv
+
 	const ns = "test"
 
 	client := kclient.NewFakeClient()
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
 
-	c := &helmInstalls{}
-	h := &handler{
+	e.h = &handler{
 		client:        client.Arango(),
 		kubeClient:    client.Kubernetes(),
 		eventRecorder: event.NewEventRecorder("mock", client.Kubernetes()).NewInstance(Group(), Version(), Kind()),
@@ -344,9 +371,9 @@ func Test_Handle_Retry(t *testing.T) {
 	}, meta.CreateOptions{})
 	require.NoError(t, err)
 
-	reconcile := func(t *testing.T) *platformApi.ArangoPlatformWorkflow {
+	e.reconcile = func(t *testing.T) *platformApi.ArangoPlatformWorkflow {
 		for i := 0; i < 64; i++ {
-			err := h.Handle(t.Context(), operation.Item{
+			err := e.h.Handle(t.Context(), operation.Item{
 				ItemGVK:   operation.ItemGVK{Group: Group(), Version: Version(), Kind: Kind()},
 				Operation: operation.Update,
 				ItemName:  operation.ItemName{Namespace: ns, Name: "app"},
@@ -362,8 +389,7 @@ func Test_Handle_Retry(t *testing.T) {
 		return wf
 	}
 
-	// elapse moves the last attempt to the past
-	elapse := func(t *testing.T, condition sharedApi.ConditionType) {
+	e.elapse = func(t *testing.T, condition sharedApi.ConditionType) {
 		wf, err := workflows.Get(t.Context(), "app", meta.GetOptions{})
 		require.NoError(t, err)
 
@@ -374,8 +400,7 @@ func Test_Handle_Retry(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// update changes the values of the workflow
-	update := func(t *testing.T, values string) {
+	e.update = func(t *testing.T, values string) {
 		wf, err := workflows.Get(t.Context(), "app", meta.GetOptions{})
 		require.NoError(t, err)
 
@@ -385,6 +410,14 @@ func Test_Handle_Retry(t *testing.T) {
 		_, err = workflows.Update(t.Context(), wf, meta.UpdateOptions{})
 		require.NoError(t, err)
 	}
+
+	return e
+}
+
+func Test_Handle_Retry(t *testing.T) {
+	c := &helmInstalls{}
+	e := newWorkflowEnv(t, c)
+	reconcile, elapse, update := e.reconcile, e.elapse, e.update
 
 	// installed asserts the Installed condition
 	installed := func(t *testing.T, wf *platformApi.ArangoPlatformWorkflow, status bool, message string) {
@@ -425,8 +458,8 @@ func Test_Handle_Retry(t *testing.T) {
 		require.Equal(t, 3, c.dryRuns)
 		require.Equal(t, 1, c.installs)
 
-		// The failed release is not left
-		require.Equal(t, 1, c.uninstalls)
+		// The failed release is not left, Helm uninstalls it
+		require.Zero(t, c.uninstalls)
 		require.Nil(t, c.release)
 	})
 
@@ -457,9 +490,10 @@ func Test_Handle_Retry(t *testing.T) {
 		installed(t, reconcile(t), false, "upgrade is forbidden")
 		require.Equal(t, 1, c.upgrades)
 
-		// The release is not uninstalled after a failed upgrade
-		require.Equal(t, 2, c.uninstalls)
+		// The release is rolled back after a failed upgrade, not uninstalled
+		require.Zero(t, c.uninstalls)
 		require.NotNil(t, c.release)
+		require.Equal(t, helmRelease.StatusDeployed, c.release.Info.Status)
 	})
 
 	t.Run("Upgrade fails again after the interval", func(t *testing.T) {
@@ -518,5 +552,141 @@ func Test_Handle_Retry(t *testing.T) {
 		installed(t, reconcile(t), true, "Release is installed")
 		require.Equal(t, 4, c.installs)
 		require.Equal(t, 4, c.upgrades)
+	})
+}
+
+// Test_Handle_Created checks which releases are uninstalled together with the workflow
+func Test_Handle_Created(t *testing.T) {
+	// existing is a release installed before the workflow was created
+	existing := func() *helm.Release {
+		return &helm.Release{
+			Name:    "app",
+			Version: 1,
+			Labels:  map[string]string{utilConstants.HelmLabelArangoDBManaged: "true"},
+			Info:    helm.ReleaseInfo{Status: helmRelease.StatusDeployed},
+		}
+	}
+
+	// remove runs the finalizer of the workflow, and tells if the release was uninstalled
+	remove := func(t *testing.T, e workflowEnv, c *helmInstalls, wf *platformApi.ArangoPlatformWorkflow) bool {
+		wf = wf.DeepCopy()
+		wf.Finalizers = []string{platformApi.FinalizerArangoPlatformWorkflowRelease}
+
+		finalizer, err := e.h.finalizer(t.Context(), wf)
+		require.NoError(t, err)
+		require.Equal(t, platformApi.FinalizerArangoPlatformWorkflowRelease, finalizer)
+
+		return c.uninstalls > 0
+	}
+
+	t.Run("Installed", func(t *testing.T) {
+		c := &helmInstalls{}
+		e := newWorkflowEnv(t, c)
+		e.update(t, `{"database":"a"}`)
+
+		wf := e.reconcile(t)
+		require.Equal(t, util.NewType(true), wf.Status.Created)
+		require.True(t, remove(t, e, c, wf))
+	})
+
+	t.Run("Install fails", func(t *testing.T) {
+		c := &helmInstalls{err: errors.Errorf("install is forbidden")}
+		e := newWorkflowEnv(t, c)
+		e.update(t, `{"database":"a"}`)
+
+		wf := e.reconcile(t)
+		require.Equal(t, 1, c.installs)
+		require.Nil(t, wf.Status.Created)
+		require.Nil(t, c.release)
+		require.False(t, remove(t, e, c, wf))
+	})
+
+	t.Run("Existing release, the configuration is invalid", func(t *testing.T) {
+		c := &helmInstalls{release: existing()}
+		e := newWorkflowEnv(t, c)
+
+		wf := e.reconcile(t)
+		require.False(t, wf.Status.Conditions.IsTrue(platformApi.ConfigurationValidCondition))
+		require.Nil(t, wf.Status.Created)
+		require.False(t, remove(t, e, c, wf))
+		require.Equal(t, existing(), c.release)
+	})
+
+	t.Run("Existing release, the upgrade fails", func(t *testing.T) {
+		c := &helmInstalls{release: existing(), err: errors.Errorf("upgrade is forbidden")}
+		e := newWorkflowEnv(t, c)
+		e.update(t, `{"database":"a"}`)
+
+		wf := e.reconcile(t)
+		require.NotZero(t, c.upgrades)
+		require.Equal(t, util.NewType(false), wf.Status.Created)
+		require.False(t, remove(t, e, c, wf))
+		require.NotNil(t, c.release)
+
+		// Once the workflow upgrades the release, it is uninstalled together with it
+		c.err = nil
+		e.elapse(t, platformApi.InstalledCondition)
+
+		wf = e.reconcile(t)
+		require.Equal(t, util.NewType(true), wf.Status.Created)
+		require.True(t, remove(t, e, c, wf))
+	})
+
+	t.Run("Existing release which is not managed", func(t *testing.T) {
+		release := existing()
+		release.Labels = nil
+
+		c := &helmInstalls{release: release}
+		e := newWorkflowEnv(t, c)
+		e.update(t, `{"database":"a"}`)
+
+		wf := e.reconcile(t)
+		require.Nil(t, wf.Status.Created)
+		require.False(t, remove(t, e, c, wf))
+	})
+
+	t.Run("Discovered with a chart, the upgrade fails", func(t *testing.T) {
+		c := &helmInstalls{release: existing(), err: errors.Errorf("upgrade is forbidden")}
+		e := newWorkflowEnv(t, c)
+		e.update(t, `{"database":"a"}`)
+
+		workflows := e.h.client.PlatformV1().ArangoPlatformWorkflows("test")
+		wf, err := workflows.Get(t.Context(), "app", meta.GetOptions{})
+		require.NoError(t, err)
+		wf.Status.Created = util.NewType(true)
+		_, err = workflows.UpdateStatus(t.Context(), wf, meta.UpdateOptions{})
+		require.NoError(t, err)
+
+		wf = e.reconcile(t)
+		require.NotZero(t, c.upgrades)
+		require.Equal(t, util.NewType(true), wf.Status.Created)
+		require.True(t, remove(t, e, c, wf))
+	})
+
+	t.Run("Discovered without a chart", func(t *testing.T) {
+		release := existing()
+		release.Labels[utilConstants.LabelArangoDBDeploymentName] = "deployment"
+
+		c := &helmInstalls{release: release}
+		e := newWorkflowEnv(t, c)
+
+		workflows := e.h.client.PlatformV1().ArangoPlatformWorkflows("test")
+		wf, err := workflows.Get(t.Context(), "app", meta.GetOptions{})
+		require.NoError(t, err)
+		wf.Spec.Chart = nil
+		_, err = workflows.Update(t.Context(), wf, meta.UpdateOptions{})
+		require.NoError(t, err)
+
+		wf = e.reconcile(t)
+		require.Equal(t, util.NewType(true), wf.Status.Created)
+
+		// The release was replaced by one of another deployment
+		release.Labels[utilConstants.LabelArangoDBDeploymentName] = "other"
+
+		other := e.reconcile(t)
+		require.Nil(t, other.Status.Created)
+		require.False(t, remove(t, e, c, other))
+
+		require.True(t, remove(t, e, c, wf))
 	})
 }

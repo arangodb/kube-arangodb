@@ -30,6 +30,7 @@ import (
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
+	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
@@ -95,6 +96,7 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		require.NotNil(t, wf.Spec.Deployment)
 		require.Equal(t, "depl-a", wf.Spec.Deployment.GetName())
 		require.Equal(t, "depl-a", wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName])
+		require.Equal(t, util.NewType(true), wf.Status.Created)
 	})
 
 	t.Run("The labels of the release are copied to the workflow", func(t *testing.T) {
@@ -145,6 +147,7 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, wf.Spec.Chart)
 		require.Equal(t, "gral", wf.Spec.Chart.GetName())
+		require.Equal(t, util.NewType(true), wf.Status.Created)
 	})
 
 	t.Run("Existing workflow is left untouched", func(t *testing.T) {
