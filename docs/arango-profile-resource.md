@@ -100,7 +100,7 @@ has no effect on those pods — they keep the configuration that was injected wh
 up the change, the pods must be recreated.
 
 The operator can do this automatically. The `rotate-on-profile-change` feature
-(`--deployment.feature.rotate-on-profile-change`, **disabled by default**) makes the operator scan once per
+(`--deployment.feature.rotate-on-profile-change`, **enabled by default** since 1.5.0) makes the operator scan once per
 minute: for every `ArangoDeployment` it checks the profile-injected pods it owns, recomputes the resolved
 profiles checksum the same way the webhook does, and when a pod's stamped `profiles.arangodb.com/checksum`
 no longer matches, it records a `ProfileChanged` event and **evicts** the pod through the Eviction API. The

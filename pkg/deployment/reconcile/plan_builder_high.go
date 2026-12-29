@@ -77,6 +77,7 @@ func (r *Reconciler) createHighPlan(ctx context.Context, apiObject k8sutil.APIOb
 		ApplyWithBackOff(BackOffCheck, time.Minute, r.emptyPlanBuilder)).
 		ApplyIfEmptyWithBackOff(TimezoneCheck, time.Minute, r.createTimezoneUpdatePlan).
 		ApplyIfEmptyWithBackOff(SyncRBACPermissionsCheck, 30*time.Second, r.createSyncRBACPermissionsPlan).
+		ApplyIfEmptyWithBackOff(SyncRBACPermissionsResyncCheck, time.Hour, r.createSyncRBACPermissionsResyncPlan).
 		ApplyIfEmptyWithBackOff(GatewayConfigPushCheck, 30*time.Second, r.createGatewayConfigPushPlan).
 		Apply(r.createBackupInProgressConditionPlan).
 		Apply(r.createMaintenanceConditionPlan).
@@ -341,19 +342,51 @@ func (r *Reconciler) updateMemberRotationConditions(apiObject k8sutil.APIObject,
 // bootstrap has completed (the root user has been created) and the authorization sidecar is
 // enabled. The action ensures the operator-managed root RBAC objects (Allow-all policy, role
 // and root user binding) exist in the sidecar so the root user retains full access. It is
-// registered under a back-off, so it re-runs periodically to recreate or repair those objects
-// should they be deleted or drift.
+// planned only while the desired objects differ from the last synced checksum.
 func (r *Reconciler) createSyncRBACPermissionsPlan(ctx context.Context, apiObject k8sutil.APIObject,
 	spec api.DeploymentSpec, status api.DeploymentStatus,
 	context PlanBuilderContext) api.Plan {
-	if !status.Conditions.IsTrue(api.ConditionTypeBootstrapCompleted) {
+	if !syncRBACPermissionsEnabled(spec, status) {
 		return nil
 	}
 
-	if !status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
+	if c, ok := status.Conditions.Get(api.ConditionTypeRBACBootstrapped); ok && c.IsTrue() && c.Hash != "" {
+		arango := context.ACS().CurrentClusterCache().Client().Arango()
+
+		checksum, err := rbacPermissionsChecksum(func(roleName string) ([]string, error) {
+			return collectBoundPolicies(ctx, arango, apiObject.GetNamespace(), roleName)
+		})
+		if err != nil {
+			r.log.Err(err).Debug("Unable to calculate the RBAC permissions checksum")
+		} else if checksum == c.Hash {
+			return nil
+		}
+	}
+
+	return syncRBACPermissionsPlan()
+}
+
+// createSyncRBACPermissionsResyncPlan rarely re-runs the sync to repair managed RBAC objects deleted or changed in the sidecar
+func (r *Reconciler) createSyncRBACPermissionsResyncPlan(ctx context.Context, apiObject k8sutil.APIObject,
+	spec api.DeploymentSpec, status api.DeploymentStatus,
+	context PlanBuilderContext) api.Plan {
+	if !syncRBACPermissionsEnabled(spec, status) {
 		return nil
 	}
 
+	return syncRBACPermissionsPlan()
+}
+
+func syncRBACPermissionsEnabled(spec api.DeploymentSpec, status api.DeploymentStatus) bool {
+	// RBAC does not apply to an unauthenticated deployment (no identity, no JWT secret to reach the sidecar).
+	if !spec.Authentication.IsAuthenticated() {
+		return false
+	}
+
+	return status.Conditions.IsTrue(api.ConditionTypeBootstrapCompleted) && status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled)
+}
+
+func syncRBACPermissionsPlan() api.Plan {
 	return api.Plan{
 		actions.NewClusterAction(api.ActionTypeSyncRBACPermissions, "Sync operator managed root RBAC objects"),
 	}

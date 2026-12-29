@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2023 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,6 +27,7 @@ import (
 	core "k8s.io/api/core/v1"
 
 	"github.com/arangodb/kube-arangodb/pkg/util/crypto"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 func (r *Resources) GetCertsFromData(caPem []byte) crypto.Certificates {
@@ -44,6 +45,7 @@ func (r *Resources) GetCertsFromData(caPem []byte) crypto.Certificates {
 		cert, err := x509.ParseCertificate(pem.Bytes)
 		if err != nil {
 			// This error should be ignored
+			fipsLogger.Violations().Err(err).Warn("Invalid certificate")
 			log.Err(err).Error("Unable to parse certificate")
 			continue
 		}

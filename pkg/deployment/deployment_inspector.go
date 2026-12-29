@@ -32,6 +32,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/upgrade"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/kerrors"
@@ -178,6 +179,7 @@ func (d *Deployment) inspectDeployment(lastInterval util.Interval) util.Interval
 				return changed, nil
 			}
 		}); err != nil {
+			fipsLogger.SystemErrors().Str("deployment", d.GetName()).Err(err).Error("Upgrade failed")
 			d.CreateEvent(k8sutil.NewErrorEvent("Upgrade failed", err, d.currentObject))
 			nextInterval = minInspectionInterval
 			d.recentInspectionErrors++
@@ -190,6 +192,8 @@ func (d *Deployment) inspectDeployment(lastInterval util.Interval) util.Interval
 				nextInterval = inspectNextInterval
 				hasError = true
 
+				fipsLogger.SystemErrors().Str("deployment", d.GetName()).Err(err).Error("Reconciliation failed")
+				d.log.Err(err).Warn("Reconciliation failed")
 				d.CreateEvent(k8sutil.NewErrorEvent("Reconciliation failed", err, d.currentObject))
 			} else {
 				nextInterval = minInspectionInterval
@@ -234,12 +238,16 @@ func (d *Deployment) inspectDeploymentWithError(ctx context.Context, lastInterva
 				return minInspectionInterval, errors.Wrapf(err, "Unable to update SpecAccepted condition")
 			}
 
+			fipsLogger.ConfigurationChanges().Str("deployment", d.GetName()).Str("checksum", currentChecksum).Info("Deployment specification changed")
+
 			return minInspectionInterval, nil // Retry ASAP
 		} else if v != nil {
 			if *v == currentChecksum && !condition.IsTrue() {
 				if err = d.updateConditionWithHash(ctx, api.ConditionTypeSpecAccepted, true, "Spec Accepted", "Spec Object accepted", currentChecksum); err != nil {
 					return minInspectionInterval, errors.Wrapf(err, "Unable to update SpecAccepted condition")
 				}
+
+				fipsLogger.ConfigurationChanges().Str("deployment", d.GetName()).Str("checksum", currentChecksum).Info("Deployment specification accepted")
 
 				return minInspectionInterval, nil // Retry ASAP
 			}
@@ -378,7 +386,7 @@ func (d *Deployment) inspectDeploymentWithError(ctx context.Context, lastInterva
 	// the condition. This is managed here - not behind the sync back-off - so the condition
 	// appears without delay.
 	_, rbacConditionExists := status.Conditions.Get(api.ConditionTypeRBACBootstrapped)
-	if status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) {
+	if rbacBootstrapRequired(currentSpec, status) {
 		if !rbacConditionExists {
 			if err = d.updateConditionWithHash(ctx, api.ConditionTypeRBACBootstrapped, false, "RBAC Bootstrap Pending", "Waiting for RBAC permissions to be synced", ""); err != nil {
 				return minInspectionInterval, errors.Wrapf(err, "Unable to update RBACBootstrapped condition")
@@ -469,11 +477,16 @@ func (d *Deployment) sendCIUpdate() {
 	}
 }
 
-func (d *Deployment) isUpToDateStatus(spec api.DeploymentSpec, status api.DeploymentStatus) (upToDate bool, reason string) {
-	if !status.IsPlanEmpty() && !status.Conditions.IsTrue(api.ConditionTypeUpToDate) {
-		return false, "Plan is not empty"
-	}
+// rbacBootstrapRequired returns true when the operator managed RBAC objects have to be synced before the
+// deployment is UpToDate: the authorization sidecar runs (gateway sidecar enabled) and the deployment is
+// authenticated. Without authentication there is no identity to authorize and no JWT secret to reach the
+// sidecar with, so RBAC does not apply and the bootstrap must not block the deployment.
+func rbacBootstrapRequired(spec api.DeploymentSpec, status api.DeploymentStatus) bool {
+	return status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) && spec.Authentication.IsAuthenticated()
+}
 
+func (d *Deployment) isUpToDateStatus(spec api.DeploymentSpec, status api.DeploymentStatus) (upToDate bool, reason string) {
+	// Internal actions are routine maintenance and do not mean a spec change is still rolling out
 	if status.NonInternalActions() > 0 {
 		return false, "Plan is not empty"
 	}
@@ -504,7 +517,7 @@ func (d *Deployment) isUpToDateStatus(spec api.DeploymentSpec, status api.Deploy
 		return
 	}
 
-	if status.Conditions.IsTrue(api.ConditionTypeGatewaySidecarEnabled) &&
+	if rbacBootstrapRequired(spec, status) &&
 		!status.Conditions.Check(api.ConditionTypeRBACBootstrapped).Exists().IsTrue().Evaluate() {
 		reason = "RBAC is not bootstrapped"
 		upToDate = false

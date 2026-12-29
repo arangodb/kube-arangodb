@@ -24,6 +24,9 @@ import (
 	"context"
 )
 
+// notAuthenticated is the identity of the callers of a listener without authentication
+var notAuthenticated = &Identity{}
+
 func NewAlwaysAuthenticator() Authenticator {
 	return &alwaysAuthenticator{}
 }
@@ -32,5 +35,5 @@ type alwaysAuthenticator struct {
 }
 
 func (b *alwaysAuthenticator) ValidateGRPC(ctx context.Context) (*Identity, error) {
-	return &Identity{}, nil
+	return notAuthenticated, nil
 }

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -40,6 +40,7 @@ import (
 
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
 func (s *s3impl) GetAPIVersion(context.Context, *pbCommon.Empty) (*pbCommon.Version, error) {
@@ -51,7 +52,9 @@ func (s *s3impl) GetAPIVersion(context.Context, *pbCommon.Empty) (*pbCommon.Vers
 }
 
 // BucketExists checks if the specified bucket exists
-func (s *s3impl) BucketExists(ctx context.Context, req *pbStorage.BucketRequest) (*pbCommon.YesOrNo, error) {
+func (s *s3impl) BucketExists(ctx context.Context, req *pbStorage.BucketRequest) (_ *pbCommon.YesOrNo, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage-v1", "BucketExists", "bucket")(&err)
+
 	log := logger.Str("func", "BucketExists")
 
 	if len(req.Tags) > 0 {
@@ -76,7 +79,9 @@ func (s *s3impl) BucketExists(ctx context.Context, req *pbStorage.BucketRequest)
 }
 
 // CreateBucket creates a bucket
-func (s *s3impl) CreateBucket(ctx context.Context, req *pbStorage.BucketRequest) (*pbCommon.Empty, error) {
+func (s *s3impl) CreateBucket(ctx context.Context, req *pbStorage.BucketRequest) (_ *pbCommon.Empty, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage-v1", "CreateBucket", "bucket")(&err)
+
 	log := logger.Str("func", "CreateBucket")
 
 	// Create bucket
@@ -126,7 +131,9 @@ func (s *s3impl) CreateBucket(ctx context.Context, req *pbStorage.BucketRequest)
 
 // DeleteBucket deletes a bucket
 // Notice that this deletes all data contained in the bucket as well
-func (s *s3impl) DeleteBucket(ctx context.Context, req *pbStorage.BucketRequest) (*pbCommon.Empty, error) {
+func (s *s3impl) DeleteBucket(ctx context.Context, req *pbStorage.BucketRequest) (_ *pbCommon.Empty, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage-v1", "DeleteBucket", "bucket")(&err)
+
 	log := logger.Str("func", "DeleteBucket")
 
 	if len(req.Tags) > 0 {
@@ -168,7 +175,9 @@ func (s *s3impl) GetRepositoryURL(_ context.Context, req *pbStorage.PathRequest)
 }
 
 // DeletePath deletes the specified path (recursively) from the provided bucket
-func (s *s3impl) DeletePath(ctx context.Context, req *pbStorage.PathRequest) (*pbCommon.Empty, error) {
+func (s *s3impl) DeletePath(ctx context.Context, req *pbStorage.PathRequest) (_ *pbCommon.Empty, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage-v1", "DeletePath", req.GetPath())(&err)
+
 	log := logger.Str("func", "DeletePath").Str("path", req.GetPath())
 
 	path := req.GetPath()
@@ -222,7 +231,9 @@ func (s *s3impl) DeletePath(ctx context.Context, req *pbStorage.PathRequest) (*p
 }
 
 // GetPathSize provides the size in bytes for the specified path from the provided bucket
-func (s *s3impl) GetPathSize(ctx context.Context, req *pbStorage.PathRequest) (*pbStorage.PathSize, error) {
+func (s *s3impl) GetPathSize(ctx context.Context, req *pbStorage.PathRequest) (_ *pbStorage.PathSize, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage-v1", "GetPathSize", req.GetPath())(&err)
+
 	log := logger.Str("func", "DeletePath").Str("path", req.GetPath())
 
 	// Check request fields
@@ -305,7 +316,9 @@ func (s *s3impl) createReader(ctx context.Context, path string) (OutputReader, e
 }
 
 // ReadObject opens an object in the bucket and streams the existing data from the object into the client
-func (s *s3impl) ReadObject(req *pbStorage.PathRequest, server pbStorage.BucketService_ReadObjectServer) error {
+func (s *s3impl) ReadObject(req *pbStorage.PathRequest, server pbStorage.BucketService_ReadObjectServer) (err error) {
+	defer authenticator.LogDataAccess(server.Context(), "storage-v1", "ReadObject", req.GetPath())(&err)
+
 	log := logger.Str("func", "ReadObject").Str("path", req.GetPath())
 	ctx := server.Context()
 	path := req.GetPath()
@@ -472,7 +485,7 @@ func (s *s3impl) createWriter(ctx context.Context, path string, tags ipbCommon.K
 }
 
 // WriteObject creates or opens an object in the bucket and allows the client to stream (additional) data into the object
-func (s *s3impl) WriteObject(server pbStorage.BucketService_WriteObjectServer) error {
+func (s *s3impl) WriteObject(server pbStorage.BucketService_WriteObjectServer) (err error) {
 	ctx := server.Context()
 	log := logger.Str("func", "WriteObject")
 
@@ -483,6 +496,7 @@ func (s *s3impl) WriteObject(server pbStorage.BucketService_WriteObjectServer) e
 	)
 	funcResult := util.NewType("fail")
 	defer func() {
+		authenticator.LogDataAccess(ctx, "storage-v1", "WriteObject", path)(&err)
 		log.Str("result", *funcResult).Debug("WriteObject terminated (defer)")
 	}()
 

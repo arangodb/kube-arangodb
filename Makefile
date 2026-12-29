@@ -175,7 +175,6 @@ MANIFESTPATHDEFAULT := manifests/arango$(MANIFESTSUFFIX).yaml
 MANIFESTPATHDEPLOYMENT := manifests/arango-deployment$(MANIFESTSUFFIX).yaml
 MANIFESTPATHBACKUP := manifests/arango-backup$(MANIFESTSUFFIX).yaml
 MANIFESTPATHK2KCLUSTERSYNC := manifests/arango-k2kclustersync$(MANIFESTSUFFIX).yaml
-MANIFESTPATHSTORAGE := manifests/arango-storage$(MANIFESTSUFFIX).yaml
 MANIFESTPATHALL := manifests/arango-all$(MANIFESTSUFFIX).yaml
 KUSTOMIZEPATHCRD := manifests/kustomize/crd/arango-crd$(MANIFESTSUFFIX).yaml
 KUSTOMIZEPATHCRDBASIC := manifests/kustomize/crd/arango-crd-basic$(MANIFESTSUFFIX).yaml
@@ -184,7 +183,6 @@ KUSTOMIZEPATHDEFAULT := manifests/kustomize/deployment/arango$(MANIFESTSUFFIX).y
 KUSTOMIZEPATHDEPLOYMENT := manifests/kustomize/deployment/arango-deployment$(MANIFESTSUFFIX).yaml
 KUSTOMIZEPATHBACKUP := manifests/kustomize/backup/arango-backup$(MANIFESTSUFFIX).yaml
 KUSTOMIZEPATHK2KCLUSTERSYNC := manifests/kustomize/k2kclustersync/arango-k2kclustersync$(MANIFESTSUFFIX).yaml
-KUSTOMIZEPATHSTORAGE := manifests/kustomize/storage/arango-storage$(MANIFESTSUFFIX).yaml
 KUSTOMIZEPATHALL := manifests/kustomize/all/arango-all$(MANIFESTSUFFIX).yaml
 
 ifndef DEPLOYMENTNAMESPACE
@@ -413,14 +411,18 @@ protolint:
 protolint-fix:
 	@$(GOPATH)/bin/protolint lint --fix $(PROTOSOURCES)
 
+# go run starts govulncheck on the go.mod toolchain. An installed binary uses the go on
+# PATH, which is older on the CI runner image and cannot load the standard library.
+GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
 .PHONY: vulncheck vulncheck-optional
 vulncheck:
 	@echo ">> Checking for known vulnerabilities (required)"
-	$(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	$(GOVULNCHECK) --tags "testing,$(GOBUILDTAGS)" ./...
 
 vulncheck-optional:
 	@echo ">> Checking for known vulnerabilities (optional)"
-	-$(GOPATH)/bin/govulncheck --tags "testing,$(GOBUILDTAGS)" ./...
+	-$(GOVULNCHECK) --tags "testing,$(GOBUILDTAGS)" ./...
 
 .PHONY: build
 build: docker manifests
@@ -562,7 +564,7 @@ manifests:
 .PHONY: manifests-crd-file
 manifests-crd-file:
 	@echo Building manifests for CRD - $(MANIFESTPATHCRD)
-	@go run ${GOBUILDARGS} --tags "$(GOBUILDTAGS)" '$(ROOT)/cmd/main-ops/' crd generate --crd.validation-schema 'all=false' --crd.skip arangolocalstorages.storage.arangodb.com > $(MANIFESTPATHCRD)
+	@go run ${GOBUILDARGS} --tags "$(GOBUILDTAGS)" '$(ROOT)/cmd/main-ops/' crd generate --crd.validation-schema 'all=false' > $(MANIFESTPATHCRD)
 manifests-crd: manifests-crd-file
 
 .PHONY: manifests-crd-all-file
@@ -602,7 +604,6 @@ $(eval $(call manifest-generator, default, kube-arangodb))
 $(eval $(call manifest-generator, deployment, kube-arangodb, \
 		--set "operator.features.deployment=true" \
 		--set "operator.features.deploymentReplications=false" \
-		--set "operator.features.storage=false" \
 		--set "operator.features.backup=false" \
 		--set "operator.features.k8sToK8sClusterSync=false" \
 		--set "operator.features.networking=true" \
@@ -610,40 +611,29 @@ $(eval $(call manifest-generator, deployment, kube-arangodb, \
 		--set "operator.features.platform=true"))
 
 
-$(eval $(call manifest-generator, storage, kube-arangodb, \
-		--set "operator.features.deployment=false" \
-		--set "operator.features.deploymentReplications=false" \
-		--set "operator.features.storage=true" \
-		--set "operator.features.backup=false" \
-		--set "operator.features.k8sToK8sClusterSync=false" \
-		--set "operator.features.networking=false" \
-		--set "operator.features.scheduler=false" \
-		--set "operator.features.platform=false"))
-
 $(eval $(call manifest-generator, backup, kube-arangodb, \
 		--set "operator.features.deployment=false" \
 		--set "operator.features.deploymentReplications=false" \
-		--set "operator.features.storage=false" \
 		--set "operator.features.backup=true" \
 		--set "operator.features.k8sToK8sClusterSync=false" \
 		--set "operator.features.networking=false" \
 		--set "operator.features.scheduler=false" \
-		--set "operator.features.platform=false"))
+		--set "operator.features.platform=false" \
+		--set "webhooks.enabled=false"))
 
 $(eval $(call manifest-generator, k2kclustersync, kube-arangodb, \
 		--set "operator.features.deployment=false" \
 		--set "operator.features.deploymentReplications=false" \
-		--set "operator.features.storage=false" \
 		--set "operator.features.backup=false" \
 		--set "operator.features.k8sToK8sClusterSync=true" \
 		--set "operator.features.networking=false" \
 		--set "operator.features.scheduler=false" \
-		--set "operator.features.platform=false"))
+		--set "operator.features.platform=false" \
+		--set "webhooks.enabled=false"))
 
 $(eval $(call manifest-generator, all, kube-arangodb, \
 		--set "operator.features.deployment=true" \
 		--set "operator.features.deploymentReplications=true" \
-		--set "operator.features.storage=true" \
 		--set "operator.features.backup=true" \
 		--set "operator.features.k8sToK8sClusterSync=true" \
 		--set "operator.features.networking=true" \
@@ -731,7 +721,6 @@ manifest-verify-plain-ce: manifests-verify-env-reset
 	kubectl apply -f ./manifests/arango-crd.yaml
 	kubectl apply -f ./manifests/arango-deployment.yaml
 	kubectl apply -f ./manifests/arango-k2kclustersync.yaml
-	kubectl apply -f ./manifests/arango-storage.yaml
 
 manifest-verify-plain-ee: manifests-verify-env-reset
 	kubectl apply -f ./manifests/enterprise-all.yaml
@@ -739,7 +728,6 @@ manifest-verify-plain-ee: manifests-verify-env-reset
 	kubectl apply -f ./manifests/enterprise-crd.yaml
 	kubectl apply -f ./manifests/enterprise-deployment.yaml
 	kubectl apply -f ./manifests/enterprise-k2kclustersync.yaml
-	kubectl apply -f ./manifests/enterprise-storage.yaml
 
 define KUSTOMIZE_YAML =
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -769,12 +757,12 @@ manifest-verify-kustomize-ee: manifests-verify-env-reset
 
 manifest-verify-helm-ce: manifests-verify-env-reset
 	@echo "Trying to install via Helm charts"
-	helm install --generate-name --set "operator.features.storage=true" \
+	helm install --generate-name \
 		./bin/charts/kube-arangodb-$(VERSION_MAJOR_MINOR_PATCH).tgz
 
 manifest-verify-helm-ee: manifests-verify-env-reset
 	@echo "Trying to install via Helm charts"
-	helm install --generate-name --set "operator.image=arangodb/kube-arangodb-enterprise:$(VERSION_MAJOR_MINOR_PATCH)" --set "operator.features.storage=true" \
+	helm install --generate-name --set "operator.image=arangodb/kube-arangodb-enterprise:$(VERSION_MAJOR_MINOR_PATCH)" \
 		./bin/charts/kube-arangodb-$(VERSION_MAJOR_MINOR_PATCH).tgz
 
 # K3D
@@ -880,13 +868,8 @@ tools-protolint:
 	@echo ">> Fetching protolinter"
 	@GOBIN=$(GOPATH)/bin go install github.com/yoheimuta/protolint/cmd/protolint@v0.56.4
 
-.PHONY: tools-govulncheck
-tools-govulncheck:
-	@echo ">> Fetching govulncheck"
-	@GOBIN=$(GOPATH)/bin go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-
 .PHONY: tools
-tools: tools-min tools-govulncheck
+tools: tools-min
 	@echo ">> Fetching gci"
 	@GOBIN=$(GOPATH)/bin go install github.com/daixiang0/gci@v0.13.7
 	@echo ">> Downloading protobuf compiler..."

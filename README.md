@@ -6,14 +6,12 @@ The ArangoDB Kubernetes Operator (`kube-arangodb`) is a set of operators
 that you deploy in your Kubernetes cluster to:
 - Manage deployments of the [ArangoDB database](https://arangodb.com/)
 - Manage backups
-- Provide `PersistentVolumes` on local storage of your nodes for optimal storage performance.
 - Configure ArangoDB Datacenter-to-Datacenter Replication
 
 Each of these uses involves a different custom resource:
 - Use an [ArangoDeployment](docs/deployment-resource-reference.md) resource to create an ArangoDB database deployment.
 - Use an [ArangoMember](docs/api/ArangoMember.V1.md) resource to observe and adjust individual deployment members.
 - Use an [ArangoBackup](docs/backup-resource.md) and [ArangoBackupPolicy](docs/backuppolicy-resource.md) resources to create ArangoDB backups.
-- Use an [ArangoLocalStorage](docs/storage-resource.md) resource to provide local `PersistentVolumes` for optimal I/O performance.
 - Use an [ArangoPlatformChart](docs/arango-platform-chart-resource.md) and [ArangoProfile](docs/arango-profile-resource.md) resources to customize [ArangoDB Platform](docs/platform.md) deployments.
 
 Continue with [Using the ArangoDB Kubernetes Operator](docs/using-the-operator.md)
@@ -87,32 +85,33 @@ covers individual newer features separately.
 
 | Feature | Operator Version | Introduced | ArangoDB Version | Kubernetes Version | ArangoDB Edition | State | Enabled | Flag | Remarks |
 |:--- |:--- |:--- |:--- |:--- |:--- |:--- |:--- |:--- |:--- |
-| [Apply Profile All To Init Containers](docs/features/apply_profile_all_to_init_containers.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.apply-profile-all-to-init-containers | Also apply the ArangoProfile container.all template to init containers, not only to regular containers |
+| [Apply Profile All To Init Containers](docs/features/apply_profile_all_to_init_containers.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.apply-profile-all-to-init-containers | Also apply the ArangoProfile container.all template to init containers, not only to regular containers |
 | [ArangoDeployment Status Subresource](docs/features/arangodeployment_status_subresource.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.enable-arango-deployment-status | Ensures the status subresource on the ArangoDeployment v1 CRD when enabled; when disabled the operator leaves it as the chart ships it (neither adds nor removes it) |
 | [FIPS 140 Mode](docs/features/fips140.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.fips140 | Defaults to the Go runtime FIPS mode (GODEBUG=fips140=on or only): enabled by default when the binary runs in FIPS mode, disabled otherwise; overridable with the flag |
-| [Hibernate](docs/features/hibernate.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.hibernate | Honors spec.hibernate on an ArangoDeployment - enables maintenance mode, shuts members down group by group into the Hibernated phase, and forces the deployment's platform Services and Workflows into their hibernated form |
-| [Native Sidecars](docs/features/native_sidecars.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | >= 1.29.0 | Community, Enterprise | Alpha | False | --deployment.feature.native-sidecars | Runs the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready |
+| [Hibernate](docs/features/hibernate.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.hibernate | Honors spec.hibernate on an ArangoDeployment - enables maintenance mode, shuts members down group by group into the Hibernated phase, and forces the deployment's platform Services and Workflows into their hibernated form |
+| [Native Sidecars](docs/features/native_sidecars.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | >= 1.29.0 | Community, Enterprise | Production | True | --deployment.feature.native-sidecars | Runs the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready |
 | [Platform Workflow Discovery](docs/features/platform_workflow_discovery.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Alpha | True | --deployment.feature.platform-workflow-discovery | Discovers existing platform service Helm releases by label and creates a chart-less ArangoPlatformWorkflow for each (requires scheduler-v2-workflow) |
-| [Rotate On Profile Change](docs/features/rotate_on_profile_change.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.rotate-on-profile-change | Evicts pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum, so profile changes propagate to running pods |
-| [SchedulerV2 Workflow Integration](docs/features/schedulerv2_workflow_integration.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.scheduler-v2-workflow | SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly |
+| [Rotate On Profile Change](docs/features/rotate_on_profile_change.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.rotate-on-profile-change | Evicts pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum, so profile changes propagate to running pods |
+| [SchedulerV2 Workflow Integration](docs/features/schedulerv2_workflow_integration.md) | 1.5.0 | 1.5.0 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.scheduler-v2-workflow | SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly |
+| [Central Services](docs/features/central_services.md) | 1.5.0 | 1.4.4 | >= 3.8.0 | Any | Enterprise | Production | True | --deployment.feature.central-services | Enables Central Services (the central ArangoPlatform authorization service in the integration sidecar) |
+| [Enforced RBAC](docs/features/enforced_rbac.md) | 1.5.0 | 1.4.4 | >= 3.8.0 | Any | Enterprise | Production | True | --deployment.feature.rbac-enforced | Enforces ArangoPlatform RBAC authorization (requires central-services); when disabled RBAC runs in permissive mode (policies evaluated, denials logged but not blocked) |
+| [JWT Asymmetric Key](docs/features/jwt_asymmetric_key.md) | 1.5.0 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.jwt-asymmetric-key | Uses Asymmetric Key as a default in ArangoDB |
 | [ArangoPlatform](docs/features/arangoplatform.md) | 1.5.0 | 1.2.43 | >= 3.8.0 | Any | Community, Enterprise | Production | True | N/A | ArangoPlatform Solution with support for ArangoDeployment Gateway Group |
 | [ArangoRoute](docs/api/ArangoRoute.V1.md) | 1.5.0 | 1.2.43 | >= 3.8.0 | Any | Community, Enterprise | Production | True | N/A | ArangoRoute gateway routes (networking.arangodb.com/v1) |
 | [ArangoProfile](docs/arango-profile-resource.md) | 1.5.0 | 1.2.40 | >= 3.8.0 | Any | Community, Enterprise | Production | True | N/A | ArangoProfile templates injected into pods (scheduler.arangodb.com/v1) |
+| [Version Check V2](docs/features/version_check_v2.md) | 1.5.0 | 1.2.31 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.upgrade-version-check-v2 | Enable initContainer with pre version check based by Operator |
 | [Pass Sidecar Debug Options](docs/features/pass_sidecar_debug_options.md) | 1.4.9 | 1.4.9 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.pass-sidecar-debug-options | Propagates the operator --log.level options to the integration and internal authorization sidecars (diagnostics only) |
 | [Gateway Config Push](docs/features/gateway_config_push.md) | 1.4.6 | 1.4.6 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.gateway-config-push | Delivers the dynamic gateway config to the gateway sidecar over ADS instead of the mounted ConfigMap |
 | [Collector](docs/features/collector.md) | 1.4.5 | 1.4.5 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.collector | Adds the collector postStart lifecycle hook to members, which records the member startup values |
 | [Core RBAC](docs/features/rbac_coredb.md) | 1.4.5 | 1.4.5 | >= 3.12.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.rbac-coredb | Points the serving member's arangod at the local authorization integration sidecar (--server.external-rbac-service), so database operations are authorized through ArangoPlatform RBAC |
 | [Gateway WebSockets](docs/features/gateway_websockets.md) | 1.4.5 | 1.4.5 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.gateway-websockets | Enables WebSocket upgrades over HTTP/2 (RFC 8441 Extended CONNECT) on the gateway downstream listener |
 | [Backup Policy Until Propagation](docs/features/backup_policy_until_propagation.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Alpha | True | --deployment.feature.backup-policy-until-propagation | Sets Until field in the Backup based on next schedule time |
-| [Central Services](docs/features/central_services.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Enterprise | Alpha | False | --deployment.feature.central-services | Enables Central Services (the central ArangoPlatform authorization service in the integration sidecar) |
-| [Enforced RBAC](docs/features/enforced_rbac.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Enterprise | Alpha | False | --deployment.feature.rbac-enforced | Enforces ArangoPlatform RBAC authorization (requires central-services); when disabled RBAC runs in permissive mode (policies evaluated, denials logged but not blocked) |
 | [Gateway Default HTTP2](docs/features/gateway_default_http2.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.gateway-default-http2 | Uses HTTP/2 for the gateway default upstream to ArangoDB |
 | [Harden ArangoDB Server Containers](docs/features/harden.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.harden | Adds hardening arguments to the ArangoDB server containers |
-| [JWT Asymmetric Key](docs/features/jwt_asymmetric_key.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.jwt-asymmetric-key | Uses Asymmetric Key as a default in ArangoDB |
 | [Random Pod Names](docs/features/random_pod_names.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.random-pod-names | Enables generating random pod names |
 | [Replace Migration](docs/features/replace_migration.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Alpha | True | --deployment.feature.replace-migration | During member replacement shards are migrated directly to the new server |
 | [Sensitive Information Protection](docs/features/sensitive_information_protection.md) | 1.4.4 | 1.4.4 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.sensitive-information-protection | Hide sensitive information from metrics and logs |
-| [Gateway Sidecar](docs/features/gateway_sidecar.md) | 1.4.2 | 1.4.2 | >= 3.8.0 | Any | Enterprise | Production | False | --deployment.feature.gateway-sidecar | Enables Gateway Integration |
+| [Gateway Sidecar](docs/features/gateway_sidecar.md) | 1.4.2 | 1.4.2 | >= 3.8.0 | Any | Enterprise | Production | True | --deployment.feature.gateway-sidecar | Enables Gateway Integration |
 | [Upgrade Check Skip](docs/features/upgrade_check_skip.md) | 1.4.2 | 1.4.2 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.upgrade-check-skip | Upgrades the deployment even if the internal upgrade checks do not allow it |
 | [ArangoPlatform OpenID SSO](docs/features/arangoplatform_openid_sso.md) | 1.2.49 | 1.2.49 | >= 3.8.0 | Any | Community, Enterprise | Beta | True | N/A | Support for ArangoPlatform SSO with OpenID |
 | [ArangoPlatform OpenID SSO Refresh](docs/features/arangoplatform_openid_sso_refresh.md) | 1.2.49 | 1.2.49 | >= 3.8.0 | Any | Community, Enterprise | Alpha | True | N/A | Support for ArangoPlatform SSO with OpenID Refresh |
@@ -126,10 +125,8 @@ covers individual newer features separately.
 | [Copy resources spec to init containers](docs/features/copy_resources_spec_to_init_containers.md) | 1.2.33 | 1.2.33 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.init-containers-copy-resources | Copy resources spec to built-in init containers if they are not specified |
 | [Rebalancer V2](docs/features/rebalancer_v2.md) | 1.2.31 | 1.2.31 | >= 3.10.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.rebalancer-v2 | N/A |
 | [Secured containers](docs/features/secured_containers.md) | 1.2.31 | 1.2.31 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.secured-containers | If set to True Operator will run containers in secure mode |
-| [Version Check V2](docs/features/version_check_v2.md) | 1.2.31 | 1.2.31 | >= 3.8.0 | Any | Community, Enterprise | Alpha | False | --deployment.feature.upgrade-version-check-v2 | Enable initContainer with pre version check based by Operator |
 | [Operator Ephemeral Volumes](docs/features/ephemeral_volumes.md) | 1.2.31 | 1.2.2 | >= 3.8.0 | Any | Community, Enterprise | Beta | False | --deployment.feature.ephemeral-volumes | N/A |
 | [Agency Poll](docs/features/agency_poll.md) | 1.2.30 | 1.2.30 | >= 3.8.0 | Any | Community, Enterprise | Production | True | --deployment.feature.agency-poll | Enable Agency Poll for Enterprise deployments |
-| [Local Storage Pass Reclaim Policy](docs/features/local_storage_pass_reclaim_policy.md) | 1.2.29 | 1.2.29 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.local-storage.pass-reclaim-policy | [LocalStorage] Uses the ReclaimPolicy of the StorageClass instead of the hardcoded Retain |
 | [Local Volume Replacement Check](docs/features/local_volume_replacement_check.md) | 1.2.28 | 1.2.28 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.local-volume-replacement-check | Replace volume for local-storage if volume is unschedulable (ex. node is gone) |
 | [Force Rebuild Out Synced Shards](docs/features/rebuild_out_synced_shards.md) | 1.2.27 | 1.2.27 | >= 3.8.0 | Any | Community, Enterprise | Production | False | --deployment.feature.force-rebuild-out-synced-shards | It should be used only if user is aware of the risks. |
 | [Spec Default Restore](docs/features/deployment_spec_defaults.md) | 1.2.25 | 1.2.21 | >= 3.8.0 | Any | Community, Enterprise | Beta | True | --deployment.feature.deployment-spec-defaults-restore | If set to False Operator will not change ArangoDeployment Spec |
@@ -197,11 +194,11 @@ Flags:
       --deployment.feature.active-failover                        Support for ActiveFailover mode - Required ArangoDB >= 3.8.0 < 3.12 (default true)
       --deployment.feature.agency-poll                            Enable Agency Poll for Enterprise deployments - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.all                                    Enable ALL Features
-      --deployment.feature.apply-profile-all-to-init-containers   Also apply the ArangoProfile container.all template to init containers, not only to regular containers - Required ArangoDB >= 3.8.0
+      --deployment.feature.apply-profile-all-to-init-containers   Also apply the ArangoProfile container.all template to init containers, not only to regular containers - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.async-backup-creation                  Create backups asynchronously to avoid blocking the operator and reaching the timeout - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.backup-cleanup                         Cleanup imported backups if required - Required ArangoDB >= 3.8.0
       --deployment.feature.backup-policy-until-propagation        Sets Until field in the Backup based on next schedule time - Required ArangoDB >= 3.8.0 (default true)
-      --deployment.feature.central-services                       Enables Central Services - Required ArangoDB EE >= 3.8.0
+      --deployment.feature.central-services                       Enables Central Services - Required ArangoDB EE >= 3.8.0 (default true)
       --deployment.feature.deployment-spec-defaults-restore       Restore defaults from last accepted state of deployment - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.enable-arango-deployment-status        Ensures the status subresource on the ArangoDeployment v1 CRD when enabled; when disabled the operator leaves it as the chart ships it (neither adds nor removes it) - Required ArangoDB >= 3.8.0
       --deployment.feature.enforced-resign-leadership             Enforce ResignLeadership and ensure that Leaders are moved from restarted DBServer - Required ArangoDB >= 3.8.0 (default true)
@@ -209,21 +206,20 @@ Flags:
       --deployment.feature.failover-leadership                    Support for leadership in fail-over mode - Required ArangoDB >= 3.8.0 < 3.12
       --deployment.feature.fips140                                Operate in FIPS 140 mode: prefer FIPS-approved algorithms and NIST-compatible behaviour. Enabled by default when the Go runtime FIPS mode (GODEBUG=fips140=on or only) is active, and can be forced on or off with the feature flag - Required ArangoDB >= 3.8.0
       --deployment.feature.gateway                                Defines if gateway extension is enabled - Required ArangoDB >= 3.8.0 (default true)
-      --deployment.feature.gateway-sidecar                        Enables Gateway Integration - Required ArangoDB EE >= 3.8.0
+      --deployment.feature.gateway-sidecar                        Enables Gateway Integration - Required ArangoDB EE >= 3.8.0 (default true)
       --deployment.feature.harden                                 Adds hardening arguments to the ArangoDB server containers - Required ArangoDB >= 3.8.0
-      --deployment.feature.hibernate                              Honor spec.hibernate on an ArangoDeployment: enable maintenance mode, shut members down group by group into the Hibernated phase, and force the deployment's platform Services and Workflows into their hibernated form (set spec.hibernate back to false to wake up) - Required ArangoDB >= 3.8.0
+      --deployment.feature.hibernate                              Honor spec.hibernate on an ArangoDeployment: enable maintenance mode, shut members down group by group into the Hibernated phase, and force the deployment's platform Services and Workflows into their hibernated form (set spec.hibernate back to false to wake up) - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.init-containers-copy-resources         Copy resources spec to built-in init containers if they are not specified - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.init-containers-upscale-resources      Copy resources spec to built-in init containers if they are not specified or lower - Required ArangoDB >= 3.8.0 (default true)
-      --deployment.feature.jwt-asymmetric-key                     Uses Asymmetric Key as a default in ArangoDB - Required ArangoDB >= 3.12.8
-      --deployment.feature.local-storage.pass-reclaim-policy      [LocalStorage] Pass ReclaimPolicy from StorageClass instead of using hardcoded Retain - Required ArangoDB >= 3.8.0
+      --deployment.feature.jwt-asymmetric-key                     Uses Asymmetric Key as a default in ArangoDB - Required ArangoDB >= 3.12.8 (default true)
       --deployment.feature.local-volume-replacement-check         Replace volume for local-storage if volume is unschedulable (ex. node is gone) - Required ArangoDB >= 3.8.0
-      --deployment.feature.native-sidecars                        Run the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready - Required ArangoDB >= 3.8.0
+      --deployment.feature.native-sidecars                        Run the metrics exporter and the integration (central-services) sidecars as Kubernetes native sidecars (init containers with the Always restart policy), so the ArangoDB container starts only after the integration sidecar is ready - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.platform-workflow-discovery            Defines if the operator discovers existing platform service Helm releases by label and creates a chart-less ArangoPlatformWorkflow for each - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.random-pod-names                       Enables generating random pod names - Required ArangoDB >= 3.8.0
       --deployment.feature.replace-migration                      During member replacement shards are migrated directly to the new server - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.restart-policy-always                  Allow to restart containers with always restart policy - Required ArangoDB >= 3.8.0
-      --deployment.feature.rotate-on-profile-change               Evict pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum - Required ArangoDB >= 3.8.0
-      --deployment.feature.scheduler-v2-workflow                  Defines if SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly - Required ArangoDB >= 3.8.0
+      --deployment.feature.rotate-on-profile-change               Evict pods selected by an ArangoProfile whose applied profile checksum differs from the current resolved checksum - Required ArangoDB >= 3.8.0 (default true)
+      --deployment.feature.scheduler-v2-workflow                  Defines if SchedulerV2 Integration manages ArangoPlatformWorkflow resources instead of calling Helm directly - Required ArangoDB >= 3.8.0 (default true)
       --deployment.feature.secured-containers                     Create server's containers with non root privileges. It enables 'ephemeral-volumes' feature implicitly - Required ArangoDB >= 3.8.0
       --deployment.feature.sensitive-information-protection       Hide sensitive information from metrics and logs - Required ArangoDB >= 3.8.0
       --deployment.feature.short-pod-names                        Enable Short Pod Names - Required ArangoDB >= 3.8.0
@@ -247,7 +243,7 @@ Flags:
       --kubernetes.qps float32                                    Number of queries per second for k8s API. If set to 0 or less, API calls won't be throttled (default 32)
       --leader.label.skip                                         Skips Leader Label for the Pod
       --log.format string                                         Set log format. Allowed values: 'pretty', 'JSON'. If empty, default format is used (default "pretty")
-      --log.level stringArray                                     Set log levels in format <level> or <logger>=<level>. Possible loggers: action, agency, arangod-request, assertion, authz-pool-client, backup-operator, backup-policy-operator, chaos-monkey, cli-utils, collector, connector-v1, crd, deployment, deployment-ci, deployment-reconcile, deployment-resilience, deployment-resources, deployment-storage, deployment-storage-pc, deployment-storage-service, generic-parent-operator, grpc-service, helm, http, inspector, integration-authn-v1, integration-authorization-v1, integration-config-v1, integration-debug-output-v1, integration-envoy-auth-v3, integration-envoy-auth-v3-impl-auth-bearer, integration-envoy-auth-v3-impl-auth-cookie, integration-envoy-auth-v3-impl-auth-custom-alb, integration-envoy-auth-v3-impl-custom-openid, integration-envoy-auth-v3-impl-pass-mode, integration-envoy-config-v1, integration-events-v1, integration-meta-v1, integration-pong-v1, integration-scheduler-v2, integration-shutdown-v1, integration-storage-v1-s3, integration-storage-v2, integrations, k8s-client, kubernetes, kubernetes-access, kubernetes-admission, kubernetes-client, kubernetes-informer, monitor, networking-route-operator, operator, operator-v2, operator-v2-event, operator-v2-worker, panics, permission-role-group-binding-operator, permission-role-user-binding-operator, permission-token-operator, permission-token-webhook, platform-chart-operator, platform-link-operator, platform-pod-shutdown, platform-service-operator, platform-storage-operator, platform-workflow-operator, pod_compare, root, root-event-recorder, scheduler-batchjob-operator, scheduler-cronjob-operator, scheduler-deployment-operator, scheduler-pod-operator, scheduler-profile-operator, sidecar, sidecar-authz, sidecar-authz-pool, sidecar-service-client-authentication, webhook (default [info])
+      --log.level stringArray                                     Set log levels in format <level> or <logger>=<level>. Possible loggers: action, agency, arangod-request, assertion, authz-pool-client, backup-operator, backup-policy-operator, chaos-monkey, cli-utils, collector, connector-v1, crd, deployment, deployment-ci, deployment-reconcile, deployment-resilience, deployment-resources, generic-parent-operator, grpc-auth, grpc-service, helm, http, inspector, integration-authn-v1, integration-authorization-v1, integration-config-v1, integration-debug-output-v1, integration-envoy-auth-v3, integration-envoy-auth-v3-impl-auth-bearer, integration-envoy-auth-v3-impl-auth-cookie, integration-envoy-auth-v3-impl-auth-custom-alb, integration-envoy-auth-v3-impl-custom-openid, integration-envoy-auth-v3-impl-pass-mode, integration-envoy-config-v1, integration-events-v1, integration-meta-v1, integration-pong-v1, integration-scheduler-v2, integration-shutdown-v1, integration-storage-v1-s3, integration-storage-v2, integrations, k8s-client, kubernetes, kubernetes-access, kubernetes-admission, kubernetes-client, kubernetes-informer, monitor, networking-route-operator, operator, operator-v2, operator-v2-event, operator-v2-worker, panics, permission-role-group-binding-operator, permission-role-user-binding-operator, permission-token-operator, permission-token-webhook, platform-chart-operator, platform-link-operator, platform-pod-shutdown, platform-service-operator, platform-storage-operator, platform-workflow-operator, pod_compare, root, root-event-recorder, scheduler-batchjob-operator, scheduler-cronjob-operator, scheduler-deployment-operator, scheduler-pod-operator, scheduler-profile-operator, sidecar, sidecar-authz, sidecar-authz-pool, sidecar-service-client-authentication, webhook (default [info])
       --log.sampling                                              If true, operator will try to minimize duplication of logging events (default true)
       --log.stdout                                                If true, operator will log to the stdout (default true)
       --memory-limit uint                                         Define memory limit for hard shutdown and the dump of goroutines. Used for testing
@@ -260,7 +256,6 @@ Flags:
       --operator.reconciliation.retry.count int                   Count of retries during Object Update operations in the Reconciliation loop (default 25)
       --operator.reconciliation.retry.delay duration              Delay between Object Update operations in the Reconciliation loop (default 1s)
       --operator.scheduler                                        Enable to run the Scheduler operator
-      --operator.storage                                          Enable to run the ArangoLocalStorage operator
       --operator.version                                          Enable only version endpoint in Operator
       --reconciliation.delay duration                             Delay between reconciliation loops (<= 0 -> Disabled)
       --shutdown.delay duration                                   The delay before running shutdown handlers (default 2s)
@@ -300,16 +295,12 @@ running ArangoDB deployments.
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/arango-crd.yaml
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/arango-deployment.yaml
-# To use `ArangoLocalStorage`, also run
-kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/arango-storage.yaml
 ```
 
 ##### Enterprise Edition
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/enterprise-crd.yaml
 kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/enterprise-deployment.yaml
-# To use `ArangoLocalStorage`, also run
-kubectl apply -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.4.9/manifests/enterprise-storage.yaml
 ```
 
 ### Installation of latest release using kustomize
@@ -359,15 +350,11 @@ helm repo add kube-arangodb https://arangodb.github.io/kube-arangodb
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm install --generate-name kube-arangodb/kube-arangodb
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name kube-arangodb/kube-arangodb --set "operator.features.storage=true"
 ```
 
 ##### Enterprise Edition
 ```bash
 helm install --generate-name kube-arangodb/kube-arangodb-enterprise
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name kube-arangodb/kube-arangodb-enterprise --set "operator.features.storage=true"
 ```
 
 #### From Chart Release
@@ -376,16 +363,12 @@ helm install --generate-name kube-arangodb/kube-arangodb-enterprise --set "opera
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 ##### Enterprise Edition
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm install --generate-name https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 #### Supporting charts
@@ -412,16 +395,12 @@ helm upgrade --install kube-arangodb-1-1696919877 https://github.com/arangodb/ku
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 ##### Enterprise Edition
 ```bash
 # The following will install the operator and basic CRDs resources.
 helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz
-# To use `ArangoLocalStorage`, set field `operator.features.storage` to true
-helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases/download/1.4.9/kube-arangodb-enterprise-1.4.9.tgz --set "operator.features.storage=true"
 ```
 
 ## Building
@@ -429,6 +408,4 @@ helm upgrade --install <NAME> https://github.com/arangodb/kube-arangodb/releases
 ```bash
 DOCKERNAMESPACE=<your dockerhub account> make
 kubectl apply -f manifests/arango-deployment-dev.yaml
-# To use `ArangoLocalStorage`, also run
-kubectl apply -f manifests/arango-storage-dev.yaml
 ```

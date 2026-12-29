@@ -28,6 +28,7 @@ import (
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	networkingApi "github.com/arangodb/kube-arangodb/pkg/apis/networking/v1"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 func Test_gatewayRouteAuthRequired(t *testing.T) {
@@ -96,6 +97,63 @@ func Test_gatewayConfigOptions_AccessLog(t *testing.T) {
 
 		require.True(t, options.GetAccessLog())
 		require.Equal(t, "%RESPONSE_CODE%\n", options.GetAccessLogFormat())
+	})
+}
+
+func Test_gatewayConfigOptions_SecurityEvents(t *testing.T) {
+	t.Run("Disabled", func(t *testing.T) {
+		fipsLogger.Capture(t, false)
+
+		options, err := gatewayConfigOptions(api.DeploymentSpec{})
+		require.NoError(t, err)
+
+		// Not even set, so the rendered options do not change
+		require.Nil(t, options.SecurityEvents)
+		require.Nil(t, options.AccessLogFormat)
+	})
+
+	t.Run("Enabled", func(t *testing.T) {
+		fipsLogger.Capture(t, true)
+
+		options, err := gatewayConfigOptions(api.DeploymentSpec{})
+		require.NoError(t, err)
+
+		require.True(t, options.GetSecurityEvents())
+		require.False(t, options.GetAccessLog())
+		require.Equal(t, api.DeploymentSpecGatewayLogsAccessDefaultFormat+"\n", options.GetAccessLogFormat())
+	})
+
+	access := func(enabled bool) api.DeploymentSpec {
+		return api.DeploymentSpec{Gateway: &api.DeploymentSpecGateway{Logs: &api.DeploymentSpecGatewayLogs{
+			Access: &api.DeploymentSpecGatewayLogsAccess{
+				Enabled: util.NewType(enabled),
+				Format:  util.NewType("%REQ(:PATH)%"),
+			},
+		}}}
+	}
+
+	t.Run("Enabled with a format, without the access log", func(t *testing.T) {
+		fipsLogger.Capture(t, true)
+
+		options, err := gatewayConfigOptions(access(false))
+		require.NoError(t, err)
+
+		// The format belongs to the access log, which is not enabled
+		require.True(t, options.GetSecurityEvents())
+		require.False(t, options.GetAccessLog())
+		require.Nil(t, options.AccessLogFormat)
+		require.Equal(t, api.DeploymentSpecGatewayLogsAccessDefaultFormat+"\n", options.GetAccessLogFormat())
+	})
+
+	t.Run("Enabled with a format, with the access log", func(t *testing.T) {
+		fipsLogger.Capture(t, true)
+
+		options, err := gatewayConfigOptions(access(true))
+		require.NoError(t, err)
+
+		require.True(t, options.GetSecurityEvents())
+		require.True(t, options.GetAccessLog())
+		require.Equal(t, "%REQ(:PATH)%\n", options.GetAccessLogFormat())
 	})
 }
 

@@ -46,8 +46,9 @@ kubectl get arangodeployment <name> -o jsonpath='{.status.conditions}' | \
 ### What happens if RBAC is enabled but no policies exist?
 
 All requests are **denied** (deny-by-default). You must create at least one
-policy and role to grant access. Start with `central-permissive` mode to
-avoid lockouts.
+policy and role to grant access. Since 1.5.0 RBAC is enforced by default; to
+avoid lockouts while you write policies, start in `central-permissive` mode
+(`--deployment.feature.rbac-enforced=false` on the operator).
 
 ### Can I use RBAC without authentication?
 
@@ -86,8 +87,15 @@ See [Pattern Matching](policies.md#pattern-matching) for details.
 ### Can a Deny override an Allow?
 
 Yes. Explicit Deny always wins regardless of order. If any policy statement
-denies the action/resource, the request is denied even if another statement
-allows it.
+of a role bound to the user denies the action/resource, the request is denied
+even if another statement allows it. This holds across **all** bindings of the
+user: a Deny in a role bound to one of the user's groups overrides an Allow of
+a role bound to the user directly, and the other way around.
+
+The Deny applies only within the scope of the binding that carries it. Where
+that scope does not allow the request, the binding is ignored and its Deny
+does not apply. A Deny written into a scope itself is different: it only
+narrows its own binding and never affects another one.
 
 ### What is the action format?
 
@@ -231,7 +239,9 @@ The `roles` field in its response contains the token's `groups` claim.
 1. Check your identity: `GET /_identity`
 2. List your role bindings: `GET /_management/permissions/user/<username>/role`
 3. Test the specific permission: `POST /_management/permissions/validate`
-4. Check if an explicit Deny is overriding your Allow
+4. Check if an explicit Deny is overriding your Allow. Look at the roles of
+   all your bindings, including the ones of your groups: a Deny in any of
+   them wins
 5. If you just changed a binding, wait for propagation (up to ~30 seconds,
    see [Runtime Behavior](behavior.md)) or call
    `POST /_management/permissions/refresh`

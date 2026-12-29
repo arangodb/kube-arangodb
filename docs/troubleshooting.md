@@ -78,8 +78,7 @@ There are two common causes for this.
 
   Solution:
   Use `kubectl get persistentvolumes` to inspect the available `PersistentVolumes`
-  and if needed, use the [`ArangoLocalStorage` operator](storage-resource.md)
-  to provision `PersistentVolumes`.
+  and if needed, create `PersistentVolumes` for them (see [Storage configuration](storage.md)).
 
 ### When restarting a `Node`, the `Pods` scheduled on that node remain in `Terminating` state
 

@@ -37,6 +37,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
 var _ Interface = &implementation{}
@@ -97,7 +98,7 @@ func (i *implementation) Health(ctx context.Context) svc.HealthState {
 	return svc.Healthy
 }
 
-func (i *implementation) WriteObject(server pbStorageV2.StorageV2_WriteObjectServer) error {
+func (i *implementation) WriteObject(server pbStorageV2.StorageV2_WriteObjectServer) (err error) {
 	ctx, c := context.WithCancel(server.Context())
 	defer c()
 
@@ -113,6 +114,8 @@ func (i *implementation) WriteObject(server pbStorageV2.StorageV2_WriteObjectSer
 		log.Debug("path missing")
 		return status.Error(codes.InvalidArgument, "path missing")
 	}
+
+	defer authenticator.LogDataAccess(server.Context(), "storage", "WriteObject", path)(&err)
 
 	if err := validatePath(path); err != nil {
 		return err
@@ -168,7 +171,9 @@ func (i *implementation) WriteObject(server pbStorageV2.StorageV2_WriteObjectSer
 	}
 }
 
-func (i *implementation) ReadObject(req *pbStorageV2.StorageV2ReadObjectRequest, server pbStorageV2.StorageV2_ReadObjectServer) error {
+func (i *implementation) ReadObject(req *pbStorageV2.StorageV2ReadObjectRequest, server pbStorageV2.StorageV2_ReadObjectServer) (err error) {
+	defer authenticator.LogDataAccess(server.Context(), "storage", "ReadObject", req.GetPath().GetPath())(&err)
+
 	log := logger.Str("func", "ReadObject").Str("path", req.GetPath().GetPath())
 	ctx := server.Context()
 	path := req.GetPath().GetPath()
@@ -215,7 +220,9 @@ func (i *implementation) ReadObject(req *pbStorageV2.StorageV2ReadObjectRequest,
 	}
 }
 
-func (i *implementation) HeadObject(ctx context.Context, req *pbStorageV2.StorageV2HeadObjectRequest) (*pbStorageV2.StorageV2HeadObjectResponse, error) {
+func (i *implementation) HeadObject(ctx context.Context, req *pbStorageV2.StorageV2HeadObjectRequest) (_ *pbStorageV2.StorageV2HeadObjectResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage", "HeadObject", req.GetPath().GetPath())(&err)
+
 	log := logger.Str("func", "HeadObject").Str("path", req.GetPath().GetPath())
 
 	// Check request fields
@@ -245,7 +252,9 @@ func (i *implementation) HeadObject(ctx context.Context, req *pbStorageV2.Storag
 	}, nil
 }
 
-func (i *implementation) DeleteObject(ctx context.Context, req *pbStorageV2.StorageV2DeleteObjectRequest) (*pbStorageV2.StorageV2DeleteObjectResponse, error) {
+func (i *implementation) DeleteObject(ctx context.Context, req *pbStorageV2.StorageV2DeleteObjectRequest) (_ *pbStorageV2.StorageV2DeleteObjectResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage", "DeleteObject", req.GetPath().GetPath())(&err)
+
 	log := logger.Str("func", "DeleteObject").Str("path", req.GetPath().GetPath())
 
 	// Check request fields
@@ -271,7 +280,9 @@ func (i *implementation) DeleteObject(ctx context.Context, req *pbStorageV2.Stor
 	return nil, status.Error(codes.NotFound, "Object Not Found")
 }
 
-func (i *implementation) ListObjects(req *pbStorageV2.StorageV2ListObjectsRequest, server pbStorageV2.StorageV2_ListObjectsServer) error {
+func (i *implementation) ListObjects(req *pbStorageV2.StorageV2ListObjectsRequest, server pbStorageV2.StorageV2_ListObjectsServer) (err error) {
+	defer authenticator.LogDataAccess(server.Context(), "storage", "ListObjects", req.GetPath().GetPath())(&err)
+
 	log := logger.Str("func", "ReadObject").Str("path", req.GetPath().GetPath())
 	ctx := server.Context()
 	path := req.GetPath().GetPath()
@@ -320,7 +331,9 @@ func (i *implementation) ListObjects(req *pbStorageV2.StorageV2ListObjectsReques
 	}
 }
 
-func (i *implementation) Init(ctx context.Context, in *pbStorageV2.StorageV2InitRequest) (*pbStorageV2.StorageV2InitResponse, error) {
+func (i *implementation) Init(ctx context.Context, in *pbStorageV2.StorageV2InitRequest) (_ *pbStorageV2.StorageV2InitResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "storage", "Init", "")(&err)
+
 	if err := i.io.Init(ctx, &pbImplStorageV2Shared.InitOptions{
 		Create: util.NewPointer(in.Create),
 	}); err != nil {

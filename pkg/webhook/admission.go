@@ -35,6 +35,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/http"
 	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 )
@@ -238,6 +239,27 @@ func (a admissionImpl[T]) requestWriter(ctx context.Context, log logging.Logger,
 }
 
 func (a admissionImpl[T]) admissionHandle(ctx context.Context, log logging.Logger, t AdmissionRequestType, request *admission.AdmissionRequest) *admission.AdmissionResponse {
+	resp := a.admissionHandleRequest(ctx, log, t, request)
+
+	if !resp.Allowed && request != nil {
+		fields := func(l logging.Logger) logging.Logger {
+			return l.
+				Str("kind", request.Kind.Kind).
+				Str("namespace", request.Namespace).
+				Str("name", request.Name).
+				Str("operation", string(request.Operation)).
+				Str("user", request.UserInfo.Username).
+				Str("reason", admissionMessage(resp))
+		}
+
+		fields(fipsLogger.ConfigurationChanges()).Warn("Change rejected by the admission webhook")
+		fields(log).Info("Request rejected")
+	}
+
+	return resp
+}
+
+func (a admissionImpl[T]) admissionHandleRequest(ctx context.Context, log logging.Logger, t AdmissionRequestType, request *admission.AdmissionRequest) *admission.AdmissionResponse {
 	if request == nil {
 		return &admission.AdmissionResponse{
 			Allowed: false,
@@ -354,4 +376,12 @@ func (a admissionImpl[T]) evaluateObject(data []byte) (T, error) {
 	}
 
 	return obj, nil
+}
+
+func admissionMessage(resp *admission.AdmissionResponse) string {
+	if resp == nil || resp.Result == nil {
+		return ""
+	}
+
+	return resp.Result.Message
 }

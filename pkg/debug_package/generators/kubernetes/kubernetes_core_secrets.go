@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -31,6 +31,13 @@ func kubernetesCoreSecretModHideSensitiveData(in *core.Secret) *core.Secret {
 	if cli.GetInput().HideSensitiveData {
 		for k := range in.Data {
 			in.Data[k] = []byte(util.SHA256(in.Data[k]))
+		}
+		for k := range in.StringData {
+			in.StringData[k] = util.SHA256FromString(in.StringData[k])
+		}
+		// kubectl apply keeps the whole object, data included, in this annotation
+		if v, ok := in.Annotations[core.LastAppliedConfigAnnotation]; ok {
+			in.Annotations[core.LastAppliedConfigAnnotation] = util.SHA256FromString(v)
 		}
 	}
 	return in

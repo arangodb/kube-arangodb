@@ -1,10 +1,10 @@
+{{ if .Values.operator.features.storage -}}
+{{ fail "The ArangoLocalStorage operator has been removed, operator.features.storage is no longer supported. Its ArangoLocalStorage resources own the PersistentVolumes they provisioned, so keep the operator release on the previous chart version until those volumes are no longer needed, then set operator.features.storage=false" -}}
+{{ end -}}
 {{ if eq .Values.operator.scope "legacy" -}}
 # Scope "legacy" selected
 {{ else if eq .Values.operator.scope "namespaced" -}}
 # Scope "namespaced" selected
-{{ if .Values.operator.features.storage -}}
-{{ fail (printf "Storage Operator not supported in %s scope!" .Values.operator.scope) -}}
-{{ end -}}
 {{ else -}}
 {{ fail (printf "Operator Scope %s is not supported!" .Values.operator.scope) -}}
 {{ end -}}
@@ -118,9 +118,6 @@ spec:
 {{- if .Values.operator.features.deployment }}
             - --operator.deployment
 {{- end -}}
-{{ if .Values.operator.features.storage }}
-            - --operator.storage
-{{- end }}
 {{ if .Values.operator.features.backup }}
             - --operator.backup
 {{- end }}

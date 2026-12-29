@@ -118,8 +118,8 @@ Notes:
   ConfigMap distribution).
 * `subPath` mounts do not refresh when the ConfigMap changes: restart pods after rotating the CA bundle.
 * `container.all` covers `spec.containers` (including the profile-injected `integration` sidecar) but
-  not `initContainers` or native sidecars unless the `apply-profile-all-to-init-containers` feature is
-  enabled.
+  not `initContainers` or native sidecars when the `apply-profile-all-to-init-containers` feature (enabled
+  by default since 1.5.0) is disabled.
 * The JVM does not read these settings; Java-based components need their own truststore
   (`-Djavax.net.ssl.trustStore`).
 * For S3-backed [ArangoPlatformStorage](./platform/storage/s3.md), the storage integration reads its CA

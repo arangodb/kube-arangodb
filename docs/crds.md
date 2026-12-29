@@ -11,7 +11,6 @@ parent: Resources
 
 Main CRDs:
 - [ArangoDeployment](deployment-resource-reference.md)
-- [ArangoLocalStorage](storage-resource.md)
 - [Backup](backup-resource.md)
 - [BackupPolicy](backuppolicy-resource.md)
 
@@ -26,7 +25,6 @@ version is in the [CRD reference](api/README.md).
 | ArangoClusterSynchronization | `database.arangodb.com` | Managed by the Operator |
 | ArangoBackup | `backup.arangodb.com` | [ArangoBackup](backup-resource.md) |
 | ArangoBackupPolicy | `backup.arangodb.com` | [ArangoBackupPolicy](backuppolicy-resource.md) |
-| ArangoLocalStorage | `storage.arangodb.com` | [ArangoLocalStorage](storage-resource.md) |
 | ArangoRoute | `networking.arangodb.com` | [Gateway](features/gateway.md), [Links](platform/links/crd.md) |
 | ArangoProfile | `scheduler.arangodb.com` | [ArangoProfile](arango-profile-resource.md) |
 | ArangoSchedulerPod, ArangoSchedulerDeployment, ArangoSchedulerBatchJob, ArangoSchedulerCronJob | `scheduler.arangodb.com` | [Scheduler resources](arango-scheduler-resources.md) |

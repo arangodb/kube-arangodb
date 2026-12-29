@@ -36,7 +36,6 @@ import (
 	permission "github.com/arangodb/kube-arangodb/pkg/generated/informers/externalversions/permission"
 	platform "github.com/arangodb/kube-arangodb/pkg/generated/informers/externalversions/platform"
 	scheduler "github.com/arangodb/kube-arangodb/pkg/generated/informers/externalversions/scheduler"
-	storage "github.com/arangodb/kube-arangodb/pkg/generated/informers/externalversions/storage"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"
@@ -341,7 +340,6 @@ type SharedInformerFactory interface {
 	Permission() permission.Interface
 	Platform() platform.Interface
 	Scheduler() scheduler.Interface
-	Storage() storage.Interface
 }
 
 func (f *sharedInformerFactory) Backup() backup.Interface {
@@ -366,8 +364,4 @@ func (f *sharedInformerFactory) Platform() platform.Interface {
 
 func (f *sharedInformerFactory) Scheduler() scheduler.Interface {
 	return scheduler.New(f, f.namespace, f.tweakListOptions)
-}
-
-func (f *sharedInformerFactory) Storage() storage.Interface {
-	return storage.New(f, f.namespace, f.tweakListOptions)
 }

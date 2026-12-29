@@ -155,8 +155,10 @@ resource formats.
 
 To grant a **single user** more than a predefined role provides (rather than
 extending the role for everyone), bind them to an additional custom role. A user's
-effective permissions are the **union of all their role bindings**, with `Deny`
-taking precedence. Create a custom `ArangoPermissionPolicy` + `ArangoPermissionRole`
+effective permissions are the **union of all their role bindings**, user and group
+alike, with `Deny` taking precedence: a `Deny` statement of any bound role removes
+the access again, also when a predefined role grants it, within the scope of the
+binding that carries the `Deny`. Create a custom `ArangoPermissionPolicy` + `ArangoPermissionRole`
 + `ArangoPermissionPolicyRoleBinding`, then add a second
 `ArangoPermissionRoleUserBinding` for that user - the user keeps their predefined
 role and gains the custom one. Removing the extra binding reverts them.

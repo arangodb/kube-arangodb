@@ -37,7 +37,7 @@ var jwtAsymmetricKey = &feature{
 	name:               "jwt-asymmetric-key",
 	description:        "Uses Asymmetric Key as a default in ArangoDB",
 	enterpriseRequired: false,
-	enabledByDefault:   false,
+	enabledByDefault:   true,
 	hidden:             false,
 	version:            ">= 3.12.8",
 }

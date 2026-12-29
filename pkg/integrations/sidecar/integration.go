@@ -177,11 +177,6 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 	options.Add("--database.endpoint", k8sutil.ExtendDeploymentClusterDomain(fmt.Sprintf("%s-%s", name, spec.GetMode().ServingGroup().AsRole()), spec.ClusterDomain))
 	options.Addf("--database.port", "%d", shared.ArangoPort)
 	options.Add("--database.proto", util.BoolSwitch(spec.IsSecure(), "https", "http"))
-	if spec.IsAuthenticated() {
-		// Sign the ArangoDB client token locally from the mounted cluster JWT secret (the pre-central
-		// "old mode") instead of minting it via the central authorization CreateToken RPC.
-		options.Add("--database.auth", shared.ClusterJWTSecretVolumeMountDir)
-	}
 	options.Add("--services.gateway.enabled", true)
 
 	// When the pass-sidecar-debug-options feature is enabled, propagate the operator's own --log.level to the
@@ -234,12 +229,16 @@ func NewIntegration(name string, spec api.DeploymentSpec, status api.DeploymentS
 	// (e.g. when the deployment is served by the central service), pointing it at an unmounted path and
 	// failing every proxied call with Unauthenticated.
 
+	// The sidecar can run in pods which do not load the features ConfigMap
+	containerEnvs := append(k8sutil.GetLifecycleEnv(), envs...)
+	containerEnvs = append(containerEnvs, features.EnabledEnvs(features.FIPS140())...)
+
 	c := schedulerContainerApi.Container{
 		Core: &schedulerContainerResourcesApi.Core{
 			Command: append([]string{exePath, "integration"}, options.Sort().AsArgs()...),
 		},
 		Environments: &schedulerContainerResourcesApi.Environments{
-			Env: append(k8sutil.GetLifecycleEnv(), envs...),
+			Env: containerEnvs,
 		},
 		Networking: &schedulerContainerResourcesApi.Networking{
 			Ports: []core.ContainerPort{

@@ -33,6 +33,7 @@ import (
 	pbImplEnvoyAuthV3Shared "github.com/arangodb/kube-arangodb/integrations/envoy/auth/v3/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors/panics"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 )
 
@@ -85,7 +86,7 @@ func (i *impl) Check(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest) (
 		if attr := request.Attributes; attr != nil {
 			if req := attr.Request; req != nil {
 				if http := req.Http; http != nil {
-					q = q.Str("path", http.Path).Str("method", http.Method)
+					q = q.Str("path", pbImplEnvoyAuthV3Shared.RequestPath(request)).Str("method", http.Method)
 				}
 			}
 		}
@@ -113,6 +114,8 @@ func (i *impl) Check(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest) (
 	})
 
 	if err != nil {
+		logRejected(request, err)
+
 		var v pbImplEnvoyAuthV3Shared.CustomResponse
 		if errors.As(err, &v) {
 			return v.Response()
@@ -123,10 +126,35 @@ func (i *impl) Check(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest) (
 	return resp, nil
 }
 
+// logRejected logs a request which does not pass the gateway
+func logRejected(request *pbEnvoyAuthV3.CheckRequest, err error) {
+	var denied pbImplEnvoyAuthV3Shared.DeniedResponse
+	if errors.As(err, &denied) {
+		pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Violations(), request).Int32("code", denied.Code).Warn("Gateway request denied")
+		pbImplEnvoyAuthV3Shared.WithRequest(logger, request).Int32("code", denied.Code).Info("Request denied")
+		return
+	}
+
+	var custom pbImplEnvoyAuthV3Shared.CustomResponse
+	if errors.As(err, &custom) {
+		// The remaining custom responses are the redirects of the login flow
+		pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Info("Gateway request redirected by the login")
+		return
+	}
+
+	pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.SystemErrors(), request).Err(err).Error("Gateway request check failed")
+}
+
 func (i *impl) check(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest) (*pbEnvoyAuthV3.CheckResponse, error) {
 	var auth pbImplEnvoyAuthV3Shared.Response
 	if err := i.handler.Handle(ctx, request, &auth); err != nil {
 		return nil, err
+	}
+
+	if auth.Authenticated() {
+		pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Str("user", auth.User.User).Info("Gateway request authenticated")
+	} else {
+		pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Info("Gateway request without an identity")
 	}
 
 	return auth.AsResponse(), nil

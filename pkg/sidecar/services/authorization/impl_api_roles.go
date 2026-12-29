@@ -29,6 +29,7 @@ import (
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
 	sidecarSvcAuthzDefinition "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/definition"
 	"github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/pool"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
@@ -99,6 +100,7 @@ func (a *implementation) APIDeleteRole(ctx context.Context, request *sidecarSvcA
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
+	fipsLogger.AccessControl().Str("role", request.GetName()).Str("user", identity.GetUser()).Info("Role deleted")
 	logger.Str("role", request.GetName()).Str("user", identity.GetUser()).Info("Role deleted")
 
 	return &sidecarSvcAuthzDefinition.AuthorizationAPIRoleResponse{
@@ -136,6 +138,7 @@ func (a *implementation) APICreateRole(ctx context.Context, request *sidecarSvcA
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
+	fipsLogger.AccessControl().Str("role", request.GetName()).Str("user", identity.GetUser()).Info("Role created")
 	logger.Str("role", request.GetName()).Str("user", identity.GetUser()).Info("Role created")
 
 	return &sidecarSvcAuthzDefinition.AuthorizationAPIRoleResponse{
@@ -182,6 +185,7 @@ func (a *implementation) APIUpdateRole(ctx context.Context, request *sidecarSvcA
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
+	fipsLogger.AccessControl().Str("role", request.GetName()).Str("user", identity.GetUser()).Info("Role updated")
 	logger.Str("role", request.GetName()).Str("user", identity.GetUser()).Info("Role updated")
 
 	return &sidecarSvcAuthzDefinition.AuthorizationAPIRoleResponse{

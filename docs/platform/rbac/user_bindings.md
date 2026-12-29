@@ -110,6 +110,19 @@ carry a scope of their own. Evaluation uses the standard deny-by-default
 algorithm, so a binding scope can further **restrict** access (an explicit Deny,
 or simply not allowing an action) while never granting beyond the role's policies.
 
+### Deny in a Scope and Deny in a Policy
+
+The two kinds of Deny reach differently far:
+
+| Where the Deny is | Effect |
+|---|---|
+| In the **scope** of a binding | Narrows that binding only. For a request the scope denies (or does not match), the binding is ignored. Other bindings of the user, and of its groups, still grant what they allow |
+| In a **policy** of the bound role | Denies the request for the user as a whole, whatever its other user and group bindings allow. It applies to the requests the scope of this binding allows |
+
+So to limit what one binding grants, narrow its scope. To take a permission
+away from a user regardless of its other bindings, bind a role whose policy
+denies it, with a scope that covers the resources in question.
+
 ### Example: Same Role, Different Scopes
 
 The `editor` role grants `db:UseApiVersion`, `db:Read` and `db:WriteData`

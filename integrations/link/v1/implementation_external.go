@@ -27,9 +27,12 @@ import (
 
 	pbLinkV1 "github.com/arangodb/kube-arangodb/integrations/link/v1/definition"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
+	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
 )
 
-func (i *implementation) CreateJob(ctx context.Context, req *pbLinkV1.CreateJobRequest) (*pbLinkV1.CreateJobResponse, error) {
+func (i *implementation) CreateJob(ctx context.Context, req *pbLinkV1.CreateJobRequest) (_ *pbLinkV1.CreateJobResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "link", "CreateJob", i.linkID)(&err)
+
 	now := timestamppb.Now()
 	id := newJobID(now)
 
@@ -56,7 +59,9 @@ func (i *implementation) CreateJob(ctx context.Context, req *pbLinkV1.CreateJobR
 	return &pbLinkV1.CreateJobResponse{Id: id}, nil
 }
 
-func (i *implementation) ListJobs(ctx context.Context, req *pbLinkV1.ListJobsRequest) (*pbLinkV1.ListJobsResponse, error) {
+func (i *implementation) ListJobs(ctx context.Context, req *pbLinkV1.ListJobsRequest) (_ *pbLinkV1.ListJobsResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "link", "ListJobs", i.linkID)(&err)
+
 	jobs, err := i.store.ListJobs(ctx, req.State)
 	if err != nil {
 		return nil, err
@@ -65,7 +70,9 @@ func (i *implementation) ListJobs(ctx context.Context, req *pbLinkV1.ListJobsReq
 	return &pbLinkV1.ListJobsResponse{Jobs: jobs}, nil
 }
 
-func (i *implementation) CancelJob(ctx context.Context, req *pbLinkV1.CancelJobRequest) (*pbLinkV1.CancelJobResponse, error) {
+func (i *implementation) CancelJob(ctx context.Context, req *pbLinkV1.CancelJobRequest) (_ *pbLinkV1.CancelJobResponse, err error) {
+	defer authenticator.LogDataAccess(ctx, "link", "CancelJob", req.GetId())(&err)
+
 	job, err := i.store.Cancel(ctx, req.GetId())
 	if err != nil {
 		return nil, err

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -76,6 +76,8 @@ func helmRelease(files chan<- shared.File, release helm.Release) error {
 	defer c()
 
 	files <- shared.NewYAMLFile("release.yaml", func() ([]helm.Release, error) {
+		release.Values = shared.HideSensitiveValues(release.Values)
+
 		return []helm.Release{release}, nil
 	})
 

@@ -36,6 +36,7 @@ import (
 	shared "github.com/arangodb/kube-arangodb/pkg/apis/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsTransport "github.com/arangodb/kube-arangodb/pkg/util/fips/transport"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	operatorHTTP "github.com/arangodb/kube-arangodb/pkg/util/http"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
@@ -148,7 +149,7 @@ func createArangodHTTPConfigForDNSNames(apiObject *api.ArangoDeployment, dnsName
 		}
 	}
 	connConfig := adbDriverV2Connection.HttpConfiguration{
-		Transport:          transport(),
+		Transport:          fipsTransport.ArangoDB(transport()),
 		DontFollowRedirect: true,
 		Endpoint: adbDriverV2Connection.NewRoundRobinEndpoints(util.FormatList(dnsNames, func(a string) string {
 			return scheme + "://" + net.JoinHostPort(a, strconv.Itoa(shared.ArangoPort))

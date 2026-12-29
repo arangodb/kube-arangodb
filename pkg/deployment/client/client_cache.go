@@ -36,6 +36,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsTransport "github.com/arangodb/kube-arangodb/pkg/util/fips/transport"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 	"github.com/arangodb/kube-arangodb/pkg/util/shutdown"
 )
@@ -86,7 +87,7 @@ func (cc *cacheObject) Connection(host string) (adbDriverV2Connection.Connection
 	conn := adbDriverV2Connection.HttpConfiguration{
 		Authentication:     auth,
 		Endpoint:           cc.extendHosts(host),
-		Transport:          transport,
+		Transport:          fipsTransport.ArangoDB(transport),
 		DontFollowRedirect: true,
 	}
 

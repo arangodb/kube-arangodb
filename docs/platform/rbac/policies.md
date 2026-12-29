@@ -84,9 +84,12 @@ Patterns are matched segment by segment, split at `:`:
 ### Evaluation Rules
 
 - **Deny-by-default** - If no statement matches, the request is denied
-- **Explicit deny wins** - A Deny statement overrides any Allow
-- **Order does not matter** - All statements are evaluated; first Deny found
-  stops evaluation
+- **Explicit deny wins** - A Deny statement of a role's policies overrides any
+  Allow, also an Allow granted through **another** user or group binding of the
+  same user. It applies within the scope of the binding that carries it (see
+  [How Policies and Roles are Combined](#how-policies-and-roles-are-combined))
+- **Order does not matter** - All statements of all bindings are evaluated;
+  the first Deny found stops evaluation
 
 > **Note:** Because ArangoDB checks `db:UseApiVersion` on every request, every
 > user who should access ArangoDB needs it, both in the role's policies and in
@@ -110,12 +113,13 @@ use an `ArangoPermissionPolicyRoleBinding` (see below).
 ## Sidecar Resource Naming
 
 When Kubernetes CRDs are reconciled into the sidecar authorization service,
-policies and roles are stored with `managed:operator:` prefixed names:
+policies and the objects of a token are stored with `managed:operator:`
+prefixed names, while a role keeps the name of its CRD:
 
 | CRD | Sidecar Name | Example | Notes |
 |---|---|---|---|
 | ArangoPermissionPolicy | `managed:operator:<crd-name>` | `managed:operator:read-only` | |
-| ArangoPermissionRole | `managed:operator:<crd-uid>` | `managed:operator:a1b2c3d4-...` | |
+| ArangoPermissionRole | `<crd-name>` | `editor` | |
 | ArangoPermissionToken (role) | `managed:operator:<crd-uid>` | `managed:operator:e5f6g7h8-...` | Created only when `spec.policy` is set; references the token's managed policy |
 | ArangoPermissionToken (policy) | `managed:operator:<crd-uid>:policy` | `managed:operator:e5f6g7h8-...:policy` | Created from the inline `spec.policy` |
 | Predefined roles | `managed:predefined:<id>` | `managed:predefined:coredb-reader` | Seeded by the operator, see [Predefined Roles](predefined_roles.md) |
@@ -135,7 +139,7 @@ For example, given:
 - `ArangoPermissionRole` named `editor`
 - Two `ArangoPermissionPolicyRoleBinding` CRDs binding both policies to `editor`
 
-The resulting sidecar role `managed:operator:<editor-uid>` will have:
+The resulting sidecar role `editor` will have:
 ```json
 {
   "policies": [
@@ -146,8 +150,29 @@ The resulting sidecar role `managed:operator:<editor-uid>` will have:
 ```
 
 During evaluation, the role's policies are resolved and their statements are
-evaluated together, bounded by the scope of the user-role binding (or token)
-that grants the role. An explicit Deny in any policy overrides Allows from others.
+evaluated together, bounded by the scope of the user or group binding (or
+token) that grants the role.
+
+A user usually has several bindings: its own user bindings and the bindings of
+every group in its token. They are combined like this:
+
+1. A binding whose scope does not allow the request is ignored. The scope is
+   only a boundary of its own binding: a Deny in a scope, or a scope that does
+   not match, disables that binding for the request and nothing else.
+2. If the policies of **any** remaining binding deny the request explicitly,
+   the request is denied. No other binding can override this, whether it
+   belongs to the user or to a group.
+3. Otherwise the request is allowed if any remaining binding allows it.
+4. Otherwise the request is denied.
+
+For example, a user bound to `editor` on all databases, who is also in a group
+bound to a role that denies `db:Drop` with a scope of `db:database:sales`,
+cannot drop the `sales` database, but can still drop other databases.
+
+> **Note:** Before this version a Deny only applied to the binding that
+> carried it. A Deny statement that was shadowed by an Allow of another binding
+> takes effect now, so review the Deny statements of roles that are bound
+> together with other roles.
 
 ## Binding CRDs
 
@@ -253,8 +278,9 @@ optional query parameters `items_per_page` and `page`. Use
 all policies, roles and bindings from the database and returns once that is
 done. Use it to skip the regular refresh interval.
 
-Objects created through the API keep the exact name you use. Objects
-reconciled from CRDs get a `managed:operator:` prefix (see
+Objects created through the API keep the exact name you use. Policies and
+token objects reconciled from CRDs get a `managed:operator:` prefix, roles
+keep the name of their CRD (see
 [Sidecar Resource Naming](#sidecar-resource-naming)). Don't change
 `managed:*` objects through the API; change the CRDs instead, because the
 operator manages these objects.

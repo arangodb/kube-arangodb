@@ -46,6 +46,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	operatorHTTP "github.com/arangodb/kube-arangodb/pkg/util/http"
 )
 
@@ -53,13 +54,9 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 	c := cache.NewConfigFile[platformAuthenticationApi.OpenID](configuration.Auth.Path, time.Minute)
 
 	i := &impl{
-		fileConfig: c,
-		oauth2Config: cache.NewHashedConfiguration(c, func(ctx context.Context, in platformAuthenticationApi.OpenID) (oauth2.Config, error) {
-			return in.GetOAuth2Config(ctx)
-		}),
-		verifier: cache.NewHashedConfiguration(c, func(ctx context.Context, in platformAuthenticationApi.OpenID) (*oidc.IDTokenVerifier, error) {
-			return in.GetIDTokenVerifier(ctx)
-		}),
+		fileConfig:   c,
+		oauth2Config: cache.NewHashedConfiguration(c, getOAuth2Config),
+		verifier:     cache.NewHashedConfiguration(c, getIDTokenVerifier),
 		client: cache.NewHashedConfiguration(c, func(ctx context.Context, in platformAuthenticationApi.OpenID) (*goHttp.Client, error) {
 			return in.HTTP.Client()
 		}),
@@ -93,11 +90,44 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 			return nil, util.Default[time.Time](), err
 		}
 
-		v, err := verifier.Verify(ctx, in)
+		v, err := verifyIDToken(ctx, verifier, in)
 		return v, time.Now().Add(5 * time.Minute), err
 	})
 
 	return i, true, nil
+}
+
+// verifyIDToken verifies the ID token with the keys of the provider. Only the fixed reason of a failure is returned,
+// see idTokenError.
+func verifyIDToken(ctx context.Context, verifier *oidc.IDTokenVerifier, in string) (*oidc.IDToken, error) {
+	token, err := verifier.Verify(ctx, in)
+	if err != nil {
+		return nil, idTokenError(ctx, err)
+	}
+
+	return token, nil
+}
+
+// getOAuth2Config returns the configuration of the provider, which is discovered. Only the fixed reason of a failure
+// is returned, see providerError.
+func getOAuth2Config(ctx context.Context, in platformAuthenticationApi.OpenID) (oauth2.Config, error) {
+	cfg, err := in.GetOAuth2Config(ctx)
+	if err != nil {
+		return oauth2.Config{}, providerError(err)
+	}
+
+	return cfg, nil
+}
+
+// getIDTokenVerifier returns the verifier of the provider, which is discovered. Only the fixed reason of a failure
+// is returned, see providerError.
+func getIDTokenVerifier(ctx context.Context, in platformAuthenticationApi.OpenID) (*oidc.IDTokenVerifier, error) {
+	verifier, err := in.GetIDTokenVerifier(ctx)
+	if err != nil {
+		return nil, providerError(err)
+	}
+
+	return verifier, nil
 }
 
 type impl struct {
@@ -138,9 +168,9 @@ func (i *impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, 
 		ctx = oidc.ClientContext(ctx, client)
 	}
 
-	requestUrl, err := url.ParseRequestURI(request.GetAttributes().GetRequest().GetHttp().GetPath())
+	requestUrl, err := parseRequestPath(request)
 	if err != nil {
-		logger.Err(err).Error("Unable to parse request path")
+		logger.Str("path", pbImplEnvoyAuthV3Shared.RequestPath(request)).Error("Unable to parse request path")
 		return err
 	}
 
@@ -167,6 +197,17 @@ func (i *impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, 
 	}
 
 	return i.initOpenIDFlow(request, cfg, file)
+}
+
+// parseRequestPath parses the path of the request. The error of the parser is not returned: it repeats the path with
+// its query, which carries the authorization code of the login.
+func parseRequestPath(request *pbEnvoyAuthV3.CheckRequest) (*url.URL, error) {
+	requestUrl, err := url.ParseRequestURI(request.GetAttributes().GetRequest().GetHttp().GetPath())
+	if err != nil {
+		return nil, errors.Errorf("Unable to parse request path")
+	}
+
+	return requestUrl, nil
 }
 
 func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID) error {
@@ -267,6 +308,10 @@ func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Co
 	})
 }
 
+func logLoginFailed(request *pbEnvoyAuthV3.CheckRequest, err error) {
+	pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Str("type", "openid").Err(err).Warn("Gateway login failed")
+}
+
 //nolint:staticcheck // always returns a DeniedResponse (redirect) as a non-nil error carrier by design
 func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, requestUrl *url.URL, cfg oauth2.Config, ocfg platformAuthenticationApi.OpenID) error {
 	secure := operatorHTTP.CookieSecure(request.GetAttributes().GetRequest().GetHttp().GetScheme())
@@ -275,6 +320,7 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 	if ocfg.Features.GetStateMaxAge() > 0 {
 		responseState := requestUrl.Query().Get("state")
 		if responseState == "" {
+			logLoginFailed(request, errors.Errorf("Missing state parameter"))
 			logger.Error("Missing state parameter in OpenID callback")
 			return pbImplEnvoyAuthV3Shared.DeniedResponse{
 				Code: goHttp.StatusForbidden,
@@ -292,6 +338,7 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 		}
 
 		if !stateValid {
+			logLoginFailed(request, errors.Errorf("Invalid state parameter"))
 			logger.Error("Invalid state parameter in OpenID callback")
 			return pbImplEnvoyAuthV3Shared.DeniedResponse{
 				Code: goHttp.StatusForbidden,
@@ -301,7 +348,11 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 
 	oauth2Token, err := cfg.Exchange(ctx, requestUrl.Query().Get("code"))
 	if err != nil {
-		logger.Str("token", requestUrl.Query().Get("code")).Err(err).Error("Request failure")
+		// Only the fixed reason is logged, see tokenRequestError
+		reason := tokenRequestError(err)
+
+		logLoginFailed(request, reason)
+		logger.Err(reason).Error("Request failure")
 		return pbImplEnvoyAuthV3Shared.DeniedResponse{
 			Code: goHttp.StatusForbidden,
 		}
@@ -309,12 +360,14 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 
 	session, err := i.extractSessionFromToken(ctx, oauth2Token, ocfg)
 	if err != nil {
+		logLoginFailed(request, err)
 		logger.Err(err).Error("Unable to extract token")
 		return pbImplEnvoyAuthV3Shared.DeniedResponse{
 			Code: goHttp.StatusForbidden,
 		}
 	}
 
+	pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Str("type", "openid").Str("user", session.Username).Info("Gateway login succeeded")
 	logger.Info("Token Received, saving session")
 
 	cookie := goHttp.Cookie{
@@ -329,6 +382,7 @@ func (i *impl) handleOpenIDResponse(ctx context.Context, request *pbEnvoyAuthV3.
 	if key, err := i.session.Put(ctx, session.Expires(), session); err != nil {
 		return err
 	} else {
+		fipsLogger.SessionManagement().Str("type", "openid").Str("user", session.Username).Time("expires", session.Expires()).Info("Session created")
 		logger.Info("Token Received, saved session")
 
 		cookie.Value = key
@@ -424,6 +478,8 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 		}
 
 		if !ok || eol <= 0 {
+			pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.SessionManagement(), request).Str("type", "openid").Info("Session not found or ended")
+
 			// Override the cookie
 			cookie.MaxAge = -1
 			cookie.Path = "/"
@@ -441,6 +497,8 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 		}
 
 		if !session.Token.Valid() {
+			pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.SessionManagement(), request).Str("type", "openid").Str("user", session.Username).Info("Session expired")
+
 			// Override the cookie
 			cookie.MaxAge = -1
 			cookie.Path = "/"
@@ -490,7 +548,15 @@ func (i *impl) handleOpenIDRefresh(ctx context.Context, cfg oauth2.Config, ocfg 
 	// Check refresh
 	token, err := cfg.TokenSource(ctx, &session.Token).Token()
 	if err != nil {
-		logger.Err(err).Error("Unable to Refresh the token")
+		// Only the fixed reason is logged, see tokenRequestError
+		reason := tokenRequestError(err)
+		if session.Token.RefreshToken == "" {
+			// Nothing was sent to the provider
+			reason = errors.Errorf("Session without a refresh token")
+		}
+
+		fipsLogger.SessionManagement().Str("type", "openid").Str("user", session.Username).Err(reason).Warn("Session refresh failed")
+		logger.Err(reason).Error("Unable to Refresh the token")
 		return nil, nil, nil
 	}
 
@@ -503,8 +569,11 @@ func (i *impl) handleOpenIDRefresh(ctx context.Context, cfg oauth2.Config, ocfg 
 		Path:     "/",
 	}
 
+	user := session.Username
+
 	session, err = i.extractSessionFromToken(ctx, token, ocfg)
 	if err != nil {
+		fipsLogger.SessionManagement().Str("type", "openid").Str("user", user).Err(err).Warn("Session refresh failed")
 		logger.Err(err).Error("Unable to extract token")
 		return nil, nil, nil
 	}
@@ -512,6 +581,7 @@ func (i *impl) handleOpenIDRefresh(ctx context.Context, cfg oauth2.Config, ocfg 
 	if key, err := i.session.Put(ctx, token.Expiry.Add(24*time.Hour), session); err != nil {
 		return nil, nil, err
 	} else {
+		fipsLogger.SessionManagement().Str("type", "openid").Str("user", session.Username).Time("expires", cookie.Expires).Info("Session refreshed")
 		logger.Info("Token Received, saved session")
 
 		cookie.Value = key

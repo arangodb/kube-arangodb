@@ -25,10 +25,6 @@ import (
 	goStrings "strings"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
-	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 )
 
 // authenticationValidateFullMethod is the gRPC full-method name of the authentication token-check
@@ -84,32 +80,48 @@ func NewInterceptorOptions(auth Authenticator) []grpc.ServerOption {
 
 	return []grpc.ServerOption{
 		grpc.StreamInterceptor(func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-			if isPublicMethod(info.FullMethod) {
+			if isHealthCheck(info.FullMethod) {
 				return handler(srv, ss)
 			}
 
-			identity, err := auth.ValidateGRPC(ss.Context())
-			if err != nil {
-				return status.Error(codes.Unauthenticated, errors.ExtractGRPCCause(err).Error())
+			c := newCall(ss.Context(), info.FullMethod)
+
+			if !isPublicMethod(info.FullMethod) {
+				identity, err := c.authenticate(ss.Context(), auth)
+				if err != nil {
+					return err
+				}
+
+				ss = serverStreamWithAuth(ss, identity)
 			}
 
-			return handler(srv, serverStreamWithAuth(ss, identity))
+			err := handler(srv, ss)
+			c.finish(err)
+
+			return err
 		}),
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
-			if isPublicMethod(info.FullMethod) {
+			if isHealthCheck(info.FullMethod) {
 				return handler(ctx, req)
 			}
 
-			identity, err := auth.ValidateGRPC(ctx)
-			if err != nil {
-				return nil, status.Error(codes.Unauthenticated, errors.ExtractGRPCCause(err).Error())
+			c := newCall(ctx, info.FullMethod)
+
+			if !isPublicMethod(info.FullMethod) {
+				identity, err := c.authenticate(ctx, auth)
+				if err != nil {
+					return nil, err
+				}
+
+				if identity != nil {
+					ctx = context.WithValue(ctx, identityContextKey, identity)
+				}
 			}
 
-			if identity != nil {
-				ctx = context.WithValue(ctx, identityContextKey, identity)
-			}
+			resp, err = handler(ctx, req)
+			c.finish(err)
 
-			return handler(ctx, req)
+			return resp, err
 		}),
 	}
 }

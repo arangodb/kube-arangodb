@@ -29,6 +29,7 @@ import (
 
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	"github.com/arangodb/kube-arangodb/pkg/util/fips/transport"
 )
 
 func DefaultHTTPServerSettings(in *goHttp.Server, _ context.Context) error {
@@ -131,6 +132,10 @@ func (s *server) Start(ctx context.Context, ln net.Listener) error {
 			}
 		}
 	}()
+
+	if s.server.ErrorLog == nil {
+		s.server.ErrorLog = transport.ServerErrorLog(logger)
+	}
 
 	if s.server.TLSConfig == nil {
 		if err := s.server.Serve(ln); err != nil {

@@ -989,6 +989,8 @@ func (a ActionType) Internal() bool {
 		return true
 	case ActionTypeJWTStatusUpdate:
 		return true
+	case ActionTypeMemberStatusSync:
+		return true
 	case ActionTypeRebalancerGenerateV2:
 		return true
 	case ActionTypeSetAnnotation:
@@ -998,6 +1000,8 @@ func (a ActionType) Internal() bool {
 	case ActionTypeSetMaintenanceCondition:
 		return true
 	case ActionTypeSetMemberConditionV2:
+		return true
+	case ActionTypeSyncRBACPermissions:
 		return true
 	case ActionTypeTLSKeyStatusUpdate:
 		return true

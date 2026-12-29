@@ -33,6 +33,7 @@ import (
 	pbImplAuthorizationV1Shared "github.com/arangodb/kube-arangodb/integrations/authorization/v1/shared"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 // evaluator adapts a function to the authorization Evaluator interface.
@@ -169,4 +170,20 @@ func Test_Identity_Context_RoundTrip(t *testing.T) {
 	ctxNil := WithIdentity(context.Background(), nil)
 	require.Nil(t, GetIdentity(ctxNil))
 	require.Equal(t, codes.Unauthenticated, status.Code(GetIdentity(ctxNil).EvaluatePermission(ctxNil, allowEvaluator(), "a", "r")))
+}
+
+func Test_Identity_EvaluatePermission_Events(t *testing.T) {
+	out := fipsLogger.Capture(t, true)
+
+	alice := &Identity{User: util.NewType("alice")}
+
+	require.NoError(t, alice.EvaluatePermission(t.Context(), allowEvaluator(), "a:Read", "r"))
+	require.Error(t, alice.EvaluatePermission(t.Context(), pbImplAuthorizationV1Shared.NewNeverPlugin(), "a:Read", "r"))
+	require.Error(t, (*Identity)(nil).EvaluatePermission(t.Context(), allowEvaluator(), "a:Read", "r"))
+
+	require.Equal(t, []string{
+		"access-control: Permission check allowed",
+		"access-control: Permission check denied",
+		"access-control: Permission check denied, no identity",
+	}, out.Events(t))
 }

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2023-2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2023-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -32,15 +32,14 @@ var localVolumeReplacementCheck Feature = &feature{
 	enabledByDefault:   false,
 }
 
+// localStorageReclaimPolicyPass is kept registered so the flag is still accepted, the ArangoLocalStorage operator has been removed
 var localStorageReclaimPolicyPass Feature = &feature{
 	name:               "local-storage.pass-reclaim-policy",
 	description:        "[LocalStorage] Pass ReclaimPolicy from StorageClass instead of using hardcoded Retain",
 	enterpriseRequired: false,
 	enabledByDefault:   false,
-}
-
-func LocalStorageReclaimPolicyPass() Feature {
-	return localStorageReclaimPolicyPass
+	deprecated:         "ArangoLocalStorage operator has been removed",
+	hidden:             true,
 }
 
 func LocalVolumeReplacementCheck() Feature {

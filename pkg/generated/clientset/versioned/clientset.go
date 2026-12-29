@@ -39,7 +39,6 @@ import (
 	schedulerv1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1"
 	schedulerv1alpha1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1alpha1"
 	schedulerv1beta1 "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/scheduler/v1beta1"
-	storagev1alpha "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/typed/storage/v1alpha"
 	discovery "k8s.io/client-go/discovery"
 	rest "k8s.io/client-go/rest"
 	flowcontrol "k8s.io/client-go/util/flowcontrol"
@@ -60,7 +59,6 @@ type Interface interface {
 	SchedulerV1() schedulerv1.SchedulerV1Interface
 	SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Interface
 	SchedulerV1beta1() schedulerv1beta1.SchedulerV1beta1Interface
-	StorageV1alpha() storagev1alpha.StorageV1alphaInterface
 }
 
 // Clientset contains the clients for groups.
@@ -79,7 +77,6 @@ type Clientset struct {
 	schedulerV1        *schedulerv1.SchedulerV1Client
 	schedulerV1alpha1  *schedulerv1alpha1.SchedulerV1alpha1Client
 	schedulerV1beta1   *schedulerv1beta1.SchedulerV1beta1Client
-	storageV1alpha     *storagev1alpha.StorageV1alphaClient
 }
 
 // BackupV1 retrieves the BackupV1Client
@@ -145,11 +142,6 @@ func (c *Clientset) SchedulerV1alpha1() schedulerv1alpha1.SchedulerV1alpha1Inter
 // SchedulerV1beta1 retrieves the SchedulerV1beta1Client
 func (c *Clientset) SchedulerV1beta1() schedulerv1beta1.SchedulerV1beta1Interface {
 	return c.schedulerV1beta1
-}
-
-// StorageV1alpha retrieves the StorageV1alphaClient
-func (c *Clientset) StorageV1alpha() storagev1alpha.StorageV1alphaInterface {
-	return c.storageV1alpha
 }
 
 // Discovery retrieves the DiscoveryClient
@@ -248,10 +240,6 @@ func NewForConfigAndClient(c *rest.Config, httpClient *http.Client) (*Clientset,
 	if err != nil {
 		return nil, err
 	}
-	cs.storageV1alpha, err = storagev1alpha.NewForConfigAndClient(&configShallowCopy, httpClient)
-	if err != nil {
-		return nil, err
-	}
 
 	cs.DiscoveryClient, err = discovery.NewDiscoveryClientForConfigAndClient(&configShallowCopy, httpClient)
 	if err != nil {
@@ -286,7 +274,6 @@ func New(c rest.Interface) *Clientset {
 	cs.schedulerV1 = schedulerv1.New(c)
 	cs.schedulerV1alpha1 = schedulerv1alpha1.New(c)
 	cs.schedulerV1beta1 = schedulerv1beta1.New(c)
-	cs.storageV1alpha = storagev1alpha.New(c)
 
 	cs.DiscoveryClient = discovery.NewDiscoveryClient(c)
 	return &cs

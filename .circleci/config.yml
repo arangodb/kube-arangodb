@@ -6,10 +6,14 @@
 # before merge.
 version: 2.1
 
+# The arangodb orbs float on @1, so an orb fix reaches every repository without a
+# bump PR. aws-cli stays on an exact version, because it runs in the jobs that sign
+# and publish the images. 5.1.4 is what the old @5.1 float resolves to.
 orbs:
-  aws-cli: circleci/aws-cli@5.1
-  slack: circleci/slack@4.1
+  aws-cli: circleci/aws-cli@5.1.4
   trivy-scan: arangodb/trivy-scan@1
+  semgrep-scan: arangodb/semgrep-scan@1
+  supply-chain: arangodb/supply-chain@1
 
 parameters:
   # Dev image destination and the CircleCI OIDC role assumed to push to it, the
@@ -53,6 +57,14 @@ parameters:
   envoy-image:
     type: string
     default: "envoyproxy/envoy:v1.39.6"
+  semgrepignore-allowed:
+    type: string
+    description: "Lines a committed .semgrepignore may contain, checked by disposition-check. None is committed; this is the set the semgrep-scan orb writes at scan time. It lists ignore lines, the opposite of sast-required-paths."
+    default: ".git/ .venv/ venv/ node_modules/ __pycache__/ build/ dist/ vendor/"
+  sast-required-paths:
+    type: string
+    description: "First-party Go trees that the effective .semgrepignore must not exclude."
+    default: "pkg/ cmd/ integrations/ internal/"
 
 executors:
   # The Go jobs run on the framework runner: it ships go-cache-plugin for the Go build cache in S3
@@ -786,7 +798,6 @@ jobs:
               echo "This is not a pull request. Skipping..."
               exit 0
             fi
-            make tools-govulncheck
             make vulncheck-optional
 
   check-code:
@@ -798,25 +809,53 @@ jobs:
 
   dependency-cve-scan:
     executor: golang-executor
+    parameters:
+      gate:
+        type: boolean
+        default: false
     steps:
       - checkout
       - trivy-scan/scan:
           scan-type: fs
           scan-path: "."
+          # Committed secrets are secret-scan's job.
+          scanners: "vuln"
+          # Warn-only for development. The gate before qa blocks on fixable CRITICAL,HIGH.
+          # UNKNOWN stays out because in Go advisory data it means no CVSS score was assigned.
+          fail-on-findings: << parameters.gate >>
           severity: "CRITICAL,HIGH"
-          fail-on-findings: false
+          # The severity filter applies at scan time, so the wider band has to be asked for
+          # to reach the report and the SBOM.
+          report-severity: "CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN"
+          # Fails by name if go.mod is no longer scanned.
+          expect-targets: "go.mod"
+          min-targets: 1
           store-junit-results: true
+          sbom-format: both
+          sbom-output: /tmp/sbom.cdx.json
+          sbom-spdx-output: /tmp/sbom.spdx.json
+      - supply-chain/validate-sbom:
+          sbom-path: /tmp/sbom.cdx.json
+          # A floor that catches an empty or aggregate SBOM. The licence and supplier checks
+          # stay at warn, since trivy fills them in for few or no Go modules.
+          min-components: "180"
+      - store_artifacts:
+          path: /tmp/sbom.cdx.json
+          destination: sbom.cdx.json
+      - store_artifacts:
+          path: /tmp/sbom.spdx.json
+          destination: sbom.spdx.json
 
-  # Image-layer CVE gate (warn-only): the operator image bundles the base OS
-  # packages and the compiled arangodb_operator/envoy binaries, none of which are
-  # visible to the fs scan above. Scans the multi-arch dev image this pipeline
-  # just built and pushed to ECR (image-src: remote, pulled straight from the
-  # registry), so it runs after push-image-manifest and assumes the project OIDC
-  # role so trivy can authenticate to the private ECR repo. One instance per arch:
-  # without --platform trivy resolves the multi-arch tag to linux/amd64.
+  # The operator image carries the OS packages and the compiled operator and envoy
+  # binaries, which the fs scan cannot see. This reads the multi-arch dev image this
+  # pipeline pushed to ECR, one job per arch, because trivy resolves an index to
+  # linux/amd64 unless given a platform. variant picks the default or the UBI9 image.
   image-cve-scan:
     executor: manifest-runner
     parameters:
+      variant:
+        type: string
+        default: ""
       arch:
         type: enum
         enum: [amd64, arm64]
@@ -828,42 +867,86 @@ jobs:
       - export_dev_tag
       - trivy-scan/scan:
           scan-type: image
-          image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}"
+          image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}<< parameters.variant >>"
           image-src: remote
-          extra-args: "--platform linux/<< parameters.arch >>"
-          severity: "CRITICAL,HIGH"
+          platform: "linux/<< parameters.arch >>"
+          # Warn-only, as merged in #2132.
           fail-on-findings: false
+          severity: "CRITICAL,HIGH"
+          report-severity: "CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN"
+          # Fails if the operator binary drops out and only the base image is scanned.
+          expect-targets: "usr/bin/arangodb_operator"
+          min-targets: 2
           store-junit-results: true
+          sbom-format: both
           sbom-output: /tmp/sbom-image.cdx.json
+          sbom-spdx-output: /tmp/sbom-image.spdx.json
+      - supply-chain/validate-sbom:
+          sbom-path: /tmp/sbom-image.cdx.json
+          # A floor that catches an empty or aggregate SBOM.
+          min-components: "60"
       - store_artifacts:
           path: /tmp/sbom-image.cdx.json
           destination: sbom-image.cdx.json
+      - store_artifacts:
+          path: /tmp/sbom-image.spdx.json
+          destination: sbom-image.spdx.json
 
-  # Same gate against the UBI9 variant built by this pipeline.
-  image-cve-scan-ubi:
-    executor: manifest-runner
-    parameters:
-      arch:
-        type: enum
-        enum: [amd64, arm64]
+  # Blocking.
+  secret-scan:
+    executor: golang-executor
     steps:
       - checkout
-      - aws-cli/setup:
-          role_arn: << pipeline.parameters.dev-role >>
-          region: << pipeline.parameters.aws-region >>
-      - export_dev_tag
       - trivy-scan/scan:
-          scan-type: image
-          image-ref: "<< pipeline.parameters.ecr-registry >>/<< pipeline.parameters.ecr-repo >>:${DEV_TAG}-ubi"
-          image-src: remote
-          extra-args: "--platform linux/<< parameters.arch >>"
+          scan-type: fs
+          scan-path: "."
+          scanners: "secret"
           severity: "CRITICAL,HIGH"
-          fail-on-findings: false
+          fail-on-findings: true
           store-junit-results: true
-          sbom-output: /tmp/sbom-image.cdx.json
-      - store_artifacts:
-          path: /tmp/sbom-image.cdx.json
-          destination: sbom-image.cdx.json
+
+  # Blocking. Catches a build credential left in a Dockerfile's final stage, which the
+  # secret scanner does not see.
+  dockerfile-credential-guard:
+    executor: golang-executor
+    steps:
+      - checkout
+      - trivy-scan/dockerfile-credential-guard:
+          dockerfiles: "Dockerfile Dockerfile.debug Dockerfile.test Dockerfile.ubi tools/codegen/Dockerfile"
+
+  # Blocking. Semgrep on the changes against master, at WARNING and above. strict stays
+  # false because Semgrep cannot parse the Go templates under chart/*/templates or parts
+  # of pkg/generated, and strict fails every run on that.
+  sast-scan-diff:
+    executor:
+      name: semgrep-scan/default
+      resource-class: large
+    steps:
+      - checkout
+      - semgrep-scan/scan:
+          baseline-commit: master
+          fail-on-severity: WARNING
+          severity: INFO
+          # Semgrep's built-in ignore list drops test code.
+          scan-tests: true
+          semgrepignore-baseline: << pipeline.parameters.sast-required-paths >>
+          strict: false
+
+  # Blocking. An undated or expired suppression, or a .semgrepignore that grew,
+  # weakens the other gates without turning anything red.
+  disposition-check:
+    executor: golang-executor
+    steps:
+      - checkout
+      - trivy-scan/disposition-check:
+          # None of these exists. Listed so that one added later gets date-checked.
+          ignorefiles: ".trivyignore,.trivyignore.yaml,.trivyignore.yml"
+          semgrepignore-baseline: << pipeline.parameters.semgrepignore-allowed >>
+          # The default globs are pathspecs from the repo root, so `Dockerfile*` alone
+          # misses tools/codegen/Dockerfile.
+          nosem-globs: "*.py *.go *.sh *.js *.ts *.yaml *.yml Dockerfile* *Dockerfile* *.dockerfile *.tf *.jsx *.tsx *.md *.proto *.tmpl *.tpl *.groovy *.aql"
+      # No validate-waivers step yet. It fails on a missing or empty waivers file, and
+      # there is no accepted risk to put in one.
 
   # Fan-in gate: succeeds only once every other job in the pipeline has.
   completed:
@@ -911,6 +994,7 @@ workflows:
           filters: *preview-tags
       - image-cve-scan:
           name: image-cve-scan
+          variant: ""
           arch: amd64
           context: aws
           requires:
@@ -918,24 +1002,35 @@ workflows:
           filters: *preview-tags
       - image-cve-scan:
           name: image-cve-scan-arm64
+          variant: ""
           arch: arm64
           context: aws
           requires:
             - push-image-manifest
           filters: *preview-tags
-      - image-cve-scan-ubi:
+      - image-cve-scan:
           name: image-cve-scan-ubi
+          variant: "-ubi"
           arch: amd64
           context: aws
           requires:
             - push-image-ubi-manifest
           filters: *preview-tags
-      - image-cve-scan-ubi:
+      - image-cve-scan:
           name: image-cve-scan-ubi-arm64
+          variant: "-ubi"
           arch: arm64
           context: aws
           requires:
             - push-image-ubi-manifest
+          filters: *preview-tags
+      - secret-scan:
+          filters: *preview-tags
+      - dockerfile-credential-guard:
+          filters: *preview-tags
+      - sast-scan-diff:
+          filters: *preview-tags
+      - disposition-check:
           filters: *preview-tags
       - build-binary:
           name: build-binary-<< matrix.os >>-<< matrix.arch >>
@@ -999,6 +1094,10 @@ workflows:
             - image-cve-scan-arm64
             - image-cve-scan-ubi
             - image-cve-scan-ubi-arm64
+            - secret-scan
+            - dockerfile-credential-guard
+            - sast-scan-diff
+            - disposition-check
             - build-binary-linux-amd64
             - build-binary-linux-arm64
             - build-binary-darwin-amd64
@@ -1015,12 +1114,11 @@ workflows:
             - sign-image
             - sign-image-ubi
           filters: *preview-tags
-      # QA, from master and previews, once everything above passed.
-      - promote:
-          name: promote-qa
-          stage: qa
-          from: dev
-          context: aws
+      # QA, from master and previews, once everything above passed and no fixable
+      # CRITICAL or HIGH dependency CVE is open.
+      - dependency-cve-scan:
+          name: dependency-cve-gate-qa
+          gate: true
           requires:
             - completed
           filters: &qa-filters
@@ -1029,13 +1127,21 @@ workflows:
             tags:
               only: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-preview-[1-9]\d*$/
       - promote:
+          name: promote-qa
+          stage: qa
+          from: dev
+          context: aws
+          requires:
+            - dependency-cve-gate-qa
+          filters: *qa-filters
+      - promote:
           name: promote-qa-ubi
           stage: qa
           from: dev
           tag-suffix: "-ubi"
           context: aws
           requires:
-            - completed
+            - dependency-cve-gate-qa
           filters: *qa-filters
       - publish:
           name: publish-qa

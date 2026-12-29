@@ -23,21 +23,41 @@ The evaluation follows a **deny-by-default** model over **bindings**.
 2. Resolve each binding to a `ScopedPolicy`: the policies of the bound role and
    the binding's scope. Bindings without a scope, or whose role does not exist,
    are **skipped** - they do not contribute to the result.
-3. For each `ScopedPolicy`:
+3. Decide each `ScopedPolicy`. The decision is one of *explicit deny*, *allow*
+   and *no match*:
    a. Evaluate the **scope** first. If the scope does not allow the
-      action/resource, this binding does not grant access.
-   b. Evaluate the role's **policies**:
+      action/resource - it does not match, or it denies it - the binding is
+      *no match*: it is not considered for this request at all.
+   b. Otherwise evaluate the role's **policies**:
       - If a statement matches the action/resource AND its effect is **Deny**,
-        this binding does not grant access (explicit deny wins within the binding).
-      - If a statement matches AND its effect is **Allow**, mark as allowed.
-      - If no statement matches, the binding does not grant access.
-4. If **any** binding granted access, return Allow.
-5. Otherwise, return Deny (implicit deny).
+        the binding is *explicit deny*.
+      - Otherwise, if a statement matches AND its effect is **Allow**, the
+        binding is *allow*.
+      - Otherwise the binding is *no match*.
+4. If **any** binding is *explicit deny*, return Deny with the message
+   `Explicit deny`. This holds across all bindings of the subject, user and
+   group bindings alike.
+5. Otherwise, if **any** binding is *allow*, return Allow.
+6. Otherwise, return Deny (implicit deny, message `Permission denied`).
 
-> **Note:** An explicit Deny only applies to the binding it is evaluated in. It
-> does **not** override an Allow granted through another binding of the same
-> user or group: the result is the union of what the individual bindings allow.
-> To restrict a subject, narrow the scope of its bindings or remove bindings.
+All bindings are decided before an Allow is returned, so the result does not
+depend on the order of the bindings (they are kept in a map).
+
+The explicit deny and the implicit deny are both an `Effect_Deny` in the
+response, they differ only in the message. Inside the evaluation they are kept
+apart by a typed decision (`decision` in `evaluate.go`), not by the message.
+
+> **Note:** A Deny has a different reach depending on where it is written. In
+> the **policies** of a role it overrides every Allow of the subject, within
+> the scope of the binding which carries it. In a **scope** it only disables
+> its own binding for the requests it matches and never affects another
+> binding.
+
+> **Note:** Nobody who is evaluated is exempt. A subject with an allow-all
+> binding, like the root user bound to `managed:predefined:super-admin`, loses
+> the access a Deny in another of its user or group bindings takes away. Only
+> the superuser - a request without a user and without groups, as sent by the
+> operator and the servers - is not evaluated and always allowed.
 
 The scope acts as an **intersection boundary**: an action is only allowed
 through a binding when **both** the scope and the role's policies agree. A scope
@@ -54,8 +74,8 @@ Pattern matching supports colon-separated segments. For example, action
 segment against the pattern (see [Data Model](data_model.md#action-format)).
 
 Key files:
-- `pkg/sidecar/services/authorization/client/evaluate.go` - `EvaluatePolicies()`
-- `pkg/sidecar/services/authorization/client/scope.go` - `ScopedPolicy`, `ScopedPolicies` (map), `ScopedPolicy.Evaluate()`, `ScopedPolicies.Evaluate()`
+- `pkg/sidecar/services/authorization/client/evaluate.go` - `EvaluatePolicies()`, the internal `decision`
+- `pkg/sidecar/services/authorization/client/scope.go` - `ScopedPolicy`, `ScopedPolicies` (map), `ScopedPolicy.Evaluate()`, `ScopedPolicies.Evaluate()` (combines the bindings)
 - `pkg/sidecar/services/authorization/client/policy.go` - `Policy.Evaluate()`, `Statement.Evaluate()`
 
 ## Binding Resolution

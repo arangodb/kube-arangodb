@@ -1,6 +1,15 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Log the security events with the arango-security-event classifiers in the FIPS mode
+- (Bugfix) Replace the connection of the integration sidecar to the central service when its health check fails or a call is not answered, so it does not stay on a Pod which is not ready, close the replaced connections, and report the central sidecar as not serving while its ArangoDB is not available
+- (Feature) (RBAC) Behaviour change: let an explicit Deny in the policies of a role win across all user and group bindings of a subject, within the scope of the binding which carries it: existing Deny statements may now remove access granted by other bindings
+- (Maintenance) Add a secret scan, a SAST scan of the changes, a Dockerfile credential check and a suppression date check to CI, block the promotion to qa on fixable CRITICAL and HIGH dependency CVEs, and run govulncheck on the go.mod toolchain
+- (Bugfix) Keep UpToDate stable while only routine maintenance actions run
+- (Bugfix) Hide secret data and helm values in the debug package
+- (Bugfix) Rotate members when a native sidecar changes
+- (Bugfix) Point the integration sidecar database client at the cluster JWT folder only from the authentication integration that mounts it, so in central mode it mints its token via CreateToken instead of failing on the unmounted folder
+- (Feature) Remove the ArangoLocalStorage CRD, its storage.arangodb.com API and its operator: the --operator.storage flag and the local-storage.pass-reclaim-policy feature are deprecated and ignored, and the chart fails while operator.features.storage is set, since the provisioned PersistentVolumes are owned by their ArangoLocalStorage
 - (Maintenance) Pass the Go and proto source lists of the license and style make targets through xargs, so they no longer fail with "Argument list too long" once the file list exceeds the 128 KiB argument limit
 - (Maintenance) Print the ci-check diff without a pager so a mismatch in CI fails at once instead of hanging until the no-output timeout
 - (Bugfix) Never show environment values as CLI flag defaults, so credentials such as the LicenseManager client ID and secret do not appear in the help or in the generated docs
@@ -9,6 +18,12 @@
 - (Feature) Promote ArangoProfile to scheduler.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoProfile v1alpha1/v1beta1 and the v1beta1 ArangoSchedulerPod, ArangoSchedulerDeployment, ArangoSchedulerBatchJob and ArangoSchedulerCronJob
 - (Feature) Promote ArangoRoute to networking.arangodb.com/v1 (storage version, Production ready) and deprecate ArangoRoute v1alpha1/v1beta1
 - (Feature) Promote the ArangoPlatform API (ArangoPlatformChart, ArangoPlatformService, ArangoPlatformStorage, ArangoPlatformLink, ArangoPlatformWorkflow) to platform.arangodb.com/v1 (storage version, Production ready) and deprecate v1alpha1/v1beta1
+- (Feature) Enable by default and promote to Production the hibernate, jwt-asymmetric-key, gateway-sidecar, central-services, rbac-enforced, native-sidecars, apply-profile-all-to-init-containers, rotate-on-profile-change and scheduler-v2-workflow features, and enable the operator chart webhooks by default
+- (Documentation) Promote the upgrade-version-check-v2 feature to Production (still disabled by default)
+- (Bugfix) Do not wait for the RBAC bootstrap on an unauthenticated deployment with the gateway sidecar enabled: RBAC does not apply without authentication and the sync could never succeed, so the deployment never became UpToDate/Ready
+- (Bugfix) Expose native sidecar ports (init containers with the Always restart policy) on the member Services, so the gateway can reach the integration sidecar external endpoint (/_management) when native-sidecars is enabled
+- (Bugfix) Do not add gateway members before a serving member runs the central services integration sidecar, so enabling the gateway on a running deployment rotates the serving members first instead of blocking on gateways that can not become ready
+- (Maintenance) Fix CVE-2026-37236: bump grpc-gateway to 2.29.0 and ignore the X-HTTP-Method-Override header on the HTTP gateway listeners
 - (Bugfix) Require a token and the matching permission for MetaV1 calls that carry a secret, also while RBAC runs in permissive mode, and refuse to set, delete or move an encrypted object without a secret (with central-services on, the ArangoDB Platform needs release 4.3.0 or newer)
 
 ## [1.4.9](https://github.com/arangodb/kube-arangodb/tree/1.4.9) (2026-12-22)

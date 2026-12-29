@@ -188,6 +188,14 @@ func initContainersCompare(deploymentSpec api.DeploymentSpec, group api.ServerGr
 			return compare.SkippedRotation, nil, nil
 		}
 
+		// Native sidecars are restarted only with the pod, so any change other than the feature ConfigMap is left
+		// in place and enforces the rotation
+		if equal, err := util.CompareJSON(stripFeaturesConfigMapEnvFrom(filterNativeSidecars(spec.Spec.InitContainers)), stripFeaturesConfigMapEnvFrom(filterNativeSidecars(status.Spec.InitContainers))); err != nil {
+			return compare.SkippedRotation, nil, err
+		} else if !equal {
+			return compare.SkippedRotation, nil, nil
+		}
+
 		switch gs.InitContainers.GetMode().Get() {
 		case api.ServerGroupInitContainerIgnoreMode:
 			// Just copy spec to status if different
@@ -217,6 +225,25 @@ func initContainersCompare(deploymentSpec api.DeploymentSpec, group api.ServerGr
 
 		return compare.SkippedRotation, nil, nil
 	}
+}
+
+// filterNativeSidecars returns the non-reserved init containers with the Always restart policy
+func filterNativeSidecars(c []core.Container) []core.Container {
+	r := make([]core.Container, 0, len(c))
+
+	for id := range c {
+		if api.IsReservedServerGroupInitContainerName(c[id].Name) {
+			continue
+		}
+
+		if p := c[id].RestartPolicy; p == nil || *p != core.ContainerRestartPolicyAlways {
+			continue
+		}
+
+		r = append(r, c[id])
+	}
+
+	return r
 }
 
 // filterReservedInitContainers filters out reserved container names (which does not enforce restarts)

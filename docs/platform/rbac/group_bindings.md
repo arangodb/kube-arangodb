@@ -20,6 +20,9 @@ When a request is authorized, the effective permissions are the **union** of:
 2. the roles bound to **every** group listed in the token's `groups` claim (via
    `ArangoPermissionRoleGroupBinding`).
 
+An explicit Deny in the policies of any of these roles takes precedence over
+the union (see [How Scoping Works](#how-scoping-works) below).
+
 Group and user bindings are stored independently, so a user named the same as a
 group never inherits that group's roles - only the token's `groups` claim grants
 group-derived access.
@@ -106,8 +109,18 @@ effective permission is the **intersection** of:
 An action is granted only when the role's policies allow it **and** the binding
 scope allows it. Across all resolved bindings (user and group), access is the
 **union**: a user is allowed an action if any of their resolved role bindings
-grants it under the deny-by-default algorithm. Group bindings therefore augment -
-never restrict - a user's direct bindings.
+grants it under the deny-by-default algorithm, unless a binding denies it
+explicitly.
+
+A group binding usually augments a user's direct bindings, but it can also
+restrict them:
+
+- A Deny statement in a **policy** of the role bound to the group denies the
+  request for every member of the group, also when a direct user binding or
+  another group allows it. It applies to the requests the scope of the group
+  binding allows.
+- A Deny in the **scope** of the group binding only narrows that binding. It
+  never takes away what another binding grants.
 
 ### Example: team-wide read, personal write
 

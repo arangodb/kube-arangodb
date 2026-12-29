@@ -41,6 +41,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/globals"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/info"
@@ -159,7 +160,8 @@ func (r *Resources) InspectPods(ctx context.Context, cachedStatus inspectorInter
 						}
 					}
 
-					log.Str("pod-name", pod.GetName()).Debug("Updating member condition Terminated to true: Pod Failed")
+					fipsLogger.SystemErrors().Str("pod", pod.GetName()).Str("member", memberStatus.ID).Str("reason", pod.Status.Reason).Error("Pod failed")
+					log.Str("pod-name", pod.GetName()).Warn("Updating member condition Terminated to true: Pod Failed")
 					updateMemberStatusNeeded = true
 					nextInterval = nextInterval.ReduceTo(recheckSoonPodInspectorInterval)
 				}
@@ -480,7 +482,8 @@ func (r *Resources) InspectPods(ctx context.Context, cachedStatus inspectorInter
 					}
 
 				default:
-					log.Str("pod-name", podName).Debug("Pod is gone")
+					fipsLogger.SystemErrors().Str("pod", podName).Str("member", m.ID).Error("Pod is gone")
+					log.Str("pod-name", podName).Warn("Pod is gone")
 					m.Phase = api.MemberPhaseNone // This is trigger a recreate of the pod.
 					// Create event
 					nextInterval = nextInterval.ReduceTo(recheckSoonPodInspectorInterval)
@@ -506,6 +509,8 @@ func (r *Resources) InspectPods(ctx context.Context, cachedStatus inspectorInter
 		if status.Conditions.Update(api.ConditionTypePodSchedulingFailure, true,
 			"Pods Scheduling Timeout",
 			fmt.Sprintf("The following pods cannot be scheduled: %v", podNamesWithScheduleTimeout)) {
+			fipsLogger.SystemErrors().Strs("pods", podNamesWithScheduleTimeout...).Error("Pods can not be scheduled")
+			log.Strs("pods", podNamesWithScheduleTimeout...).Warn("Pods can not be scheduled")
 			r.context.CreateEvent(k8sutil.NewPodsSchedulingFailureEvent(podNamesWithScheduleTimeout, r.context.GetAPIObject()))
 		}
 	} else if status.Conditions.IsTrue(api.ConditionTypePodSchedulingFailure) &&

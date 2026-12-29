@@ -32,6 +32,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	"github.com/arangodb/kube-arangodb/pkg/util/strings"
 	utilToken "github.com/arangodb/kube-arangodb/pkg/util/token"
 )
@@ -121,6 +122,7 @@ func (p impl) Handle(ctx context.Context, request *pbEnvoyAuthV3.CheckRequest, c
 						return nil
 					}
 
+					pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Str("type", "bearer").Err(err).Warn("Gateway authentication failed")
 					logger.Err(err).Warn("Auth failure")
 					return nil
 				}

@@ -26,6 +26,7 @@ import (
 	pbAuthorizationV1 "github.com/arangodb/kube-arangodb/integrations/authorization/v1/definition"
 	"github.com/arangodb/kube-arangodb/pkg/logging"
 	sidecarSvcAuthzTypes "github.com/arangodb/kube-arangodb/pkg/sidecar/services/authorization/types"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
 func Permissive(parent Plugin, log logging.Logger) Plugin {
@@ -63,6 +64,7 @@ func (p permissive) Evaluate(ctx context.Context, req *pbAuthorizationV1.Authori
 
 	resp, err := p.parent.Evaluate(ctx, req)
 	if err != nil {
+		withRequest(fipsLogger.AccessControl(), req).Err(err).Error("Access evaluation failed, allowed by the permissive mode")
 		log.Err(err).Warn("Failed to evaluate permission")
 		return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
 			Message: "Access granted",
@@ -79,12 +81,14 @@ func (p permissive) Evaluate(ctx context.Context, req *pbAuthorizationV1.Authori
 			Effect:  sidecarSvcAuthzTypes.Effect_Allow,
 		}, nil
 	case sidecarSvcAuthzTypes.Effect_Deny:
+		withRequest(fipsLogger.AccessControl(), req).Str("reason", resp.GetMessage()).Warn("Access denied, allowed by the permissive mode")
 		log.Info("Access Denied")
 		return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
 			Message: "Access granted due to the Permissive mode",
 			Effect:  sidecarSvcAuthzTypes.Effect_Allow,
 		}, nil
 	default:
+		withRequest(fipsLogger.AccessControl(), req).Str("reason", resp.GetMessage()).Warn("Access not decided, allowed by the permissive mode")
 		log.Info("Unknown Effect")
 		return &pbAuthorizationV1.AuthorizationV1PermissionResponse{
 			Message: "Access granted due to the Permissive mode",

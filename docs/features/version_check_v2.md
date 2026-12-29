@@ -24,6 +24,6 @@ Adds an operator-driven pre-upgrade version-check init container to Agent, DB-Se
 | ArangoDB version | >= 3.8.0 |
 | Kubernetes | Any |
 | Edition | Community, Enterprise |
-| State | Alpha |
+| State | Production (since 1.5.0) |
 | Enabled by default | No |
 | Feature flag | `--deployment.feature.upgrade-version-check-v2` |

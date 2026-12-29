@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2016-2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2016-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -119,7 +119,7 @@ func (a *actionArangoMemberUpdatePodSpec) Start(ctx context.Context) (bool, erro
 	}
 
 	if err := inspector.WithArangoMemberUpdate(ctx, cache, name, func(member *api.ArangoMember) (bool, error) {
-		if !member.Spec.Template.Equals(template) {
+		if memberSpecTemplateChanged(member.Spec.Template, template) {
 			member.Spec.Template = template.DeepCopy()
 			return true, nil
 		}
@@ -133,6 +133,8 @@ func (a *actionArangoMemberUpdatePodSpec) Start(ctx context.Context) (bool, erro
 	if err := WithArangoMemberStatusUpdate(ctx, cache, name, func(member *api.ArangoMember) (bool, error) {
 		if (member.Status.Template == nil || member.Status.Template.PodSpec == nil) && (m.Pod == nil || m.Pod.SpecVersion == "" || m.Pod.SpecVersion == template.PodSpecChecksum) {
 			member.Status.Template = template.DeepCopy()
+		} else {
+			syncMemberStatusTemplateChecksum(member.Status.Template, template)
 		}
 
 		return true, nil
@@ -142,4 +144,17 @@ func (a *actionArangoMemberUpdatePodSpec) Start(ctx context.Context) (bool, erro
 	}
 
 	return true, nil
+}
+
+// memberSpecTemplateChanged reports whether the stored spec template has to be replaced by the rendered one
+func memberSpecTemplateChanged(current, rendered *api.ArangoMemberPodTemplate) bool {
+	return !current.Equals(rendered) || !current.EqualPodSpecChecksum(rendered.PodSpecChecksum)
+}
+
+// syncMemberStatusTemplateChecksum stores the new pod spec checksum when the rendered pod is unchanged,
+// so a change of the checksum calculation (e.g. on operator upgrade) does not rotate the member
+func syncMemberStatusTemplateChecksum(status, rendered *api.ArangoMemberPodTemplate) {
+	if status.Equals(rendered) && !status.EqualPodSpecChecksum(rendered.PodSpecChecksum) {
+		status.SetTemplateChecksum(rendered.PodSpecChecksum)
+	}
 }

@@ -43,6 +43,7 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
 	utilConstantsContext "github.com/arangodb/kube-arangodb/pkg/util/constants/context"
 	"github.com/arangodb/kube-arangodb/pkg/util/errors"
+	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 	operatorHTTP "github.com/arangodb/kube-arangodb/pkg/util/http"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc"
 	"github.com/arangodb/kube-arangodb/pkg/util/svc/authenticator"
@@ -125,11 +126,20 @@ func (i *implementation) Validate(ctx context.Context, request *pbAuthentication
 
 	user, roles, exp, err := i.extractTokenDetails(cache, request.GetToken())
 	if err != nil {
+		fipsLogger.Authentication().Err(err).Warn("Token validation failed")
+		if !errors.Is(err, utilToken.ErrPathRestrictedToken) {
+			// The path restricted tokens of the probes and metrics are valid, but are not an identity
+			fipsLogger.Violations().Err(err).Warn("Invalid token")
+		}
+		logger.Err(err).Debug("Token is not valid")
+
 		return &pbAuthenticationV1.ValidateResponse{
 			IsValid: false,
 			Message: err.Error(),
 		}, nil
 	}
+
+	fipsLogger.Authentication().Str("user", util.TypeOrDefault(user)).Strs("groups", roles...).Info("Token validated")
 
 	return &pbAuthenticationV1.ValidateResponse{
 		IsValid: true,
@@ -181,6 +191,7 @@ func (i *implementation) CreateToken(ctx context.Context, request *pbAuthenticat
 		utilToken.WithUsername(user),
 		utilToken.WithGroups(request.GetGroups()...)).Sign(cache)
 	if err != nil {
+		fipsLogger.Authentication().Str("user", user).Err(err).Error("Token creation failed")
 		return nil, err
 	}
 
@@ -188,6 +199,14 @@ func (i *implementation) CreateToken(ctx context.Context, request *pbAuthenticat
 	if err != nil {
 		return nil, err
 	}
+
+	fipsLogger.Authentication().
+		Str("caller", authenticator.GetIdentity(ctx).GetUser()).
+		Str("user", user).
+		Strs("groups", request.GetGroups()...).
+		Dur("lifetime", duration).
+		Info("Token created")
+	logger.Str("user", user).Dur("lifetime", duration).Debug("Token created")
 
 	return &pbAuthenticationV1.CreateTokenResponse{
 		Lifetime: durationpb.New(duration),
@@ -263,14 +282,22 @@ func (i *implementation) Login(ctx context.Context, login *pbAuthenticationV1.Lo
 
 	response, err := client.Post(ctx, &resp, &req, "_open", "auth")
 	if err != nil {
+		fipsLogger.Authentication().Str("user", req.Username).Err(err).Error("Login failed")
 		logger.Err(err).Warn("Unable to Login via /_open/auth")
 		return nil, status.Errorf(codes.Internal, "Internal error while authenticating")
 	}
 
 	switch response.Code() {
 	case goHttp.StatusUnauthorized:
+		fipsLogger.Authentication().Str("user", req.Username).Warn("Login failed, invalid credentials")
+		fipsLogger.Violations().Str("user", req.Username).Warn("Login rejected")
+		logger.Str("user", req.Username).Warn("Login rejected, invalid credentials")
+
 		return nil, status.Errorf(codes.Unauthenticated, "Invalid credentials")
 	case goHttp.StatusOK:
+		fipsLogger.Authentication().Str("user", req.Username).Info("Login succeeded")
+		logger.Str("user", req.Username).Debug("Login succeeded")
+
 		if login.Options != nil {
 			if login.Options.GetCookies() {
 				// Set the cookie for response. The platform may be served without TLS, so only mark
@@ -292,6 +319,8 @@ func (i *implementation) Login(ctx context.Context, login *pbAuthenticationV1.Lo
 				}
 				if err := grpc.SetHeader(ctx, metadata.Pairs("Set-Cookie", cookie.String())); err != nil {
 					logger.Err(err).Warn("Unable to set the cookie")
+				} else {
+					fipsLogger.SessionManagement().Str("type", "cookie").Str("user", req.Username).Info("Session created")
 				}
 			}
 		}
@@ -300,6 +329,9 @@ func (i *implementation) Login(ctx context.Context, login *pbAuthenticationV1.Lo
 			Token: resp.Token,
 		}, nil
 	}
+
+	fipsLogger.Authentication().Str("user", req.Username).Int("code", response.Code()).Error("Login failed")
+	logger.Str("user", req.Username).Int("code", response.Code()).Warn("Login failed, unexpected response")
 
 	return nil, status.Errorf(codes.Internal, "Authentication failed")
 }
@@ -322,6 +354,8 @@ func (i *implementation) Logout(ctx context.Context, req *pbAuthenticationV1.Log
 				l.MaxAge = -1
 				if err := grpc.SetHeader(ctx, metadata.Pairs("Set-Cookie", l.String())); err != nil {
 					logger.Err(err).Warn("Unable to set the cookie")
+				} else {
+					fipsLogger.SessionManagement().Str("cookie", l.Name).Info("Session ended by the logout")
 				}
 			default:
 				continue

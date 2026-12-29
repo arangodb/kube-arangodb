@@ -24,8 +24,10 @@ import (
 	tls2 "crypto/tls"
 	"fmt"
 	goHttp "net/http"
+	"net/http/httptest"
 	"os"
 	"path"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -683,5 +685,67 @@ func Test_Health_ServesOnlyHealth(t *testing.T) {
 			defer c.Close()
 
 			tgrpc.NewExecutor(t, pbPongV1.NewPongV1Client(c).Ping, &pbSharedV1.Empty{}).Get(t)
+		})
+}
+
+// Test_Health_FollowsArangoDB verifies that the sidecar reports itself as not serving while its ArangoDB is not
+// available (/_admin/server/availability), and as serving once it is.
+func Test_Health_FollowsArangoDB(t *testing.T) {
+	var code atomic.Int32
+	code.Store(goHttp.StatusServiceUnavailable)
+
+	arangodb := httptest.NewServer(goHttp.HandlerFunc(func(w goHttp.ResponseWriter, r *goHttp.Request) {
+		if r.URL.Path != "/_admin/server/availability" {
+			w.WriteHeader(goHttp.StatusNotFound)
+			return
+		}
+
+		w.WriteHeader(int(code.Load()))
+	}))
+	defer arangodb.Close()
+
+	status := func(t *testing.T, c *grpc.ClientConn) pbHealth.HealthCheckResponse_ServingStatus {
+		resp, err := pbHealth.NewHealthClient(c).Check(t.Context(), &pbHealth.HealthCheckRequest{})
+		if err != nil {
+			return pbHealth.HealthCheckResponse_UNKNOWN
+		}
+
+		return resp.GetStatus()
+	}
+
+	runSidecar(t).
+		addArgs("--sidecar.unix.enabled=false", "--arangodb.endpoint", arangodb.URL).
+		run("Health", func(t *testing.T) {
+			tests.WaitForAddress(t, "127.0.0.1", 8107)
+
+			// The health listener, which the kubelet probes
+			probe, err := grpc.NewClient("127.0.0.1:8107", grpc.WithTransportCredentials(insecure.NewCredentials()))
+			require.NoError(t, err)
+			defer probe.Close()
+
+			// The main listener, which the connected clients ask
+			main, err := grpc.NewClient("127.0.0.1:8109", grpc.WithTransportCredentials(insecure.NewCredentials()))
+			require.NoError(t, err)
+			defer main.Close()
+
+			for _, step := range []struct {
+				code   int32
+				status pbHealth.HealthCheckResponse_ServingStatus
+			}{
+				{code: goHttp.StatusServiceUnavailable, status: pbHealth.HealthCheckResponse_NOT_SERVING},
+				{code: goHttp.StatusOK, status: pbHealth.HealthCheckResponse_SERVING},
+				{code: goHttp.StatusServiceUnavailable, status: pbHealth.HealthCheckResponse_NOT_SERVING},
+			} {
+				code.Store(step.code)
+
+				for name, c := range map[string]*grpc.ClientConn{"probe": probe, "main": main} {
+					require.Eventually(t, func() bool {
+						return status(t, c) == step.status
+					}, 15*time.Second, 100*time.Millisecond, "%s listener with ArangoDB answering %d", name, step.code)
+				}
+			}
+
+			// The sidecar still answers while it is not serving, so only the health check tells
+			tgrpc.NewExecutor(t, pbPongV1.NewPongV1Client(main).Ping, &pbSharedV1.Empty{}).Get(t)
 		})
 }

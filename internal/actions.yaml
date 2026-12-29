@@ -219,6 +219,7 @@ actions:
       - High
   MemberStatusSync:
     description: Sync ArangoMember Status with ArangoDeployment Status, to keep Member information up to date
+    isInternal: true
     scopes:
       - High
   SetMemberCondition:
@@ -303,6 +304,7 @@ actions:
       - High
   SyncRBACPermissions:
     description: Sync the operator managed predefined RBAC roles into the authorization sidecar (super-admin ships an Allow-all policy bound to the root user; other roles are created empty)
+    isInternal: true
     scopes:
       - High
   GatewayConfigPush:
