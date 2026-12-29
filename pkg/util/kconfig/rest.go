@@ -21,11 +21,11 @@
 package kconfig
 
 import (
+	"sync"
+
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -39,6 +39,9 @@ type RESTClientGetter struct {
 	restConfig *rest.Config
 
 	opts []RESTClientOption
+
+	lock      sync.Mutex
+	discovery *cachedDiscovery
 }
 
 // NewRESTClientGetter returns a RESTClientGetter using the provided 'namespace', 'kubeConfig' and 'restConfig'.
@@ -69,34 +72,55 @@ func (c *RESTClientGetter) ToRESTConfig() (*rest.Config, error) {
 }
 
 // ToDiscoveryClient returns a CachedDiscoveryInterface that can be used as a discovery client.
+//
+// The cache is shared by all the getters created from the same rest config, as reading the list of the API types
+// takes multiple requests and helm asks for the client in every action. Getters with their own options or
+// kubeconfig keep a separate one.
 func (c *RESTClientGetter) ToDiscoveryClient() (discovery.CachedDiscoveryInterface, error) {
+	client, err := c.discoveryClient()
+	if err != nil {
+		return nil, err
+	}
+
+	client.expire()
+
+	return client, nil
+}
+
+func (c *RESTClientGetter) discoveryClient() (*cachedDiscovery, error) {
+	if c.restConfig != nil && len(c.opts) == 0 {
+		return getCachedDiscovery(c.restConfig)
+	}
+
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	if c.discovery != nil {
+		return c.discovery, nil
+	}
+
 	config, err := c.ToRESTConfig()
 	if err != nil {
 		return nil, err
 	}
 
-	// The more API groups exist, the more discovery requests need to be made.
-	// Given 25 API groups with about one version each, discovery needs to make 50 requests.
-	// This setting is only used for discovery.
-	config.Burst = 100
-
-	for _, fn := range c.opts {
-		fn(config)
-	}
-
-	discoveryClient, _ := discovery.NewDiscoveryClientForConfig(config)
-	return memory.NewMemCacheClient(discoveryClient), nil
-}
-
-func (c *RESTClientGetter) ToRESTMapper() (meta.RESTMapper, error) {
-	discoveryClient, err := c.ToDiscoveryClient()
+	client, err := newCachedDiscovery(config, DiscoveryCacheTTL, c.opts...)
 	if err != nil {
 		return nil, err
 	}
 
-	mapper := restmapper.NewDeferredDiscoveryRESTMapper(discoveryClient)
-	expander := restmapper.NewShortcutExpander(mapper, discoveryClient, nil)
-	return expander, nil
+	c.discovery = client
+
+	return client, nil
+}
+
+func (c *RESTClientGetter) ToRESTMapper() (meta.RESTMapper, error) {
+	client, err := c.ToDiscoveryClient()
+	if err != nil {
+		return nil, err
+	}
+
+	return newRESTMapper(client), nil
 }
 
 func (c *RESTClientGetter) ToRawKubeConfigLoader() clientcmd.ClientConfig {

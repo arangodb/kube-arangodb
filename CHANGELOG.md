@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Improvement) Share the list of the Kubernetes API types between the Helm clients and actions, so it is not read again in every action
 - (Bugfix) Recreate the image ID Pod every 30 minutes until the image is identified, so a Pod which is stuck does not block the deployment
 - (Feature) Keep the generation of the object in the revision of its Ready, ReleaseReady and DestinationValid conditions
 - (Feature) Extend the standard logs of the authentication, permissions, data access, users, Helm releases and failing requests to Kubernetes and ArangoDB
