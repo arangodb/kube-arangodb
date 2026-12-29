@@ -22,6 +22,7 @@ package v2
 
 import (
 	"context"
+	goStrings "strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"google.golang.org/grpc/codes"
 	helmRelease "helm.sh/helm/v3/pkg/release"
 	authorizationApi "k8s.io/api/authorization/v1"
+	core "k8s.io/api/core/v1"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -50,6 +52,64 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/util/tests/tgrpc"
 )
 
+// mockWorkflowOperator creates the ready charts, and does what the API server and the operator do with a changed
+// workflow until its release is installed: sets the generation, and the conditions evaluated for it. A workflow without
+// any conditions returned is not handled.
+func mockWorkflowOperator(t *testing.T, client kclient.Client, ns string, handle func(wf *platformApi.ArangoPlatformWorkflow) (sharedApi.ConditionType, bool, string), charts ...string) {
+	spec := platformApi.ArangoPlatformChartSpec{Definition: sharedApi.Data("chart")}
+
+	for _, name := range charts {
+		_, err := client.Arango().PlatformV1().ArangoPlatformCharts(ns).Create(context.Background(), &platformApi.ArangoPlatformChart{
+			ObjectMeta: meta.ObjectMeta{Name: name, Namespace: ns},
+			Spec:       spec,
+			Status: platformApi.ArangoPlatformChartStatus{
+				Conditions: sharedApi.ConditionList{
+					{Type: platformApi.SpecValidCondition, Status: core.ConditionTrue},
+					{Type: platformApi.ReadyCondition, Status: core.ConditionTrue},
+				},
+				Info: &platformApi.ChartStatusInfo{
+					Definition: spec.Definition,
+					Checksum:   spec.Checksum(),
+					Valid:      true,
+					Details:    &platformApi.ChartDetails{Name: name, Version: "1.0.0"},
+				},
+			},
+		}, meta.CreateOptions{})
+		require.NoError(t, err)
+	}
+
+	resource := platformApi.SchemeGroupVersion.WithResource(platform.ArangoPlatformWorkflowResourcePlural)
+	fake := client.Arango().(*versionedFake.Clientset)
+
+	fake.PrependReactor("*", platform.ArangoPlatformWorkflowResourcePlural, func(action k8sTesting.Action) (bool, runtime.Object, error) {
+		// CreateAction and UpdateAction have the same interface
+		change, ok := action.(k8sTesting.UpdateAction)
+		if !ok || action.GetSubresource() != "" {
+			return false, nil, nil
+		}
+
+		wf := change.GetObject().(*platformApi.ArangoPlatformWorkflow).DeepCopy()
+		wf.Generation++
+
+		stored := wf.DeepCopy()
+
+		if condition, status, message := handle(wf); condition != "" {
+			stored.Status.Conditions.UpdateWithRevision(condition, status, message, message, util.NewType(wf.Generation))
+		}
+
+		if action.GetVerb() == "create" {
+			return true, wf, fake.Tracker().Create(resource, stored, ns)
+		}
+
+		return true, wf, fake.Tracker().Update(resource, stored, ns)
+	})
+}
+
+// validWorkflow is the operator which finds the configuration of every workflow valid
+func validWorkflow(*platformApi.ArangoPlatformWorkflow) (sharedApi.ConditionType, bool, string) {
+	return platformApi.ConfigurationValidCondition, true, "Configuration is valid"
+}
+
 func Test_Workflow(t *testing.T) {
 	*features.SchedulerV2Workflow().EnabledPointer() = true
 	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
@@ -69,6 +129,8 @@ func Test_Workflow(t *testing.T) {
 	require.NoError(t, err)
 
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	mockWorkflowOperator(t, client, ns, validWorkflow, "chart", "chart-v2", "chart-v3")
 
 	t.Run("InstallV2 creates the workflow instead of calling Helm", func(t *testing.T) {
 		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
@@ -181,6 +243,8 @@ func Test_Workflow_List(t *testing.T) {
 	})
 
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	mockWorkflowOperator(t, client, ns, validWorkflow, "chart", "chart-v2", "chart-v3")
 
 	install := func(t *testing.T, name string, labels map[string]string) {
 		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
@@ -302,6 +366,8 @@ func Test_Workflow_Upgrade_Labels(t *testing.T) {
 
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
 
+	mockWorkflowOperator(t, client, ns, validWorkflow, "chart", "chart-v2", "chart-v3")
+
 	_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
 		Name:    "app",
 		Chart:   "chart",
@@ -351,6 +417,8 @@ func Test_Workflow_Values(t *testing.T) {
 	})
 
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	mockWorkflowOperator(t, client, ns, validWorkflow, "chart", "chart-v2", "chart-v3")
 
 	requested, err := helm.NewValues(map[string]string{"A": "B"})
 	require.NoError(t, err)
@@ -422,6 +490,8 @@ func Test_Workflow_Wait(t *testing.T) {
 	})
 
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	mockWorkflowOperator(t, client, ns, validWorkflow, "chart", "chart-v2", "chart-v3")
 
 	const (
 		pending  = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_PENDINGINSTALL
@@ -575,6 +645,91 @@ func Test_Workflow_Wait(t *testing.T) {
 	})
 }
 
+func Test_Workflow_Configuration(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	// The operator finds the values of the workflow in the request
+	const (
+		valid        = `{"config":"valid"}`
+		invalid      = `{"config":"invalid"}`
+		unsupported  = `{"config":"unsupported"}`
+		notValidated = `{"config":"notValidated"}`
+
+		message = "database name is required to install the service"
+	)
+
+	mockWorkflowOperator(t, client, ns, func(wf *platformApi.ArangoPlatformWorkflow) (sharedApi.ConditionType, bool, string) {
+		switch string(wf.Spec.Values) {
+		case valid:
+			return platformApi.ConfigurationValidCondition, true, "Configuration is valid"
+		case invalid:
+			return platformApi.ConfigurationValidCondition, false, message
+		case unsupported:
+			return platformApi.RequirementsFulfilledCondition, false, "Requirements not fulfilled"
+		default:
+			return "", false, ""
+		}
+	}, "chart")
+
+	install := func(ctx context.Context, name, chart, values string) error {
+		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: name, Chart: chart, Values: [][]byte{[]byte(values)}})
+		return err
+	}
+
+	upgrade := func(ctx context.Context, name, chart, values string) error {
+		_, err := scheduler.UpgradeV2(ctx, &pbSchedulerV2.SchedulerV2UpgradeV2Request{Name: name, Chart: chart, Values: [][]byte{[]byte(values)}})
+		return err
+	}
+
+	for call, run := range map[string]func(ctx context.Context, name, chart, values string) error{
+		"InstallV2": install,
+		"UpgradeV2": upgrade,
+	} {
+		t.Run(call, func(t *testing.T) {
+			name := goStrings.ToLower(call)
+
+			t.Run("A missing chart fails and creates no workflow", func(t *testing.T) {
+				tgrpc.AsGRPCError(t, run(ctx, name, "missing", valid)).Code(t, codes.NotFound)
+
+				_, err := workflows.Get(ctx, name, meta.GetOptions{})
+				require.True(t, apiErrors.IsNotFound(err))
+			})
+
+			t.Run("The error of the chart is returned", func(t *testing.T) {
+				err := run(ctx, name, "chart", invalid)
+				tgrpc.AsGRPCError(t, err).Code(t, codes.Internal)
+				require.ErrorContains(t, err, "Unable to run action: "+call+": "+message)
+			})
+
+			t.Run("The error of the previous request is not returned", func(t *testing.T) {
+				require.NoError(t, run(ctx, name, "chart", valid))
+			})
+
+			t.Run("The success of the previous request is not returned", func(t *testing.T) {
+				ctx, c := context.WithTimeout(ctx, 2*workflowWaitInterval)
+				defer c()
+
+				tgrpc.AsGRPCError(t, run(ctx, name, "chart", notValidated)).Code(t, codes.DeadlineExceeded)
+			})
+
+			t.Run("Does not wait if the requirements of the chart are not fulfilled", func(t *testing.T) {
+				require.NoError(t, run(ctx, name, "chart", unsupported))
+			})
+		})
+	}
+}
+
 func Test_Workflow_Uninstall(t *testing.T) {
 	*features.SchedulerV2Workflow().EnabledPointer() = true
 	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
@@ -588,6 +743,8 @@ func Test_Workflow_Uninstall(t *testing.T) {
 	})
 
 	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	mockWorkflowOperator(t, client, ns, validWorkflow, "chart", "chart-v2", "chart-v3")
 
 	const (
 		uninstalling = pbSchedulerV2.SchedulerV2ReleaseInfoStatus_SCHEDULER_V2_RELEASE_INFO_STATUS_UNINSTALLING

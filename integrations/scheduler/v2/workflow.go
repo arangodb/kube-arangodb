@@ -103,9 +103,15 @@ func (i *implementation) workflows() platformv1.ArangoPlatformWorkflowInterface 
 }
 
 // installV2Workflow ensures the desired ArangoPlatformWorkflow. The Helm release is reconciled asynchronously by the
-// operator: without the wait option the call returns immediately and callers observe convergence via Status, with
-// it the call waits for a workflow which has no release yet, see waitForWorkflow.
+// operator: the call waits until the operator checked the configuration, see waitForConfiguration. Without the wait
+// option it returns then and callers observe convergence via Status, with it the call waits for a workflow which has no
+// release yet, see waitForWorkflow.
 func (i *implementation) installV2Workflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2InstallV2Request) (*pbSchedulerV2.SchedulerV2InstallV2Response, error) {
+	// As in the direct Helm call, a chart which can not be installed fails the call
+	if _, err := i.GetChart(ctx, &pbSchedulerV2.SchedulerV2GetChartRequest{Name: in.GetChart()}); err != nil {
+		return nil, err
+	}
+
 	spec, err := i.workflowSpec(in.GetChart(), in.GetValues(), nil)
 	if err != nil {
 		logger.Err(err).Warn("Unable to render values: InstallV2")
@@ -116,6 +122,12 @@ func (i *implementation) installV2Workflow(ctx context.Context, in *pbSchedulerV
 	if err != nil {
 		logger.Err(err).Warn("Unable to apply workflow: InstallV2")
 		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: InstallV2: %s", err.Error())
+	}
+
+	wf, err = i.waitForConfiguration(ctx, wf, "InstallV2")
+	if err != nil {
+		logger.Err(err).Warn("Unable to validate configuration: InstallV2")
+		return nil, err
 	}
 
 	wf, err = i.waitForWorkflow(ctx, wf, in.GetOptions().GetWait())
@@ -129,9 +141,15 @@ func (i *implementation) installV2Workflow(ctx context.Context, in *pbSchedulerV
 	}, nil
 }
 
-// upgradeV2Workflow ensures the desired ArangoPlatformWorkflow. Without the wait option it returns immediately, with
-// it the call waits for a workflow which has no release yet, see waitForWorkflow.
+// upgradeV2Workflow ensures the desired ArangoPlatformWorkflow, and waits until the operator checked the configuration,
+// see waitForConfiguration. With the wait option the call waits as well for a workflow which has no release yet, see
+// waitForWorkflow.
 func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV2.SchedulerV2UpgradeV2Request) (*pbSchedulerV2.SchedulerV2UpgradeV2Response, error) {
+	// As in the direct Helm call, a chart which can not be installed fails the call
+	if _, err := i.GetChart(ctx, &pbSchedulerV2.SchedulerV2GetChartRequest{Name: in.GetChart()}); err != nil {
+		return nil, err
+	}
+
 	maxHistory := i.cfg.MaxHistory
 	if in.GetOptions() != nil && in.GetOptions().MaxHistory != nil {
 		maxHistory = int(in.GetOptions().GetMaxHistory())
@@ -168,6 +186,12 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: UpgradeV2: %s", err.Error())
 	}
 
+	wf, err = i.waitForConfiguration(ctx, wf, "UpgradeV2")
+	if err != nil {
+		logger.Err(err).Warn("Unable to validate configuration: UpgradeV2")
+		return nil, err
+	}
+
 	wf, err = i.waitForWorkflow(ctx, wf, in.GetOptions().GetWait())
 	if err != nil {
 		logger.Err(err).Warn("Unable to wait for workflow: UpgradeV2")
@@ -184,6 +208,37 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 	return &r, nil
 }
 
+// waitForConfiguration waits until the operator checked if the chart renders with the values of the workflow. As in the
+// direct Helm call, the error of the chart fails the call. The operator does not check the configuration until the
+// requirements of the chart are fulfilled, so the workflow is returned as it is in such a case.
+func (i *implementation) waitForConfiguration(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, call string) (*platformApi.ArangoPlatformWorkflow, error) {
+	generation := wf.GetGeneration()
+
+	return i.pollWorkflow(ctx, wf, "is not validated", func(wf *platformApi.ArangoPlatformWorkflow) (bool, error) {
+		if c, ok := workflowCondition(wf, platformApi.ConfigurationValidCondition, generation); ok {
+			if !c.IsTrue() {
+				return false, status.Errorf(codes.Internal, "Unable to run action: %s: %s", call, c.Message)
+			}
+
+			return true, nil
+		}
+
+		c, ok := workflowCondition(wf, platformApi.RequirementsFulfilledCondition, generation)
+
+		return ok && !c.IsTrue(), nil
+	})
+}
+
+// workflowCondition returns the condition if it was evaluated for the given generation of the workflow, or a later one.
+func workflowCondition(wf *platformApi.ArangoPlatformWorkflow, condition sharedApi.ConditionType, generation int64) (sharedApi.Condition, bool) {
+	c, ok := wf.Status.Conditions.Get(condition)
+	if !ok || c.Revision == nil || *c.Revision < generation {
+		return sharedApi.Condition{}, false
+	}
+
+	return c, true
+}
+
 // waitForWorkflow returns the workflow as it is if the call does not wait, or if the status of the workflow already
 // describes a release. Otherwise the workflow is read until the operator reports it as ready, or the call ends.
 func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, wait bool) (*platformApi.ArangoPlatformWorkflow, error) {
@@ -191,15 +246,29 @@ func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.Ar
 		return wf, nil
 	}
 
+	return i.pollWorkflow(ctx, wf, "is not ready", func(wf *platformApi.ArangoPlatformWorkflow) (bool, error) {
+		return wf.Status.Conditions.IsTrue(platformApi.ReadyCondition), nil
+	})
+}
+
+// pollWorkflow reads the workflow until it is done, or the call ends. The state describes the release in the error of
+// the ended call.
+func (i *implementation) pollWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, state string, done func(wf *platformApi.ArangoPlatformWorkflow) (bool, error)) (*platformApi.ArangoPlatformWorkflow, error) {
 	name := wf.GetName()
 
 	ticker := time.NewTicker(workflowWaitInterval)
 	defer ticker.Stop()
 
-	for !wf.Status.Conditions.IsTrue(platformApi.ReadyCondition) {
+	for {
+		if ok, err := done(wf); err != nil {
+			return nil, err
+		} else if ok {
+			return wf, nil
+		}
+
 		select {
 		case <-ctx.Done():
-			return nil, status.Errorf(status.FromContextError(ctx.Err()).Code(), "Release `%s` is not ready: %s", name, ctx.Err().Error())
+			return nil, status.Errorf(status.FromContextError(ctx.Err()).Code(), "Release `%s` %s: %s", name, state, ctx.Err().Error())
 		case <-ticker.C:
 		}
 
@@ -219,8 +288,6 @@ func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.Ar
 
 		wf = current
 	}
-
-	return wf, nil
 }
 
 // listWorkflows lists the ArangoPlatformWorkflows of the deployment that match the label selectors of the request.
