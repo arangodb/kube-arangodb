@@ -74,7 +74,7 @@ func Test_Events_Tokens(t *testing.T) {
 		require.Equal(t, []string{"authentication: Token created", "authentication: Token validated"}, out.Events(t))
 		require.NotContains(t, out.String(), resp.GetToken())
 
-		for _, record := range out.Records(t) {
+		for _, record := range out.EventRecords(t) {
 			require.Equal(t, "alice", record["user"])
 		}
 	})
@@ -156,7 +156,7 @@ func Test_Events_Login(t *testing.T) {
 			require.NotContains(t, out.String(), password)
 			require.NotContains(t, out.String(), token)
 
-			for _, record := range out.Records(t) {
+			for _, record := range out.EventRecords(t) {
 				require.Equal(t, "alice", record["user"])
 			}
 		})

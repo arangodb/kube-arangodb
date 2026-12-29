@@ -42,7 +42,7 @@ func Test_Client_logOperation(t *testing.T) {
 		"configuration-changes: Helm operation failed",
 	}, out.Events(t))
 
-	for _, record := range out.Records(t) {
+	for _, record := range out.EventRecords(t) {
 		require.Equal(t, "release", record["release"])
 		require.Equal(t, "namespace", record["namespace"])
 	}

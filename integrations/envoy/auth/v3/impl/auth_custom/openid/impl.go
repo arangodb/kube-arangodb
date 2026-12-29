@@ -310,6 +310,7 @@ func (i *impl) initOpenIDFlow(request *pbEnvoyAuthV3.CheckRequest, cfg oauth2.Co
 
 func logLoginFailed(request *pbEnvoyAuthV3.CheckRequest, err error) {
 	pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.Authentication(), request).Str("type", "openid").Err(err).Warn("Gateway login failed")
+	pbImplEnvoyAuthV3Shared.WithRequest(logger, request).Err(err).Warn("Login failed")
 }
 
 //nolint:staticcheck // always returns a DeniedResponse (redirect) as a non-nil error carrier by design
@@ -479,6 +480,7 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 
 		if !ok || eol <= 0 {
 			pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.SessionManagement(), request).Str("type", "openid").Info("Session not found or ended")
+			logger.Debug("Session not found or ended")
 
 			// Override the cookie
 			cookie.MaxAge = -1
@@ -498,6 +500,7 @@ func (i *impl) handleOpenIDAuthentication(ctx context.Context, request *pbEnvoyA
 
 		if !session.Token.Valid() {
 			pbImplEnvoyAuthV3Shared.WithRequest(fipsLogger.SessionManagement(), request).Str("type", "openid").Str("user", session.Username).Info("Session expired")
+			logger.Str("user", session.Username).Debug("Session expired")
 
 			// Override the cookie
 			cookie.MaxAge = -1

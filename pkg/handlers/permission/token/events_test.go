@@ -63,7 +63,7 @@ func Test_ensureArangoDBUser_Events(t *testing.T) {
 			require.Equal(t, tc.fails, err != nil)
 			require.Equal(t, tc.events, out.Events(t))
 
-			for _, record := range out.Records(t) {
+			for _, record := range out.EventRecords(t) {
 				require.Equal(t, "alice", record["user"])
 			}
 		})

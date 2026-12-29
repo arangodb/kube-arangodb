@@ -147,12 +147,9 @@ func (f *failures) changed(host, failure string) (string, bool) {
 }
 
 // RoundTrip passes the request to the parent. Changes and failures are logged, but not successful reads. Repeated
-// failures of the reads from a host are logged once, see failures.
+// failures of the reads from a host are logged once, see failures. The security events are written in the FIPS mode
+// only, the records of the standard logger always.
 func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
-	if !fipsLogger.Enabled() {
-		return r.parent.RoundTrip(req)
-	}
-
 	start := time.Now()
 
 	resp, err := r.parent.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
@@ -170,7 +167,12 @@ func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
 				return
 			}
 
-			fipsLogger.SystemAccess().Str("target", r.target).Str("host", req.URL.Host).Str("address", address).Info("Connection established")
+			fields := func(l logging.Logger) logging.Logger {
+				return l.Str("target", r.target).Str("host", req.URL.Host).Str("address", address)
+			}
+
+			fields(fipsLogger.SystemAccess()).Info("Connection established")
+			fields(logger).Debug("Connection established")
 		},
 	})))
 
@@ -229,17 +231,26 @@ func (r roundTripper) RoundTrip(req *goHttp.Request) (*goHttp.Response, error) {
 
 	if recovered {
 		fields(fipsLogger.APICalls()).Info("Requests succeed again")
+		fields(logger).Info("Requests succeed again")
 
 		return resp, nil
 	}
 
 	if !failed {
+		fields(logger).Debug("Request succeeded")
 		fields(fipsLogger.APICalls()).Info("Request succeeded")
 		for _, l := range c.events {
 			fields(l).Info("Change applied")
 		}
 
 		return resp, nil
+	}
+
+	if c.write {
+		// The caller handles the error of its change
+		fields(logger).Debug("Request failed")
+	} else {
+		fields(logger).Warn("Requests fail")
 	}
 
 	fields(fipsLogger.APICalls()).Warn("Request failed")

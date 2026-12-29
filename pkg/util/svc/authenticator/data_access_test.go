@@ -47,7 +47,7 @@ func Test_LogDataAccess(t *testing.T) {
 
 	require.Equal(t, []string{"data-access: Data access succeeded", "data-access: Data access failed"}, out.Events(t))
 
-	records := out.Records(t)
+	records := out.EventRecords(t)
 	require.Equal(t, "NotFound", records[1]["code"])
 
 	for _, record := range records {

@@ -92,6 +92,19 @@ func (c *Captured) Records(t *testing.T) []map[string]any {
 	return records
 }
 
+// EventRecords returns the records of the security events
+func (c *Captured) EventRecords(t *testing.T) []map[string]any {
+	var records []map[string]any
+
+	for _, record := range c.Records(t) {
+		if _, ok := record[Field].(string); ok {
+			records = append(records, record)
+		}
+	}
+
+	return records
+}
+
 // Events returns the security events in the form "<category>: <message>"
 func (c *Captured) Events(t *testing.T) []string {
 	var events []string

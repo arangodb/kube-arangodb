@@ -100,6 +100,7 @@ func (r *rbac) CreateToken(ctx context.Context, request *pbAuthenticationV1.Crea
 		// No identity at all, or the anonymous one a permissive listener admits for a caller without
 		// credentials: minting a token always requires an authenticated caller.
 		fipsLogger.Violations().Str("user", request.GetUser()).Warn("Token creation rejected, the caller is not authenticated")
+		logger.Str("user", request.GetUser()).Info("Token creation rejected, the caller is not authenticated")
 
 		return nil, status.Error(codes.Unauthenticated, "Unauthenticated")
 	}

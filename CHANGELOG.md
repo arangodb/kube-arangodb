@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Extend the standard logs of the authentication, permissions, data access, users, Helm releases and failing requests to Kubernetes and ArangoDB
 - (Feature) Log the security events with the arango-security-event classifiers in the FIPS mode
 - (Bugfix) Replace the connection of the integration sidecar to the central service when its health check fails or a call is not answered, so it does not stay on a Pod which is not ready, close the replaced connections, and report the central sidecar as not serving while its ArangoDB is not available
 - (Feature) (RBAC) Behaviour change: let an explicit Deny in the policies of a role win across all user and group bindings of a subject, within the scope of the binding which carries it: existing Deny statements may now remove access granted by other bindings

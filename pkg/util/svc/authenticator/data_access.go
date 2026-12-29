@@ -26,6 +26,7 @@ import (
 
 	"google.golang.org/grpc/status"
 
+	"github.com/arangodb/kube-arangodb/pkg/logging"
 	fipsLogger "github.com/arangodb/kube-arangodb/pkg/util/fips/logger"
 )
 
@@ -37,19 +38,23 @@ func LogDataAccess(ctx context.Context, service, operation, resource string) fun
 	return func(err *error) {
 		identity := GetIdentity(ctx)
 
-		l := fipsLogger.DataAccess().
-			Str("service", service).
-			Str("operation", operation).
-			Str("resource", resource).
-			Str("user", identity.GetUser()).
-			Bool("superuser", identity != nil && identity.User == nil).
-			SinceStart("duration", start)
+		fields := func(l logging.Logger) logging.Logger {
+			return l.
+				Str("service", service).
+				Str("operation", operation).
+				Str("resource", resource).
+				Str("user", identity.GetUser()).
+				Bool("superuser", identity != nil && identity.User == nil).
+				SinceStart("duration", start)
+		}
 
 		if *err != nil {
-			l.Str("code", status.Code(*err).String()).Err(*err).Warn("Data access failed")
+			fields(fipsLogger.DataAccess()).Str("code", status.Code(*err).String()).Err(*err).Warn("Data access failed")
+			fields(logger).Str("code", status.Code(*err).String()).Err(*err).Debug("Data access failed")
 			return
 		}
 
-		l.Info("Data access succeeded")
+		fields(fipsLogger.DataAccess()).Info("Data access succeeded")
+		fields(logger).Debug("Data access succeeded")
 	}
 }

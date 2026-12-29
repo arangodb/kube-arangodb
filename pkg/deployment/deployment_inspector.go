@@ -239,6 +239,7 @@ func (d *Deployment) inspectDeploymentWithError(ctx context.Context, lastInterva
 			}
 
 			fipsLogger.ConfigurationChanges().Str("deployment", d.GetName()).Str("checksum", currentChecksum).Info("Deployment specification changed")
+			d.log.Str("checksum", currentChecksum).Info("Specification changed, waiting to be accepted")
 
 			return minInspectionInterval, nil // Retry ASAP
 		} else if v != nil {
@@ -248,6 +249,7 @@ func (d *Deployment) inspectDeploymentWithError(ctx context.Context, lastInterva
 				}
 
 				fipsLogger.ConfigurationChanges().Str("deployment", d.GetName()).Str("checksum", currentChecksum).Info("Deployment specification accepted")
+				d.log.Str("checksum", currentChecksum).Info("Specification accepted")
 
 				return minInspectionInterval, nil // Retry ASAP
 			}

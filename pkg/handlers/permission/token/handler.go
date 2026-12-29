@@ -211,6 +211,7 @@ func (h *handler) finalizerUserRemoval(ctx context.Context, extension *permissio
 		}
 
 		fipsLogger.AccountManagement().Str("deployment", depl.GetName()).Str("user", userName).Err(err).Error("User removal failed")
+		logger.Str("name", userName).Err(err).Warn("Unable to remove ArangoDB User")
 
 		return err
 	}
@@ -438,6 +439,7 @@ func (h *handler) ensureArangoDBUser(ctx context.Context, conn adbDriverV2.Clien
 	}); err != nil {
 		if !adbDriverV2Shared.IsConflict(err) {
 			fipsLogger.AccountManagement().Str("user", name).Err(err).Error("User creation failed")
+			logger.Str("name", name).Err(err).Warn("Unable to create ArangoDB User")
 
 			return err
 		}

@@ -75,6 +75,7 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 		}); err != nil {
 			if !adbDriverV2Shared.IsConflict(err) {
 				fipsLogger.AccountManagement().Str("user", in).Err(err).Error("User creation failed")
+				logger.Str("user", in).Err(err).Warn("User creation failed")
 
 				return nil, util.Default[time.Time](), err
 			}
@@ -87,6 +88,7 @@ func New(ctx context.Context, configuration pbImplEnvoyAuthV3Shared.Configuratio
 			return nil, time.Now().Add(24 * time.Hour), nil
 		} else {
 			fipsLogger.AccountManagement().Str("user", in).Info("User created")
+			logger.Str("user", in).Info("User created")
 
 			return user, time.Now().Add(24 * time.Hour), nil
 		}

@@ -442,7 +442,7 @@ func Test_Failures_Names(t *testing.T) {
 	}, out.Events(t))
 
 	var names []any
-	for _, record := range out.Records(t) {
+	for _, record := range out.EventRecords(t) {
 		names = append(names, record["name"])
 	}
 
@@ -457,4 +457,36 @@ func Test_Failures_Limit(t *testing.T) {
 		require.True(t, changed)
 		require.LessOrEqual(t, len(f.hosts), failuresMaxHosts)
 	}
+}
+
+// Test_Standard checks the records of the standard logger, which do not depend on the FIPS mode
+func Test_Standard(t *testing.T) {
+	out := fipsLogger.Capture(t, false)
+
+	codes := []int{503, 503, 200, 200}
+
+	id := 0
+	transport := ArangoDB(roundTripperFunc(func(*goHttp.Request) (*goHttp.Response, error) {
+		defer func() { id++ }()
+
+		return &goHttp.Response{StatusCode: codes[id]}, nil
+	}))
+
+	for _, method := range []string{goHttp.MethodGet, goHttp.MethodGet, goHttp.MethodGet, goHttp.MethodPut} {
+		req, err := goHttp.NewRequestWithContext(t.Context(), method, "https://arangodb:8529/_admin/cluster/maintenance", nil)
+		require.NoError(t, err)
+
+		_, _ = transport.RoundTrip(req)
+	}
+
+	require.Empty(t, out.Events(t))
+
+	var messages []string
+	for _, record := range out.Records(t) {
+		require.Equal(t, "arangodb", record["target"])
+
+		messages = append(messages, record["level"].(string)+": "+record["message"].(string))
+	}
+
+	require.Equal(t, []string{"warn: Requests fail", "info: Requests succeed again", "debug: Request succeeded"}, messages)
 }

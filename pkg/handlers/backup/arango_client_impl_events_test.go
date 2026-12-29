@@ -52,7 +52,7 @@ func Test_logOperation(t *testing.T) {
 		"data-access: Backup operation failed",
 	}, out.Events(t))
 
-	for _, record := range out.Records(t) {
+	for _, record := range out.EventRecords(t) {
 		require.Equal(t, "deployment", record["deployment"])
 		require.Equal(t, "backup", record["backup"])
 	}
