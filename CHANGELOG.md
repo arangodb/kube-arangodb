@@ -1,6 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
+- (Feature) Keep the generation of the object in the revision of its Ready, ReleaseReady and DestinationValid conditions
 - (Feature) Extend the standard logs of the authentication, permissions, data access, users, Helm releases and failing requests to Kubernetes and ArangoDB
 - (Feature) Log the security events with the arango-security-event classifiers in the FIPS mode
 - (Bugfix) Replace the connection of the integration sidecar to the central service when its health check fails or a call is not answered, so it does not stay on a Pod which is not ready, close the replaced connections, and report the central sidecar as not serving while its ArangoDB is not available

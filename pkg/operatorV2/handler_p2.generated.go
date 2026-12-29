@@ -59,14 +59,14 @@ func HandleP2WithStop[P1, P2 any](ctx context.Context, p1 P1, p2 P2, handler ...
 	return changed, err
 }
 
-func HandleP2WithCondition[P1, P2 any](ctx context.Context, conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, p1 P1, p2 P2, handler ...HandleP2Func[P1, P2]) (bool, error) {
+func HandleP2WithCondition[P1, P2 any](ctx context.Context, conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, hash Hash, revision Revision, p1 P1, p2 P2, handler ...HandleP2Func[P1, P2]) (bool, error) {
 	changed, err := HandleP2[P1, P2](ctx, p1, p2, handler...)
-	return WithCondition(conditions, condition, changed, err)
+	return WithCondition(conditions, condition, hash, revision, changed, err)
 }
 
-func HandleP2Condition[P1, P2 any](extract HandleP2ConditionExtract[P1, P2], condition sharedApi.ConditionType, handler HandleP2ConditionFunc[P1, P2]) HandleP2Func[P1, P2] {
+func HandleP2Condition[P1, P2 any](extract HandleP2ConditionExtract[P1, P2], condition sharedApi.ConditionType, hash Hash, revision Revision, handler HandleP2ConditionFunc[P1, P2]) HandleP2Func[P1, P2] {
 	return func(ctx context.Context, p1 P1, p2 P2) (bool, error) {
 		c, changed, err := handler(ctx, p1, p2)
-		return WithConditionChange(extract(ctx, p1, p2), condition, c, changed, err)
+		return WithConditionChange(extract(ctx, p1, p2), condition, c, hash, revision, changed, err)
 	}
 }

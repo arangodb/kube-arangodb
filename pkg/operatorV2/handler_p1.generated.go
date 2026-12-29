@@ -59,14 +59,14 @@ func HandleP1WithStop[P1 any](ctx context.Context, p1 P1, handler ...HandleP1Fun
 	return changed, err
 }
 
-func HandleP1WithCondition[P1 any](ctx context.Context, conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, p1 P1, handler ...HandleP1Func[P1]) (bool, error) {
+func HandleP1WithCondition[P1 any](ctx context.Context, conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, hash Hash, revision Revision, p1 P1, handler ...HandleP1Func[P1]) (bool, error) {
 	changed, err := HandleP1[P1](ctx, p1, handler...)
-	return WithCondition(conditions, condition, changed, err)
+	return WithCondition(conditions, condition, hash, revision, changed, err)
 }
 
-func HandleP1Condition[P1 any](extract HandleP1ConditionExtract[P1], condition sharedApi.ConditionType, handler HandleP1ConditionFunc[P1]) HandleP1Func[P1] {
+func HandleP1Condition[P1 any](extract HandleP1ConditionExtract[P1], condition sharedApi.ConditionType, hash Hash, revision Revision, handler HandleP1ConditionFunc[P1]) HandleP1Func[P1] {
 	return func(ctx context.Context, p1 P1) (bool, error) {
 		c, changed, err := handler(ctx, p1)
-		return WithConditionChange(extract(ctx, p1), condition, c, changed, err)
+		return WithConditionChange(extract(ctx, p1), condition, c, hash, revision, changed, err)
 	}
 }

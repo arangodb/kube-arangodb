@@ -165,7 +165,7 @@ func (h *handler) Timeout() time.Duration {
 }
 
 func (h *handler) handle(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformService, status *platformApi.ArangoPlatformServiceStatus) (bool, error) {
-	changed, err := operator.HandleP3WithCondition(ctx, &status.Conditions, platformApi.ReadyCondition, item, extension, status, h.HandleSpecValidity, h.HandleDeployment)
+	changed, err := operator.HandleP3WithCondition(ctx, &status.Conditions, platformApi.ReadyCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), item, extension, status, h.HandleSpecValidity, h.HandleDeployment)
 
 	// Reflect the hibernation state: Hibernating tracks the request, while Hibernated tracks the
 	// effective state, which honors the chart-requirement dependency order - the service does not
@@ -384,7 +384,7 @@ func (h *handler) HandleChart(ctx context.Context, item operation.Item, extensio
 		return false, operator.Stop("Chart Not Ready")
 	}
 
-	return operator.HandleP5WithCondition(ctx, &status.Conditions, platformApi.ReleaseReadyCondition, item, extension, status, depl, chart, h.HandleChartInfo, h.HandleRequirements, h.HandleValues, h.HandleRelease)
+	return operator.HandleP5WithCondition(ctx, &status.Conditions, platformApi.ReleaseReadyCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), item, extension, status, depl, chart, h.HandleChartInfo, h.HandleRequirements, h.HandleValues, h.HandleRelease)
 }
 
 // HandleRequirements evaluates the chart's platform requirements - the reserved ArangoDB and Operator

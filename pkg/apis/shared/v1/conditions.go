@@ -23,6 +23,7 @@ package v1
 import (
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/arangodb/kube-arangodb/pkg/util"
 )
@@ -52,6 +53,8 @@ type Condition struct {
 	Message string `json:"message,omitempty"`
 	// Hash keep propagation hash id, for example checksum of secret
 	Hash string `json:"hash,omitempty"`
+	// Revision keeps the generation from the metadata of the object for which the condition was evaluated
+	Revision *int64 `json:"revision,omitempty"`
 	// Params keeps additional params for the condition
 	Params ConditionParams `json:"params,omitempty"`
 }
@@ -69,7 +72,8 @@ func (c Condition) Equal(other Condition) bool {
 		util.TimeCompareEqual(c.LastTransitionTime, other.LastTransitionTime) &&
 		c.Reason == other.Reason &&
 		c.Message == other.Message &&
-		c.Hash == other.Hash
+		c.Hash == other.Hash &&
+		ptr.Equal(c.Revision, other.Revision)
 }
 
 // ConditionList is a list of conditions.
@@ -161,7 +165,7 @@ func (list ConditionList) Index(conditionType ConditionType) int {
 	return -1
 }
 
-func (list *ConditionList) update(conditionType ConditionType, status bool, reason, message, hash string) bool {
+func (list *ConditionList) update(conditionType ConditionType, status bool, reason, message, hash string, revision *int64) bool {
 	src := *list
 	statusX := core.ConditionFalse
 	if status {
@@ -181,6 +185,7 @@ func (list *ConditionList) update(conditionType ConditionType, status bool, reas
 			Reason:             reason,
 			Message:            message,
 			Hash:               hash,
+			Revision:           revision,
 		})
 		return true
 	}
@@ -194,11 +199,13 @@ func (list *ConditionList) update(conditionType ConditionType, status bool, reas
 		src[index].Reason = reason
 		src[index].Message = message
 		src[index].Hash = hash
-	} else if src[index].Reason != reason || src[index].Message != message || src[index].Hash != hash {
+		src[index].Revision = revision
+	} else if src[index].Reason != reason || src[index].Message != message || src[index].Hash != hash || !ptr.Equal(src[index].Revision, revision) {
 		src[index].LastUpdateTime = meta.Now()
 		src[index].Reason = reason
 		src[index].Message = message
 		src[index].Hash = hash
+		src[index].Revision = revision
 	} else {
 		return false
 	}
@@ -208,13 +215,25 @@ func (list *ConditionList) update(conditionType ConditionType, status bool, reas
 // Update the condition, replacing an old condition with same type (if any)
 // Returns true when changes were made, false otherwise.
 func (list *ConditionList) Update(conditionType ConditionType, status bool, reason, message string) bool {
-	return list.update(conditionType, status, reason, message, "")
+	return list.update(conditionType, status, reason, message, "", nil)
 }
 
 // UpdateWithHash updates the condition, replacing an old condition with same type (if any)
 // Returns true when changes were made, false otherwise.
 func (list *ConditionList) UpdateWithHash(conditionType ConditionType, status bool, reason, message, hash string) bool {
-	return list.update(conditionType, status, reason, message, hash)
+	return list.update(conditionType, status, reason, message, hash, nil)
+}
+
+// UpdateWithRevision updates the condition, replacing an old condition with same type (if any)
+// Returns true when changes were made, false otherwise.
+func (list *ConditionList) UpdateWithRevision(conditionType ConditionType, status bool, reason, message string, revision *int64) bool {
+	return list.update(conditionType, status, reason, message, "", revision)
+}
+
+// UpdateWithHashAndRevision updates the condition, replacing an old condition with same type (if any)
+// Returns true when changes were made, false otherwise.
+func (list *ConditionList) UpdateWithHashAndRevision(conditionType ConditionType, status bool, reason, message, hash string, revision *int64) bool {
+	return list.update(conditionType, status, reason, message, hash, revision)
 }
 
 // Remove the condition with given type.
