@@ -617,7 +617,7 @@ func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, 
 		return false, operator.Stop("Configuration is invalid")
 	}
 
-	release, err := h.helm.Status(ctx, extension.GetName())
+	release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
 	if err != nil {
 		return false, err
 	}
