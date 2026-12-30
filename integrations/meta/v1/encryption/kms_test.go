@@ -23,6 +23,7 @@ package encryption
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	goHttp "net/http"
 	"net/http/httptest"
 	goStrings "strings"
@@ -41,6 +42,9 @@ import (
 type testKMS struct {
 	// denied is the KMS action which is refused
 	denied string
+
+	// keys are the IDs of the keys of the calls, by the action
+	keys map[string][]string
 }
 
 func (k *testKMS) ServeHTTP(w goHttp.ResponseWriter, r *goHttp.Request) {
@@ -56,6 +60,11 @@ func (k *testKMS) ServeHTTP(w goHttp.ResponseWriter, r *goHttp.Request) {
 	}
 
 	action := goStrings.TrimPrefix(r.Header.Get("X-Amz-Target"), "TrentService.")
+
+	if k.keys == nil {
+		k.keys = map[string][]string{}
+	}
+	k.keys[action] = append(k.keys[action], in.KeyID)
 
 	if action == k.denied {
 		w.WriteHeader(goHttp.StatusBadRequest)
@@ -89,10 +98,11 @@ func (k *testKMS) ServeHTTP(w goHttp.ResponseWriter, r *goHttp.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
-func testKMSConfig(endpoint string) utilAws.Config {
+func testKMSConfig(endpoint string, ca ...[]byte) utilAws.Config {
 	return utilAws.Config{
 		Endpoint: endpoint,
 		Region:   "eu-central-1",
+		TLS:      utilAws.TLS{CABytes: ca},
 		Provider: utilAws.Provider{
 			Type: utilAws.ProviderTypeStatic,
 			Static: utilAws.ProviderConfigStatic{
@@ -106,10 +116,13 @@ func testKMSConfig(endpoint string) utilAws.Config {
 func newTestKMS(t *testing.T, key string) (Encryption, *testKMS) {
 	server := &testKMS{}
 
-	s := httptest.NewServer(server)
+	// The KMS is called with TLS only, with the certificate of the server as the trusted one
+	s := httptest.NewTLSServer(server)
 	t.Cleanup(s.Close)
 
-	e, err := NewKMS(key, testKMSConfig(s.URL))
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})
+
+	e, err := NewKMS(key, testKMSConfig(s.URL, ca))
 	require.NoError(t, err)
 
 	return e, server
@@ -133,6 +146,39 @@ func Test_KMS_New(t *testing.T) {
 	} else {
 		require.Equal(t, "https://kms.eu-central-1.amazonaws.com", client.Endpoint)
 	}
+
+	t.Run("The secrets are sent with a verified TLS connection only", func(t *testing.T) {
+		for name, mod := range map[string]func(in *utilAws.Config){
+			"Plain HTTP endpoint":    func(in *utilAws.Config) { in.Endpoint = "http://127.0.0.1:8080" },
+			"Endpoint without https": func(in *utilAws.Config) { in.Endpoint = "127.0.0.1:8080" },
+			"SSL is disabled":        func(in *utilAws.Config) { in.DisableSSL = true },
+			"Certificate is not verified": func(in *utilAws.Config) {
+				in.TLS.Insecure = true
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				cfg := testKMSConfig("")
+				mod(&cfg)
+
+				_, err := NewKMS("key", cfg)
+				require.Error(t, err)
+			})
+		}
+	})
+
+	t.Run("The region has no default", func(t *testing.T) {
+		cfg := testKMSConfig("")
+		cfg.Region = ""
+
+		_, err := NewKMS("key", cfg)
+		require.EqualError(t, err, "Region of the KMS key key is not set")
+
+		// The ARN of the key has the region
+		e, err := NewKMS("arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab", cfg)
+		require.NoError(t, err)
+
+		require.Contains(t, e.(kmsEncryption).client.(*kms.KMS).Endpoint, ".eu-west-1.amazonaws.com")
+	})
 }
 
 func Test_KMS_Validate(t *testing.T) {
@@ -151,7 +197,7 @@ func Test_KMS_Validate(t *testing.T) {
 func Test_KMS_Encrypt(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 
-	e, _ := newTestKMS(t, "key")
+	e, server := newTestKMS(t, "key")
 
 	set, err := e.Encrypt(t.Context(), secret)
 	require.NoError(t, err)
@@ -164,6 +210,9 @@ func Test_KMS_Encrypt(t *testing.T) {
 		data, err := e.Decrypt(t.Context(), set)
 		require.NoError(t, err)
 		require.Equal(t, secret, data)
+
+		// Both calls name the configured key, so the KMS refuses a secret which another key encrypted
+		require.Equal(t, map[string][]string{"Encrypt": {"key"}, "Decrypt": {"key"}}, server.keys)
 	})
 
 	t.Run("Different key", func(t *testing.T) {

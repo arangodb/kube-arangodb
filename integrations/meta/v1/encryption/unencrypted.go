@@ -32,6 +32,14 @@ func NewUnencrypted() Base {
 	return unencrypted{}
 }
 
+// IsUnencrypted tells if the encryption is disabled, which is the Base of NewUnencrypted. Only then the objects are saved
+// as they are. Any other Base which can not encrypt, like a Set without encryptions, is an error.
+func IsUnencrypted(base Base) bool {
+	_, ok := base.(unencrypted)
+
+	return ok
+}
+
 type unencrypted struct{}
 
 func (u unencrypted) Validate(_ context.Context) error {

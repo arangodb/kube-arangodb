@@ -45,6 +45,8 @@ func Test_Errors(t *testing.T) {
 		"Mismatch":              {err: mismatch, mismatch: true},
 		"Wrapped mismatch":      {err: errors.Wrapf(mismatch, "wrapped"), mismatch: true},
 		"No encryption":         {err: NewNoEncryptionError(), noEncryption: true},
+		"Not encrypted":         {err: NewNotEncryptedError()},
+		"Decrypt only":          {err: NewDecryptOnlyError(kmsEncryption{key: "key"})},
 		"Wrapped no encryption": {err: errors.Wrapf(NewNoEncryptionError(), "wrapped"), noEncryption: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -52,4 +54,18 @@ func Test_Errors(t *testing.T) {
 			require.Equal(t, tc.noEncryption, IsNoEncryptionError(tc.err))
 		})
 	}
+}
+
+func Test_Errors_Types(t *testing.T) {
+	notEncrypted := NewNotEncryptedError()
+	require.EqualError(t, notEncrypted, "Object is not encrypted")
+	require.True(t, IsNotEncryptedError(errors.Wrapf(notEncrypted, "wrapped")))
+	require.False(t, IsNotEncryptedError(NewNoEncryptionError()))
+
+	decryptOnly := NewDecryptOnlyError(kmsEncryption{key: "key"})
+	require.EqualError(t, decryptOnly, `Encryption "key" of type kms only decrypts`)
+	require.True(t, IsDecryptOnlyError(errors.Wrapf(decryptOnly, "wrapped")))
+	require.False(t, IsDecryptOnlyError(notEncrypted))
+
+	require.EqualError(t, NewNoEncryptionError(), "No matching encryption is configured")
 }

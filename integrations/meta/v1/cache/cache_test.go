@@ -21,6 +21,7 @@
 package cache
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ import (
 	"github.com/arangodb/kube-arangodb/integrations/meta/v1/encryption"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	"github.com/arangodb/kube-arangodb/pkg/util/cache"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	tcache "github.com/arangodb/kube-arangodb/pkg/util/tests/cache"
 )
 
@@ -250,4 +252,404 @@ func Test_EncryptedRemoteCache_SetEncryption(t *testing.T) {
 			})
 		}
 	})
+}
+
+// testBase is the Base which fails with the given errors, and keeps the secrets it encrypted
+type testBase struct {
+	encryption.Base
+
+	encryptErr, decryptErr error
+
+	secrets *[][]byte
+}
+
+func (b testBase) Encrypt(ctx context.Context, secret []byte) (*pbMetaV1.EncryptedStoreObjectEncryption, error) {
+	if b.secrets != nil {
+		*b.secrets = append(*b.secrets, secret)
+	}
+
+	if b.encryptErr != nil {
+		return nil, b.encryptErr
+	}
+
+	return b.Base.Encrypt(ctx, secret)
+}
+
+func (b testBase) Decrypt(ctx context.Context, in *pbMetaV1.EncryptedStoreObjectEncryption) ([]byte, error) {
+	if b.decryptErr != nil {
+		return nil, b.decryptErr
+	}
+
+	return b.Base.Decrypt(ctx, in)
+}
+
+// sharedCache is the cache which returns the same object to each call, as the cache does which keeps the objects in memory
+type sharedCache struct {
+	cache.RemoteCache[*Object]
+
+	objects map[string]*Object
+}
+
+func (s sharedCache) Get(ctx context.Context, key string) (*Object, bool, error) {
+	if obj, ok := s.objects[key]; ok {
+		return obj, true, nil
+	}
+
+	obj, exists, err := s.RemoteCache.Get(ctx, key)
+	if err == nil && exists {
+		s.objects[key] = obj
+	}
+
+	return obj, exists, err
+}
+
+// requireSets checks which encryptions the stored object is encrypted with
+func requireSets(t *testing.T, store cache.RemoteCache[*Object], key string, encryptions ...encryption.Encryption) *pbMetaV1.EncryptedStoreObject {
+	stored, exists, err := store.Get(t.Context(), key)
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	var object pbMetaV1.EncryptedStoreObject
+	require.NoError(t, stored.Object.Object.UnmarshalTo(&object))
+
+	ids := make([]string, 0, len(encryptions))
+	for _, e := range encryptions {
+		ids = append(ids, e.ID())
+	}
+
+	current := make([]string, 0, len(encryptions))
+	for _, set := range object.GetEncryption().GetSets() {
+		current = append(current, set.GetId())
+	}
+
+	require.Equal(t, ids, current)
+
+	return &object
+}
+
+// Test_EncryptedRemoteCache_FailClosed checks that an object is saved as it is only if the encryption is disabled
+func Test_EncryptedRemoteCache_FailClosed(t *testing.T) {
+	a := newTestToken(t, "a")
+
+	var secrets [][]byte
+
+	for name, base := range map[string]encryption.Base{
+		"Encryption fails":               testBase{Base: encryption.NewSet(a), encryptErr: errors.Errorf("KMS is not available")},
+		"Encryption without a key":       encryption.NewSet(),
+		"Encryption which only decrypts": encryption.NewSet(encryption.NewDecryptOnly(a)),
+		"Encryption is not set":          nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := tcache.NewRemoteCache[*Object]()
+			c := NewEncryptedRemoteCache(store, base)
+
+			err := c.Put(t.Context(), "key", newTestObject(t, "key", "value"))
+			require.Error(t, err)
+			require.True(t, IsEncryptionError(err))
+
+			_, exists, err := store.Get(t.Context(), "key")
+			require.NoError(t, err)
+			require.False(t, exists)
+
+			// The object which is saved as it is can be read
+			require.NoError(t, store.Put(t.Context(), "plain", newTestObject(t, "plain", "value")))
+			if base != nil {
+				requireValue(t, c, "plain", "value")
+			}
+		})
+	}
+
+	t.Run("Encryption is not set later", func(t *testing.T) {
+		store := tcache.NewRemoteCache[*Object]()
+		c := NewEncryptedRemoteCache(store, encryption.NewSet(a))
+
+		require.NoError(t, c.Put(t.Context(), "key", newTestObject(t, "key", "value")))
+
+		c.SetEncryption(nil)
+
+		require.Error(t, c.Put(t.Context(), "other", newTestObject(t, "other", "value")))
+
+		_, _, err := c.Get(t.Context(), "key")
+		require.True(t, IsEncryptionError(err))
+	})
+
+	t.Run("Object is not set", func(t *testing.T) {
+		c := NewEncryptedRemoteCache(tcache.NewRemoteCache[*Object](), encryption.NewSet(a))
+
+		require.Error(t, c.Put(t.Context(), "key", nil))
+	})
+
+	t.Run("The secret has 32 bytes", func(t *testing.T) {
+		c := NewEncryptedRemoteCache(tcache.NewRemoteCache[*Object](), testBase{Base: encryption.NewSet(a), secrets: &secrets})
+
+		require.NoError(t, c.Put(t.Context(), "key", newTestObject(t, "key", "value")))
+		require.Len(t, secrets, 1)
+		require.Len(t, secrets[0], 32)
+	})
+}
+
+// Test_EncryptedRemoteCache_Stored checks what is saved, and what is done with stored objects which are not valid
+func Test_EncryptedRemoteCache_Stored(t *testing.T) {
+	a := newTestToken(t, "a")
+
+	store := tcache.NewRemoteCache[*Object]()
+	c := NewEncryptedRemoteCache(store, encryption.NewSet(a))
+
+	t.Run("The time to live is saved with the encrypted object", func(t *testing.T) {
+		expires := meta.NewTime(time.Unix(2000, 0))
+
+		obj := newTestObject(t, "ttl", "value")
+		obj.TTL = &expires
+		obj.Meta.Expires = &expires
+
+		require.NoError(t, c.Put(t.Context(), "ttl", obj))
+
+		stored, exists, err := c.Stored(t.Context(), "ttl")
+		require.NoError(t, err)
+		require.True(t, exists)
+		require.True(t, stored.Object.Object.MessageIs(&pbMetaV1.EncryptedStoreObject{}))
+		require.NotNil(t, stored.TTL)
+		require.Equal(t, expires.Unix(), stored.TTL.Unix())
+		require.Equal(t, expires.Unix(), stored.Expires().Unix())
+	})
+
+	t.Run("The object which the cache keeps in memory stays encrypted", func(t *testing.T) {
+		shared := sharedCache{RemoteCache: store, objects: map[string]*Object{}}
+		sc := NewEncryptedRemoteCache(shared, encryption.NewSet(a))
+
+		require.NoError(t, sc.Put(t.Context(), "shared", newTestObject(t, "shared", "value")))
+
+		requireValue(t, sc, "shared", "value")
+		requireValue(t, sc, "shared", "value")
+
+		require.True(t, shared.objects["shared"].Object.Object.MessageIs(&pbMetaV1.EncryptedStoreObject{}))
+	})
+
+	t.Run("Broken encrypted object", func(t *testing.T) {
+		object, err := anypb.New(&pbMetaV1.EncryptedStoreObject{})
+		require.NoError(t, err)
+		object.Value = []byte("broken")
+
+		require.NoError(t, store.Put(t.Context(), "broken", &Object{Key: "broken", Object: ObjectProto{Object: object}}))
+
+		_, _, err = c.Get(t.Context(), "broken")
+		require.True(t, IsEncryptionError(err))
+	})
+
+	t.Run("Encrypted content which is not an object", func(t *testing.T) {
+		require.NoError(t, c.Put(t.Context(), "content", newTestObject(t, "content", "value")))
+
+		object := requireSets(t, store, "content", a)
+
+		secret, err := encryption.NewSet(a).Decrypt(t.Context(), object.GetEncryption())
+		require.NoError(t, err)
+
+		other, err := encryption.NewSet(a).Encrypt(t.Context(), secret)
+		require.NoError(t, err)
+
+		// The sets of another object do not decrypt this one
+		replaced, err := anypb.New(&pbMetaV1.EncryptedStoreObject{Encryption: other, Object: []byte("not encrypted with the secret")})
+		require.NoError(t, err)
+		require.NoError(t, store.Put(t.Context(), "content", &Object{Key: "content", Object: ObjectProto{Object: replaced}}))
+
+		_, _, err = c.Get(t.Context(), "content")
+		require.True(t, IsEncryptionError(err))
+	})
+}
+
+// Test_EncryptedRemoteCache_Required checks the objects which are not encrypted once the encryption is required
+func Test_EncryptedRemoteCache_Required(t *testing.T) {
+	a := newTestToken(t, "a")
+
+	store := tcache.NewRemoteCache[*Object]()
+	require.NoError(t, store.Put(t.Context(), "plain", newTestObject(t, "plain", "value")))
+	require.NoError(t, store.Put(t.Context(), "empty", &Object{Key: "empty"}))
+
+	c := NewEncryptedRemoteCache(store, encryption.NewSet(a))
+	require.NoError(t, c.Put(t.Context(), "key", newTestObject(t, "key", "value")))
+
+	requireValue(t, c, "plain", "value")
+
+	c.SetRequired(true)
+
+	_, exists, err := c.Get(t.Context(), "plain")
+	require.True(t, encryption.IsNotEncryptedError(err))
+	require.True(t, IsEncryptionError(err))
+	require.False(t, exists)
+
+	requireValue(t, c, "key", "value")
+
+	// An object without content has nothing to encrypt
+	_, exists, err = c.Get(t.Context(), "empty")
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	t.Run("Not while the encryption is disabled", func(t *testing.T) {
+		u := NewEncryptedRemoteCache(store, encryption.NewUnencrypted())
+		u.SetRequired(true)
+
+		requireValue(t, u, "plain", "value")
+	})
+
+	t.Run("Readable once all objects are encrypted", func(t *testing.T) {
+		changed, err := c.RewrapAll(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, changed)
+
+		requireValue(t, c, "plain", "value")
+		requireSets(t, store, "plain", a)
+	})
+
+	c.SetRequired(false)
+	requireValue(t, c, "plain", "value")
+}
+
+// Test_EncryptedRemoteCache_Rewrap checks how the objects follow a change of the keys, without a new content
+func Test_EncryptedRemoteCache_Rewrap(t *testing.T) {
+	a, b, other := newTestToken(t, "a"), newTestToken(t, "b"), newTestToken(t, "other")
+
+	store := tcache.NewRemoteCache[*Object]()
+
+	c := NewEncryptedRemoteCache(store, encryption.NewSet(a))
+	require.NoError(t, c.Put(t.Context(), "key", newTestObject(t, "key", "value")))
+
+	before := requireSets(t, store, "key", a)
+
+	t.Run("Unchanged encryption", func(t *testing.T) {
+		changed, err := c.Rewrap(t.Context(), "key")
+		require.NoError(t, err)
+		require.False(t, changed)
+
+		changed, err = c.Rewrap(t.Context(), "missing")
+		require.NoError(t, err)
+		require.False(t, changed)
+	})
+
+	t.Run("New key", func(t *testing.T) {
+		c.SetEncryption(encryption.NewSet(b, a))
+
+		changed, err := c.Rewrap(t.Context(), "key")
+		require.NoError(t, err)
+		require.True(t, changed)
+
+		// The content is not encrypted again, and the other fields of the object are kept
+		after := requireSets(t, store, "key", b, a)
+		require.Equal(t, before.GetObject(), after.GetObject())
+		require.Equal(t, before.GetEncryption().GetHash(), after.GetEncryption().GetHash())
+
+		stored, _, err := c.Stored(t.Context(), "key")
+		require.NoError(t, err)
+		require.Equal(t, "rev", stored.GetRev())
+		require.Equal(t, int64(1000), stored.Meta.Updated.Unix())
+
+		changed, err = c.Rewrap(t.Context(), "key")
+		require.NoError(t, err)
+		require.False(t, changed)
+	})
+
+	t.Run("Retired key", func(t *testing.T) {
+		// The retired key still reads the objects, but the new and the changed ones do not depend on it
+		c.SetEncryption(encryption.NewSet(b, encryption.NewDecryptOnly(a)))
+
+		require.NoError(t, c.Put(t.Context(), "new", newTestObject(t, "new", "value")))
+		requireSets(t, store, "new", b)
+
+		changed, err := c.RewrapAll(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, 1, changed)
+
+		requireSets(t, store, "key", b)
+
+		// The key is not needed anymore
+		c.SetEncryption(encryption.NewSet(b))
+		requireValue(t, c, "key", "value")
+		requireValue(t, c, "new", "value")
+	})
+
+	t.Run("Object which can not be decrypted does not stop the others", func(t *testing.T) {
+		require.NoError(t, NewEncryptedRemoteCache(store, encryption.NewSet(other)).Put(t.Context(), "other", newTestObject(t, "other", "value")))
+		require.NoError(t, store.Put(t.Context(), "plain", newTestObject(t, "plain", "value")))
+
+		c.SetEncryption(encryption.NewSet(a, b))
+
+		changed, err := c.RewrapAll(t.Context())
+		require.Error(t, err)
+		require.True(t, encryption.IsNoEncryptionError(errors.ExpandArray(err)[0]))
+		require.Len(t, errors.ExpandArray(err), 1)
+
+		// key, new and plain
+		require.Equal(t, 3, changed)
+		requireSets(t, store, "plain", a, b)
+		requireSets(t, store, "other", other)
+	})
+
+	t.Run("Disabled encryption", func(t *testing.T) {
+		u := NewEncryptedRemoteCache(store, encryption.NewUnencrypted())
+
+		changed, err := u.RewrapAll(t.Context())
+		require.NoError(t, err)
+		require.Zero(t, changed)
+	})
+}
+
+// Test_EncryptedRemoteCache_Move checks that an object is moved only if it can be read
+func Test_EncryptedRemoteCache_Move(t *testing.T) {
+	a, other := newTestToken(t, "a"), newTestToken(t, "other")
+
+	store := tcache.NewRemoteCache[*Object]()
+
+	require.NoError(t, NewEncryptedRemoteCache(store, encryption.NewSet(a)).Put(t.Context(), "from", newTestObject(t, "from", "value")))
+
+	c := NewEncryptedRemoteCache(store, encryption.NewSet(other))
+
+	_, err := c.Move(t.Context(), "from", "to", "")
+	require.True(t, IsEncryptionError(err))
+	require.True(t, encryption.IsNoEncryptionError(err))
+
+	_, exists, err := store.Get(t.Context(), "from")
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	_, exists, err = store.Get(t.Context(), "to")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	t.Run("Missing object", func(t *testing.T) {
+		result, err := c.Move(t.Context(), "missing", "to", "")
+		require.NoError(t, err)
+		require.Equal(t, cache.MoveResultSourceNotFound, result)
+	})
+
+	t.Run("Disabled encryption does not read the object", func(t *testing.T) {
+		u := NewEncryptedRemoteCache(store, encryption.NewUnencrypted())
+
+		result, err := u.Move(t.Context(), "from", "to", "")
+		require.NoError(t, err)
+		require.Equal(t, cache.MoveResultMoved, result)
+	})
+}
+
+func Test_Errors(t *testing.T) {
+	inner := encryption.NewNoEncryptionError()
+
+	err := newEncryptionError("key", true, inner)
+	require.EqualError(t, err, "Unable to decrypt object key: No matching encryption is configured")
+	require.True(t, IsEncryptionError(err))
+	require.True(t, IsEncryptionError(errors.Wrapf(err, "wrapped")))
+	require.True(t, encryption.IsNoEncryptionError(err))
+	require.False(t, IsNotAllowedError(err))
+
+	require.EqualError(t, newEncryptionError("key", false, inner), "Unable to encrypt object key: No matching encryption is configured")
+
+	notAllowed := newNotAllowedError("type")
+	require.EqualError(t, notAllowed, `Object of type "type" is not allowed`)
+	require.True(t, IsNotAllowedError(notAllowed))
+	require.False(t, IsEncryptionError(notAllowed))
+
+	// The type which is not allowed is not reported as a failed encryption
+	require.True(t, IsNotAllowedError(newEncryptionError("key", false, notAllowed)))
+	require.False(t, IsEncryptionError(newEncryptionError("key", false, notAllowed)))
+
+	require.False(t, IsEncryptionError(nil))
+	require.False(t, IsEncryptionError(inner))
 }

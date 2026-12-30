@@ -22,12 +22,14 @@ package encryption
 
 import (
 	"encoding/hex"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	pbMetaV1 "github.com/arangodb/kube-arangodb/integrations/meta/v1/definition"
 	"github.com/arangodb/kube-arangodb/pkg/util/crypto"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 )
 
 func newTestToken(t *testing.T, token string) Encryption {
@@ -105,4 +107,28 @@ func Test_Token_Encrypt(t *testing.T) {
 		require.Error(t, err)
 		require.False(t, IsSetMismatchError(err))
 	})
+}
+
+// Test_Token_Format checks that the token is not printed with the encryption, e.g. in a log or in an error
+func Test_Token_Format(t *testing.T) {
+	const token = "super-secret-token"
+
+	e := newTestToken(t, token)
+
+	for name, value := range map[string]any{
+		"Encryption":   e,
+		"Set":          NewSet(e),
+		"Decrypt only": NewDecryptOnly(e),
+		"Pointer":      &e,
+		"Struct":       struct{ Encryption Encryption }{Encryption: e},
+		"Error":        errors.Errorf("Unable to use %v", e),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+				require.NotContains(t, fmt.Sprintf(format, value), token, format)
+			}
+		})
+	}
+
+	require.Equal(t, "token:"+e.ID(), fmt.Sprintf("%v", e))
 }

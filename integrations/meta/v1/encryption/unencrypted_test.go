@@ -34,6 +34,12 @@ func Test_Unencrypted(t *testing.T) {
 
 	require.NoError(t, u.Validate(t.Context()))
 
+	// Only this Base tells that the objects are saved as they are
+	require.True(t, IsUnencrypted(u))
+	require.False(t, IsUnencrypted(NewSet()))
+	require.False(t, IsUnencrypted(NewSet(newTestToken(t, "a"))))
+	require.False(t, IsUnencrypted(nil))
+
 	_, err = u.Encrypt(t.Context(), []byte("secret"))
 	require.True(t, IsNoEncryptionError(err))
 

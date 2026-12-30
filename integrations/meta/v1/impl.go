@@ -73,17 +73,47 @@ func New(ctx context.Context, cfg Configuration) (Interface, error) {
 		WithTTLIndex("system_meta_store_object_ttl", 0, "ttl").
 		Get()
 
-	// The encryption is disabled by default
-	return newInternal(cfg, metaCache.NewEncryptedRemoteCache(
-		cache.NewRemoteCacheWithTTL[*Object](col, cfg.TTL),
-		encryption.NewUnencrypted(),
-	)), nil
+	return newInternal(cfg, cache.NewRemoteCacheWithTTL[*Object](col, cfg.TTL)), nil
 }
 
+// newInternal returns the implementation which saves the objects in the cache. A cache which does not encrypt gets the
+// encryption, which is disabled by default.
 func newInternal(cfg Configuration, c cache.RemoteCache[*Object]) *implementation {
+	encrypted, ok := c.(metaCache.EncryptedRemoteCache)
+	if !ok {
+		encrypted = metaCache.NewEncryptedRemoteCache(c, encryption.NewUnencrypted())
+	}
+
 	return &implementation{
 		cfg:   cfg,
-		cache: c,
+		cache: encrypted,
+	}
+}
+
+// storeError returns the error of the cache for the client. The reason why an object can not be encrypted or decrypted is
+// logged only, as it can name the keys of the encryption and the account they belong to.
+func storeError(ctx context.Context, key string, err error) error {
+	if metaCache.IsNotAllowedError(err) {
+		return status.Errorf(codes.InvalidArgument, "Key %s cannot be updated: %s", key, errors.Cause(err).Error())
+	}
+
+	if !metaCache.IsEncryptionError(err) {
+		return err
+	}
+
+	logger.Err(err).Str("key", key).Warn("Encryption of the object failed")
+
+	switch {
+	case ctx.Err() != nil:
+		return status.FromContextError(ctx.Err()).Err()
+	case encryption.IsNoEncryptionError(err):
+		return status.Errorf(codes.FailedPrecondition, "Key %s cannot be used: no matching encryption is configured", key)
+	case encryption.IsNotEncryptedError(err):
+		return status.Errorf(codes.FailedPrecondition, "Key %s cannot be used: it is not encrypted", key)
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return status.Errorf(codes.Unavailable, "Key %s cannot be used: the encryption is not available", key)
+	default:
+		return status.Errorf(codes.Internal, "Key %s cannot be used: the encryption failed", key)
 	}
 }
 
@@ -94,7 +124,7 @@ type implementation struct {
 
 	cfg Configuration
 
-	cache cache.RemoteCache[*Object]
+	cache metaCache.EncryptedRemoteCache
 }
 
 func (i *implementation) Name() string {
@@ -151,7 +181,7 @@ func (i *implementation) Get(ctx context.Context, req *pbMetaV1.ObjectRequest) (
 
 	object, exists, err := i.cache.Get(ctx, key)
 	if err != nil {
-		return nil, err
+		return nil, storeError(ctx, key, err)
 	}
 
 	if !exists {
@@ -219,12 +249,24 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (_ *
 			return nil, status.Errorf(codes.FailedPrecondition, "Key %s cannot be updated with revision %s", key, req.GetRevision())
 		}
 
-		return nil, err
+		return nil, storeError(ctx, key, err)
 	}
 
 	nObj, exists, err := i.cache.Get(ctx, key)
+	if metaCache.IsEncryptionError(err) {
+		// The object is saved, and its content is known. The call does not fail if it can not be decrypted right now, e.g.
+		// if the encryption is not available.
+		logger.Err(err).Str("key", key).Warn("Saved object cannot be decrypted, its content is returned as it was saved")
+
+		if nObj, exists, err = i.cache.Stored(ctx, key); err == nil && exists {
+			resp := nObj.AsResponse()
+			resp.Object = nobj
+
+			return resp, nil
+		}
+	}
 	if err != nil {
-		return nil, err
+		return nil, storeError(ctx, key, err)
 	}
 
 	if !exists {
@@ -257,9 +299,10 @@ func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (_
 	from := i.cfg.Key(req.GetSource())
 	to := i.cfg.Key(req.GetDestination())
 
+	// The cache decrypts the object before it moves it, so an object which can not be read is not moved
 	result, err := i.cache.Move(ctx, from, to, util.OptionalType(req.Revision, ""))
 	if err != nil {
-		return nil, err
+		return nil, storeError(ctx, from, err)
 	}
 
 	switch result {
@@ -273,7 +316,7 @@ func (i *implementation) Move(ctx context.Context, req *pbMetaV1.MoveRequest) (_
 
 	nObj, exists, err := i.cache.Get(ctx, to)
 	if err != nil {
-		return nil, err
+		return nil, storeError(ctx, to, err)
 	}
 
 	if !exists {

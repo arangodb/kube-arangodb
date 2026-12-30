@@ -23,9 +23,11 @@ package encryption
 import (
 	"bytes"
 	"context"
+	"net/url"
 	"time"
 
 	"github.com/aws/aws-sdk-go/aws"
+	"github.com/aws/aws-sdk-go/aws/arn"
 	"github.com/aws/aws-sdk-go/aws/endpoints"
 	"github.com/aws/aws-sdk-go/service/kms"
 	"github.com/aws/aws-sdk-go/service/kms/kmsiface"
@@ -41,10 +43,32 @@ import (
 const kmsTimeout = 10 * time.Second
 
 // NewKMS returns the Encryption which encrypts the secrets with the symmetric AWS KMS key, defined by its ARN, ID or alias.
-// In the FIPS mode the FIPS endpoint of the KMS is used, unless the config defines a custom one.
+// In the FIPS mode the FIPS endpoint of the KMS is used, unless the config defines a custom one. The secrets of the
+// objects are sent to the KMS, so the connection has to use TLS with a verified certificate. The region is the one of the
+// config, or the one of the ARN of the key: there is no default.
 func NewKMS(key string, config utilAws.Config) (Encryption, error) {
 	if key == "" {
 		return nil, errors.Errorf("KMS key is empty")
+	}
+
+	if config.DisableSSL || config.TLS.Insecure {
+		return nil, errors.Errorf("KMS key %s requires TLS with a verified certificate", key)
+	}
+
+	if config.Endpoint != "" {
+		if endpoint, err := url.Parse(config.Endpoint); err != nil || endpoint.Scheme != "https" {
+			return nil, errors.Errorf("Endpoint of the KMS key %s has to use https", key)
+		}
+	}
+
+	region := config.Region
+	if region == "" {
+		if a, err := arn.Parse(key); err == nil {
+			region = a.Region
+		}
+	}
+	if region == "" {
+		return nil, errors.Errorf("Region of the KMS key %s is not set", key)
 	}
 
 	session, err := config.GetAWSSession()
@@ -52,7 +76,7 @@ func NewKMS(key string, config utilAws.Config) (Encryption, error) {
 		return nil, errors.Wrapf(err, "Unable to create AWS Session")
 	}
 
-	cfg := aws.NewConfig().WithRegion(config.GetRegion())
+	cfg := aws.NewConfig().WithRegion(region)
 
 	if fips.Enabled() {
 		cfg.UseFIPSEndpoint = endpoints.FIPSEndpointStateEnabled

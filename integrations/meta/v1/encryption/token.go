@@ -22,6 +22,7 @@ package encryption
 
 import (
 	"context"
+	"fmt"
 
 	pbMetaV1 "github.com/arangodb/kube-arangodb/integrations/meta/v1/definition"
 	"github.com/arangodb/kube-arangodb/pkg/util"
@@ -39,17 +40,31 @@ func NewToken(token string) (Encryption, error) {
 		return nil, err
 	}
 
+	// The SHA256 checksum of the AES key. The checksum of the token must never be used here: it is the AES key itself,
+	// and the ID is saved in plain text together with the object.
+	t.id = util.SHA256(t.key.Key())
+
 	return t, nil
 }
 
 type tokenEncryption struct {
+	id  string
 	key crypto.EncryptionKey
 }
 
-// ID returns the SHA256 checksum of the AES key. The checksum of the token must never be used here: it is the AES key itself,
-// and the ID is saved in plain text together with the object.
+// ID returns the SHA256 checksum of the AES key, which is calculated once.
 func (t tokenEncryption) ID() string {
-	return util.SHA256(t.key.Key())
+	return t.id
+}
+
+// String returns the ID only, so the token is not printed with the encryption, e.g. in a log or in an error.
+func (t tokenEncryption) String() string {
+	return fmt.Sprintf("token:%s", t.id)
+}
+
+// GoString returns the same as String, for the %#v format.
+func (t tokenEncryption) GoString() string {
+	return t.String()
 }
 
 func (t tokenEncryption) Type() pbMetaV1.EncryptedStoreObjectEncryptionType {

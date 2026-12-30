@@ -73,3 +73,44 @@ func (n NoEncryptionError) Error() string {
 func IsNoEncryptionError(err error) bool {
 	return errors.IsType[NoEncryptionError](err)
 }
+
+// NewNotEncryptedError returns the NotEncryptedError.
+func NewNotEncryptedError() error {
+	return errors.WithStack(NotEncryptedError{})
+}
+
+// NotEncryptedError is returned when an object is not encrypted, although the encryption is required.
+type NotEncryptedError struct{}
+
+func (n NotEncryptedError) Error() string {
+	return "Object is not encrypted"
+}
+
+// IsNotEncryptedError returns true if the object is not encrypted, although the encryption is required.
+func IsNotEncryptedError(err error) bool {
+	return errors.IsType[NotEncryptedError](err)
+}
+
+// NewDecryptOnlyError returns the DecryptOnlyError for the encryption.
+func NewDecryptOnlyError(e Encryption) error {
+	return errors.WithStack(DecryptOnlyError{
+		ID:   e.ID(),
+		Type: e.Type(),
+	})
+}
+
+// DecryptOnlyError is returned by the Encrypt of an Encryption which only decrypts, see NewDecryptOnly.
+type DecryptOnlyError struct {
+	// ID and Type define the encryption
+	ID   string
+	Type pbMetaV1.EncryptedStoreObjectEncryptionType
+}
+
+func (d DecryptOnlyError) Error() string {
+	return fmt.Sprintf("Encryption %q of type %s only decrypts", d.ID, d.Type)
+}
+
+// IsDecryptOnlyError returns true if the encryption only decrypts, and is skipped when a secret is encrypted.
+func IsDecryptOnlyError(err error) bool {
+	return errors.IsType[DecryptOnlyError](err)
+}
