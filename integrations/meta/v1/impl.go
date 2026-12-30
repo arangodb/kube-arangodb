@@ -34,7 +34,9 @@ import (
 
 	adbDriverV2Shared "github.com/arangodb/go-driver/v2/arangodb/shared"
 
+	metaCache "github.com/arangodb/kube-arangodb/integrations/meta/v1/cache"
 	pbMetaV1 "github.com/arangodb/kube-arangodb/integrations/meta/v1/definition"
+	"github.com/arangodb/kube-arangodb/integrations/meta/v1/encryption"
 	pbSharedV1 "github.com/arangodb/kube-arangodb/integrations/shared/v1/definition"
 	integrationsShared "github.com/arangodb/kube-arangodb/pkg/integrations/shared"
 	"github.com/arangodb/kube-arangodb/pkg/util"
@@ -71,7 +73,11 @@ func New(ctx context.Context, cfg Configuration) (Interface, error) {
 		WithTTLIndex("system_meta_store_object_ttl", 0, "ttl").
 		Get()
 
-	return newInternal(cfg, cache.NewRemoteCacheWithTTL[*Object](col, cfg.TTL)), nil
+	// The encryption is disabled by default
+	return newInternal(cfg, metaCache.NewEncryptedRemoteCache(
+		cache.NewRemoteCacheWithTTL[*Object](col, cfg.TTL),
+		encryption.NewUnencrypted(),
+	)), nil
 }
 
 func newInternal(cfg Configuration, c cache.RemoteCache[*Object]) *implementation {
