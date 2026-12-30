@@ -53,6 +53,17 @@ func New(ctx context.Context, cfg Configuration) (Interface, error) {
 		return nil, err
 	}
 
+	c, err := NewRemoteCache(ctx, cfg.TTL)
+	if err != nil {
+		return nil, err
+	}
+
+	return newInternal(cfg, c), nil
+}
+
+// NewRemoteCache returns the cache of the objects which are saved in the Meta Store. The objects are kept in the local
+// cache at most for the TTL, if it is set.
+func NewRemoteCache(ctx context.Context, ttl time.Duration) (cache.RemoteCache[*Object], error) {
 	client, ok := utilConstantsContext.ArangoDBClientCache.Get(ctx)
 	if !ok {
 		return nil, errors.Errorf("Unable to get arangodb client")
@@ -73,7 +84,7 @@ func New(ctx context.Context, cfg Configuration) (Interface, error) {
 		WithTTLIndex("system_meta_store_object_ttl", 0, "ttl").
 		Get()
 
-	return newInternal(cfg, cache.NewRemoteCacheWithTTL[*Object](col, cfg.TTL)), nil
+	return cache.NewRemoteCacheWithTTL[*Object](col, ttl), nil
 }
 
 // newInternal returns the implementation which saves the objects in the cache. A cache which does not encrypt gets the
