@@ -22,10 +22,12 @@ package workflow
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"helm.sh/helm/v3/pkg/action"
 	helmRelease "helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/storage/driver"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -113,8 +115,9 @@ func (h *handler) discoverDeployment(ctx context.Context, depl *api.ArangoDeploy
 	}
 
 	for id := range releases {
+		// A release which fails does not stop the discovery of the others
 		if err := h.ensureDiscoveredWorkflow(ctx, depl, &releases[id]); err != nil {
-			return err
+			logger.Err(err).Str("deployment", depl.GetName()).Str("release", releases[id].Name).Warn("Unable to discover workflow")
 		}
 	}
 
@@ -155,8 +158,16 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 		// The status misses the release of the workflow if it was not saved, e.g. if the operator was restarted during the
 		// install, or during the discovery. Any other release was installed before the workflow was created, and does not
 		// belong to it.
-		if !platformLabels.IsManagedByWorkflow(release) && wf.GetAnnotations()[utilConstants.AnnotationArangoDBDiscovered] != "true" {
-			return nil
+		if wf.GetAnnotations()[utilConstants.AnnotationArangoDBDiscovered] != "true" {
+			if !platformLabels.IsManagedByWorkflow(release) {
+				return nil
+			}
+
+			// A workflow installs its release from its chart, the release of another chart was installed by a workflow
+			// which had this name before
+			if chart := wf.Spec.Chart; chart != nil && platformLabels.Chart(release) != chart.GetName() {
+				return nil
+			}
 		}
 
 		return h.setDiscoveredRelease(ctx, wf, release)
@@ -201,8 +212,14 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 	}
 
 	// The labels of the release are copied, so the workflow can be selected by them as the release is
+	// The labels Helm keeps for itself (name, owner, status, version...) are skipped, as they describe the revision of the
+	// release which was discovered.
 	wfLabels := make(map[string]string, len(release.Labels)+1)
 	for k, v := range release.Labels {
+		if slices.Contains(driver.GetSystemLabels(), k) {
+			continue
+		}
+
 		wfLabels[k] = v
 	}
 	wfLabels[utilConstants.LabelArangoDBDeploymentName] = depl.GetName()

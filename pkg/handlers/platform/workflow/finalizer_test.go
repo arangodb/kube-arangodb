@@ -30,8 +30,11 @@ import (
 
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
+	"github.com/arangodb/kube-arangodb/pkg/operatorV2/event"
 	"github.com/arangodb/kube-arangodb/pkg/util"
+	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
+	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
 )
 
 // helmReleases is a Helm client which only knows the release it is given
@@ -56,37 +59,81 @@ func (h *helmReleases) Uninstall(_ context.Context, name string, _ ...util.Mod[a
 func Test_Finalizer(t *testing.T) {
 	release := &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 1}
 
+	// live returns the release as Helm has it, with the given labels changed
+	live := func(mods ...string) *helm.Release {
+		r := &helm.Release{Name: "app", Version: 1, Labels: map[string]string{
+			utilConstants.HelmLabelArangoDBManaged:    "true",
+			utilConstants.LabelArangoDBDeploymentName: "deployment",
+		}}
+
+		for id := 0; id+1 < len(mods); id += 2 {
+			r.Labels[mods[id]] = mods[id+1]
+		}
+
+		return r
+	}
+
 	for name, tc := range map[string]struct {
 		chart   *sharedApi.Object
 		release *platformApi.ArangoPlatformWorkflowStatusRelease
+
+		// live is the release Helm has
+		live *helm.Release
 
 		uninstalled bool
 	}{
 		"With a chart": {
 			chart:       &sharedApi.Object{Name: "chart"},
 			release:     release,
+			live:        live(),
 			uninstalled: true,
 		},
 		"With a chart, without the release": {
 			chart: &sharedApi.Object{Name: "chart"},
+			live:  live(),
 		},
 		"Without a chart": {
 			release:     release,
+			live:        live(),
 			uninstalled: true,
 		},
-		"Without a chart and the release": {},
+		"Without a chart and the release": {
+			live: live(),
+		},
+		"Release is gone": {
+			chart:   &sharedApi.Object{Name: "chart"},
+			release: release,
+		},
+		"Release was replaced by one which is not managed": {
+			chart:   &sharedApi.Object{Name: "chart"},
+			release: release,
+			live:    live(utilConstants.HelmLabelArangoDBManaged, "false"),
+		},
+		"Release was replaced by one of another deployment": {
+			chart:   &sharedApi.Object{Name: "chart"},
+			release: release,
+			live:    live(utilConstants.LabelArangoDBDeploymentName, "other"),
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := &helmReleases{}
+			h := &helmReleases{release: tc.live}
 
-			finalizer, err := (&handler{helm: h}).finalizer(context.Background(), &platformApi.ArangoPlatformWorkflow{
+			client := kclient.NewFakeClient()
+
+			finalizer, err := (&handler{
+				helm:          h,
+				eventRecorder: event.NewEventRecorder("mock", client.Kubernetes()).NewInstance(Group(), Version(), Kind()),
+			}).finalizer(context.Background(), &platformApi.ArangoPlatformWorkflow{
 				ObjectMeta: meta.ObjectMeta{
 					Name:       "app",
 					Namespace:  "test",
 					Finalizers: []string{platformApi.FinalizerArangoPlatformWorkflowRelease},
 				},
-				Spec:   platformApi.ArangoPlatformWorkflowSpec{Chart: tc.chart},
-				Status: platformApi.ArangoPlatformWorkflowStatus{Release: tc.release},
+				Spec: platformApi.ArangoPlatformWorkflowSpec{Chart: tc.chart},
+				Status: platformApi.ArangoPlatformWorkflowStatus{
+					Deployment: &sharedApi.Object{Name: "deployment"},
+					Release:    tc.release,
+				},
 			})
 			require.NoError(t, err)
 

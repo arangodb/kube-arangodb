@@ -23,6 +23,7 @@ package v2
 import (
 	"context"
 	goStrings "strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,6 +47,7 @@ import (
 	versionedFake "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/fake"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
 	"github.com/arangodb/kube-arangodb/pkg/util/tests"
@@ -759,12 +761,15 @@ func Test_Workflow_Configuration(t *testing.T) {
 				require.NoError(t, run(ctx, name, "chart", unsupported))
 			})
 
-			t.Run("The workflow which existed before the failed call stays", func(t *testing.T) {
+			t.Run("The workflow which existed before the failed call stays as it was", func(t *testing.T) {
 				tgrpc.AsGRPCError(t, run(ctx, name, "chart", invalid)).Code(t, codes.Internal)
 
 				wf, err := workflows.Get(ctx, name, meta.GetOptions{})
 				require.NoError(t, err)
 				require.Nil(t, wf.DeletionTimestamp)
+
+				// The refused values are not left in the workflow, where the operator would check them again
+				require.Equal(t, unsupported, string(wf.Spec.Values))
 			})
 
 			t.Run("The workflow stays if the call ends", func(t *testing.T) {
@@ -1121,4 +1126,233 @@ func Test_Workflow_Permissions(t *testing.T) {
 	t.Run("Allowed when the ServiceAccount can manage workflows", func(t *testing.T) {
 		require.NoError(t, newImpl(t, true).checkWorkflowPermissions(ctx))
 	})
+}
+
+// Test_Workflow_Apply checks which workflows InstallV2 and UpgradeV2 change, and how they fail
+func Test_Workflow_Apply(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	const (
+		valid   = `{"config":"valid"}`
+		invalid = `{"config":"invalid"}`
+
+		message = "database name is required to install the service"
+	)
+
+	mockWorkflowOperator(t, client, ns, func(wf *platformApi.ArangoPlatformWorkflow) (sharedApi.ConditionType, bool, string) {
+		if string(wf.Spec.Values) == invalid {
+			return platformApi.ConfigurationValidCondition, false, message
+		}
+
+		return platformApi.ConfigurationValidCondition, true, "Configuration is valid"
+	}, "chart")
+
+	resource := platformApi.SchemeGroupVersion.WithResource(platform.ArangoPlatformWorkflowResourcePlural)
+	fake := client.Arango().(*versionedFake.Clientset)
+
+	// failures are the errors of the next calls of a verb to the workflows. A call without an error is passed.
+	var lock sync.Mutex
+	failures := map[string][]func(action k8sTesting.Action) error{}
+
+	fake.PrependReactor("*", platform.ArangoPlatformWorkflowResourcePlural, func(action k8sTesting.Action) (bool, runtime.Object, error) {
+		lock.Lock()
+		defer lock.Unlock()
+
+		next := failures[action.GetVerb()]
+		if len(next) == 0 {
+			return false, nil, nil
+		}
+
+		failures[action.GetVerb()] = next[1:]
+
+		if next[0] == nil {
+			return false, nil, nil
+		}
+
+		if err := next[0](action); err != nil {
+			return true, nil, err
+		}
+
+		return false, nil, nil
+	})
+
+	fail := func(verb string, errs ...error) {
+		lock.Lock()
+		defer lock.Unlock()
+
+		failures[verb] = nil
+		for _, err := range errs {
+			if err == nil {
+				failures[verb] = append(failures[verb], nil)
+				continue
+			}
+
+			failures[verb] = append(failures[verb], func(k8sTesting.Action) error { return err })
+		}
+	}
+
+	type call func(ctx context.Context, name, values string, labels map[string]string) error
+
+	for name, run := range map[string]call{
+		"InstallV2": func(ctx context.Context, name, values string, labels map[string]string) error {
+			_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{
+				Name:    name,
+				Chart:   "chart",
+				Values:  [][]byte{[]byte(values)},
+				Options: &pbSchedulerV2.SchedulerV2InstallV2RequestOptions{Labels: labels},
+			})
+			return err
+		},
+		"UpgradeV2": func(ctx context.Context, name, values string, labels map[string]string) error {
+			_, err := scheduler.UpgradeV2(ctx, &pbSchedulerV2.SchedulerV2UpgradeV2Request{
+				Name:    name,
+				Chart:   "chart",
+				Values:  [][]byte{[]byte(values)},
+				Options: &pbSchedulerV2.SchedulerV2UpgradeV2RequestOptions{Labels: labels},
+			})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			name := goStrings.ToLower(name)
+
+			// unchanged asserts that the call did not change the workflow which was created without a chart
+			unchanged := func(t *testing.T, name string, labels map[string]string) {
+				wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+				require.NoError(t, err)
+				require.Nil(t, wf.Spec.Chart)
+				require.Equal(t, labels, wf.GetLabels())
+			}
+
+			for suffix, labels := range map[string]map[string]string{
+				"-other":     {utilConstants.LabelArangoDBDeploymentName: "other-deployment"},
+				"-unmanaged": nil,
+			} {
+				t.Run("The workflow of another deployment is not changed"+suffix, func(t *testing.T) {
+					_, err := workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+						ObjectMeta: meta.ObjectMeta{Name: name + suffix, Namespace: ns, Labels: labels},
+					}, meta.CreateOptions{})
+					require.NoError(t, err)
+
+					tgrpc.AsGRPCError(t, run(ctx, name+suffix, valid, map[string]string{"team": "a"})).Code(t, codes.AlreadyExists)
+
+					unchanged(t, name+suffix, labels)
+				})
+			}
+
+			t.Run("The workflow which is being removed is not changed", func(t *testing.T) {
+				labels := map[string]string{utilConstants.LabelArangoDBDeploymentName: "test-deployment"}
+
+				_, err := workflows.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+					ObjectMeta: meta.ObjectMeta{
+						Name:              name + "-removed",
+						Namespace:         ns,
+						Labels:            labels,
+						DeletionTimestamp: util.NewType(meta.Now()),
+						Finalizers:        []string{platformApi.FinalizerArangoPlatformWorkflowRelease},
+					},
+				}, meta.CreateOptions{})
+				require.NoError(t, err)
+
+				err = run(ctx, name+"-removed", valid, map[string]string{"team": "a"})
+				tgrpc.AsGRPCError(t, err).Code(t, codes.FailedPrecondition)
+				require.ErrorContains(t, err, "is being uninstalled")
+
+				unchanged(t, name+"-removed", labels)
+			})
+
+			installed := map[string]string{utilConstants.LabelArangoDBDeploymentName: "test-deployment", "team": "a"}
+
+			t.Run("The labels of the request do not change the deployment", func(t *testing.T) {
+				require.NoError(t, run(ctx, name, valid, map[string]string{utilConstants.LabelArangoDBDeploymentName: "other-deployment", "team": "a"}))
+
+				wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+				require.NoError(t, err)
+				require.Equal(t, installed, wf.GetLabels())
+			})
+
+			t.Run("The refused call does not change the workflow", func(t *testing.T) {
+				err := run(ctx, name, invalid, map[string]string{"team": "b", "tier": "x"})
+				tgrpc.AsGRPCError(t, err).Code(t, codes.Internal)
+				require.ErrorContains(t, err, message)
+
+				wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+				require.NoError(t, err)
+				require.Equal(t, valid, string(wf.Spec.Values))
+				require.Equal(t, installed, wf.GetLabels())
+
+				status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: name})
+				require.NoError(t, err)
+				require.Equal(t, installed, status.GetRelease().GetLabels())
+			})
+
+			t.Run("The update is repeated if the workflow was changed meanwhile", func(t *testing.T) {
+				fail("update", apiErrors.NewConflict(resource.GroupResource(), name, nil))
+
+				require.NoError(t, run(ctx, name, valid, map[string]string{"team": "c"}))
+
+				wf, err := workflows.Get(ctx, name, meta.GetOptions{})
+				require.NoError(t, err)
+				require.Equal(t, "c", wf.GetLabels()["team"])
+			})
+
+			t.Run("The workflow which another call created meanwhile is updated", func(t *testing.T) {
+				lock.Lock()
+				failures["create"] = []func(action k8sTesting.Action) error{func(action k8sTesting.Action) error {
+					wf := action.(k8sTesting.CreateAction).GetObject().(*platformApi.ArangoPlatformWorkflow).DeepCopy()
+					wf.Spec.Values = nil
+
+					require.NoError(t, fake.Tracker().Create(resource, wf, ns))
+
+					return apiErrors.NewAlreadyExists(resource.GroupResource(), wf.GetName())
+				}}
+				lock.Unlock()
+
+				require.NoError(t, run(ctx, name+"-parallel", valid, nil))
+
+				wf, err := workflows.Get(ctx, name+"-parallel", meta.GetOptions{})
+				require.NoError(t, err)
+				require.Equal(t, valid, string(wf.Spec.Values))
+			})
+
+			t.Run("The error of the API server is returned with its code", func(t *testing.T) {
+				fail("get", apiErrors.NewForbidden(resource.GroupResource(), name, nil))
+				tgrpc.AsGRPCError(t, run(ctx, name, valid, nil)).Code(t, codes.PermissionDenied)
+
+				fail("create", apiErrors.NewBadRequest("invalid name"))
+				tgrpc.AsGRPCError(t, run(ctx, name+"-invalid", valid, nil)).Code(t, codes.InvalidArgument)
+			})
+
+			t.Run("The call does not fail if the workflow can not be read once", func(t *testing.T) {
+				// The first read is the one before the workflow is created
+				fail("get", nil, apiErrors.NewInternalError(errors.Errorf("etcd is not available")))
+
+				require.NoError(t, run(ctx, name+"-read", valid, nil))
+
+				_, err := workflows.Get(ctx, name+"-read", meta.GetOptions{})
+				require.NoError(t, err)
+			})
+
+			t.Run("The workflow stays if it is not allowed to read it", func(t *testing.T) {
+				fail("get", nil, apiErrors.NewForbidden(resource.GroupResource(), name, nil))
+
+				tgrpc.AsGRPCError(t, run(ctx, name+"-forbidden", valid, nil)).Code(t, codes.PermissionDenied)
+
+				// The operator may still install the release, so the workflow is not removed
+				_, err := workflows.Get(ctx, name+"-forbidden", meta.GetOptions{})
+				require.NoError(t, err)
+			})
+		})
+	}
 }

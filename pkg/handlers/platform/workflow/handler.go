@@ -175,12 +175,23 @@ func (h *handler) finalizer(ctx context.Context, extension *platformApi.ArangoPl
 			// The status has the release only if the workflow installed it, or if the discovery found it. Another
 			// release of this name is left in place.
 			if extension.Status.Release != nil {
-				if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
-					in.IgnoreNotFound = true
-					in.Wait = true
-					in.Timeout = 20 * time.Minute
-				}); err != nil {
+				release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
+				if err != nil {
 					return "", err
+				}
+
+				if release != nil && !isDeploymentRelease(release, extension.Status.Deployment) {
+					// The release of the workflow was replaced by another one of the same name
+					h.eventRecorder.Warning(extension, "Release Not Uninstalled", "Release %s does not belong to the workflow anymore, it is left in place", extension.GetName())
+					logger.Str("namespace", extension.GetNamespace()).Str("name", extension.GetName()).Warn("Release does not belong to the workflow anymore, it is left in place")
+				} else if release != nil {
+					if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
+						in.IgnoreNotFound = true
+						in.Wait = true
+						in.Timeout = 20 * time.Minute
+					}); err != nil {
+						return "", err
+					}
 				}
 			}
 
@@ -630,10 +641,34 @@ func requestedValues(extension *platformApi.ArangoPlatformWorkflow, status *plat
 }
 
 // errReleaseExists is returned if the name of the workflow is used by a release which is not in its status. The status
-// is set by the install, or by the discovery for a release which existed before (see discover). As the install of Helm,
-// the workflow does not take over any other release.
+// is set by the install, by the discovery for a release which existed before (see discover), or for a release the
+// workflow installed without saving its status (see isWorkflowRelease). As the install of Helm, the workflow does not
+// take over any other release.
 func errReleaseExists(name string) error {
 	return errors.Errorf("cannot re-use a name that is still in use: release %s already exists and does not belong to the workflow", name)
+}
+
+// isDeploymentRelease tells if the release is managed by the platform for the deployment
+func isDeploymentRelease(release *helm.Release, deployment *sharedApi.Object) bool {
+	return labels.IsPlatformManaged(release) && labels.DeploymentName(release) == deployment.GetName()
+}
+
+// isWorkflowRelease tells if the release, which is not in the status, was installed by this workflow: by a workflow of
+// its name, for its deployment and from its chart. The status misses the release if it was not saved, e.g. if the
+// operator was restarted during the install.
+func isWorkflowRelease(release *helm.Release, status *platformApi.ArangoPlatformWorkflowStatus) bool {
+	return isDeploymentRelease(release, status.Deployment) && labels.IsManagedByWorkflow(release) && labels.Chart(release) == status.Chart.GetName()
+}
+
+// takeOverRelease sets the release the workflow installed in its status. Its hash is not known, so it is upgraded to the
+// requested chart and values, and a pending one is recovered.
+func (h *handler) takeOverRelease(item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, release *helm.Release) (bool, error) {
+	status.Release, status.Values = extractReleaseStatus(release, ""), sharedApi.Any(release.Values)
+
+	h.eventRecorder.Normal(extension, "Release Taken Over", "Release with version %d, which was installed by the workflow, is taken over", release.Version)
+	logger.WrapObj(item).Info("Release of the workflow is taken over")
+
+	return true, operator.Reconcile("Release Taken Over")
 }
 
 // HandleConfiguration runs the dry run of the release with the accepted chart and the merged values, and reflects
@@ -670,6 +705,10 @@ func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, 
 	}
 
 	if release != nil && status.Release == nil {
+		if isWorkflowRelease(release, status) {
+			return h.takeOverRelease(item, extension, status, release)
+		}
+
 		err := errReleaseExists(extension.GetName())
 
 		logger.WrapObj(item).Err(err).Warn("Release already exists")
@@ -780,6 +819,10 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 
 		return true, operator.Reconcile("Release Installed")
 	} else if status.Release == nil {
+		if isWorkflowRelease(release, status) {
+			return h.takeOverRelease(item, extension, status, release)
+		}
+
 		// The release was installed after the check of the configuration
 		err := errReleaseExists(extension.GetName())
 
@@ -797,9 +840,10 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 	// ("another operation (install/upgrade/rollback) is in progress") until the pending state is
 	// cleared, so the reconcile would otherwise retry the upgrade forever.
 	switch release.Info.Status {
-	case helmRelease.StatusPendingInstall:
+	case helmRelease.StatusPendingInstall, helmRelease.StatusUninstalling, helmRelease.StatusUninstalled:
 		// The initial install never completed and has no previous revision to roll back to - remove it
-		// so it can be re-installed on the next reconcile.
+		// so it can be re-installed on the next reconcile. The same applies to an uninstall which did not complete, e.g.
+		// the one of a failed install: Helm refuses to upgrade such a release.
 		logger.WrapObj(item).Warn("Release stuck in %s, uninstalling to recover", release.Info.Status)
 		if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
 			in.IgnoreNotFound = true
@@ -814,7 +858,22 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		// Roll back to the last deployed revision to clear the pending state; the next reconcile will
 		// re-run the upgrade if it is still needed.
 		logger.WrapObj(item).Warn("Release stuck in %s, rolling back to recover", release.Info.Status)
-		if err := h.helm.Rollback(ctx, extension.GetName()); err != nil {
+
+		// Without the version, Helm rolls back to the revision before the pending one. This is the failed upgrade if its
+		// rollback was interrupted.
+		deployed, err := h.helm.Deployed(ctx, extension.GetName())
+		if err != nil {
+			h.eventRecorder.Warning(extension, "Release Recovery Failed", "Failed to recover release stuck in %s: %s", release.Info.Status, err.Error())
+			return false, err
+		}
+
+		if err := h.helm.Rollback(ctx, extension.GetName(), func(in *action.Rollback) {
+			if deployed != nil {
+				in.Version = deployed.Version
+			}
+			in.Timeout = extension.Spec.Upgrade.GetTimeout()
+			in.MaxHistory = extension.Spec.Upgrade.GetMaxHistory()
+		}); err != nil {
 			h.eventRecorder.Warning(extension, "Release Recovery Failed", "Failed to recover release stuck in %s: %s", release.Info.Status, err.Error())
 			return false, err
 		}
@@ -934,24 +993,30 @@ func (h *handler) cleanupInstall(ctx context.Context, item operation.Item, exten
 	return nil
 }
 
-// rollbackUpgrade rolls a failed upgrade back to the release which was deployed before. It is not rolled back if there is
-// no such release, or if the upgrade failed before it changed the release.
+// rollbackUpgrade rolls a failed upgrade back to the last deployed revision of the release. This is not always the one
+// before the upgrade, as an earlier failed upgrade may not have been rolled back. It is not rolled back if there is no
+// deployed revision, or if the upgrade failed before it changed the release.
 func (h *handler) rollbackUpgrade(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, before *helm.Release) {
-	if before.Info.Status != helmRelease.StatusDeployed {
-		return
-	}
-
 	release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
 	if err == nil {
 		if release == nil || release.Version == before.Version || release.Info.Status != helmRelease.StatusFailed {
 			return
 		}
 
-		err = h.helm.Rollback(ctx, extension.GetName(), func(in *action.Rollback) {
-			in.Version = before.Version
-			in.Timeout = extension.Spec.Upgrade.GetTimeout()
-			in.MaxHistory = extension.Spec.Upgrade.GetMaxHistory()
-		})
+		var deployed *helm.Release
+
+		deployed, err = h.helm.Deployed(ctx, extension.GetName())
+		if err == nil {
+			if deployed == nil {
+				return
+			}
+
+			err = h.helm.Rollback(ctx, extension.GetName(), func(in *action.Rollback) {
+				in.Version = deployed.Version
+				in.Timeout = extension.Spec.Upgrade.GetTimeout()
+				in.MaxHistory = extension.Spec.Upgrade.GetMaxHistory()
+			})
+		}
 	}
 
 	if err != nil {

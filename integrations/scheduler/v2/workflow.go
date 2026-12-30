@@ -33,6 +33,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
+	"k8s.io/client-go/util/retry"
 
 	pbSchedulerV2 "github.com/arangodb/kube-arangodb/integrations/scheduler/v2/definition"
 	"github.com/arangodb/kube-arangodb/pkg/apis/platform"
@@ -118,13 +119,13 @@ func (i *implementation) installV2Workflow(ctx context.Context, in *pbSchedulerV
 		return nil, status.Errorf(codes.Internal, "Unable to render values: InstallV2: %s", err.Error())
 	}
 
-	wf, created, err := i.ensureWorkflow(ctx, in.GetName(), spec, in.GetOptions().GetLabels())
+	wf, before, err := i.ensureWorkflow(ctx, in.GetName(), spec, in.GetOptions().GetLabels())
 	if err != nil {
 		logger.Err(err).Warn("Unable to apply workflow: InstallV2")
-		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: InstallV2: %s", err.Error())
+		return nil, workflowError(err, "Unable to apply workflow: InstallV2")
 	}
 
-	wf, err = i.waitForRelease(ctx, wf, created, in.GetOptions().GetWait(), "InstallV2")
+	wf, err = i.waitForRelease(ctx, wf, before, in.GetOptions().GetWait(), "InstallV2")
 	if err != nil {
 		logger.Err(err).Warn("Unable to wait for workflow: InstallV2")
 		return nil, err
@@ -163,24 +164,14 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 		return nil, status.Errorf(codes.Internal, "Unable to render values: UpgradeV2: %s", err.Error())
 	}
 
-	before, err := i.workflows().Get(ctx, in.GetName(), meta.GetOptions{})
-	if err != nil {
-		if !apiErrors.IsNotFound(err) {
-			logger.Err(err).Warn("Unable to read workflow: UpgradeV2")
-			return nil, status.Errorf(codes.Internal, "Unable to read workflow: UpgradeV2: %s", err.Error())
-		}
-
-		// There was no workflow, so there is no release to report as the one before
-		before = nil
-	}
-
-	wf, created, err := i.ensureWorkflow(ctx, in.GetName(), spec, in.GetOptions().GetLabels())
+	// Without a workflow before the call there is no release to report as the one before
+	wf, before, err := i.ensureWorkflow(ctx, in.GetName(), spec, in.GetOptions().GetLabels())
 	if err != nil {
 		logger.Err(err).Warn("Unable to apply workflow: UpgradeV2")
-		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: UpgradeV2: %s", err.Error())
+		return nil, workflowError(err, "Unable to apply workflow: UpgradeV2")
 	}
 
-	wf, err = i.waitForRelease(ctx, wf, created, in.GetOptions().GetWait(), "UpgradeV2")
+	wf, err = i.waitForRelease(ctx, wf, before, in.GetOptions().GetWait(), "UpgradeV2")
 	if err != nil {
 		logger.Err(err).Warn("Unable to wait for workflow: UpgradeV2")
 		return nil, err
@@ -197,26 +188,34 @@ func (i *implementation) upgradeV2Workflow(ctx context.Context, in *pbSchedulerV
 }
 
 // waitForRelease waits until the operator checked the configuration of the workflow, and with the wait option until it
-// installed the release. If this fails the workflow is removed if the call created it, as the direct Helm call does not
-// leave a release whose chart did not render. The workflow stays if the call ended while it was waiting. The wait option
-// is ignored for a workflow which had a release before the call.
-func (i *implementation) waitForRelease(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, created, wait bool, call string) (*platformApi.ArangoPlatformWorkflow, error) {
+// installed the release. If the operator refuses it, the call is undone, as the direct Helm call does not leave a release
+// whose chart did not render: the workflow is removed if the call created it, otherwise it gets the spec and the labels it
+// had before. The workflow stays as it is if the call ended while it was waiting, or if the workflow could not be read:
+// the operator may still install the release. The wait option is ignored for a workflow which had a release before the
+// call.
+func (i *implementation) waitForRelease(ctx context.Context, wf, before *platformApi.ArangoPlatformWorkflow, wait bool, call string) (*platformApi.ArangoPlatformWorkflow, error) {
 	// The operator can install the release while the call waits for the configuration, so check it before
 	wait = wait && wf.Status.Release == nil
 
-	current, err := i.waitForConfiguration(ctx, wf, call)
+	current, refused, err := i.waitForConfiguration(ctx, wf, call)
 	if err == nil && wait {
-		current, err = i.waitForWorkflow(ctx, current, call)
+		current, refused, err = i.waitForWorkflow(ctx, current, call)
 	}
 
 	if err == nil {
 		return current, nil
 	}
 
-	if created && ctx.Err() == nil {
+	if !refused || ctx.Err() != nil {
+		return nil, err
+	}
+
+	if before == nil {
 		if err := i.removeWorkflow(ctx, wf); err != nil {
 			logger.Err(err).Str("name", wf.GetName()).Warn("Unable to remove the workflow of the failed call: %s", call)
 		}
+	} else if err := i.restoreWorkflow(ctx, wf, before); err != nil {
+		logger.Err(err).Str("name", wf.GetName()).Warn("Unable to restore the workflow of the failed call: %s", call)
 	}
 
 	return nil, err
@@ -234,7 +233,7 @@ func (i *implementation) removeWorkflow(ctx context.Context, wf *platformApi.Ara
 		return err
 	}
 
-	_, err := i.pollWorkflow(ctx, wf, "is not removed", func(current *platformApi.ArangoPlatformWorkflow) (bool, error) {
+	_, _, err := i.pollWorkflow(ctx, wf, "is not removed", func(current *platformApi.ArangoPlatformWorkflow) (bool, error) {
 		return current.GetUID() != wf.GetUID(), nil
 	})
 	if status.Code(err) == codes.NotFound {
@@ -246,8 +245,9 @@ func (i *implementation) removeWorkflow(ctx context.Context, wf *platformApi.Ara
 
 // waitForConfiguration waits until the operator checked if the chart renders with the values of the workflow. As in the
 // direct Helm call, the error of the chart fails the call. The operator does not check the configuration until the
-// requirements of the chart are fulfilled, so the workflow is returned as it is in such a case.
-func (i *implementation) waitForConfiguration(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, call string) (*platformApi.ArangoPlatformWorkflow, error) {
+// requirements of the chart are fulfilled, so the workflow is returned as it is in such a case. It also tells if the error
+// is the one of the operator, which refused the workflow.
+func (i *implementation) waitForConfiguration(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, call string) (*platformApi.ArangoPlatformWorkflow, bool, error) {
 	generation := wf.GetGeneration()
 
 	return i.pollWorkflow(ctx, wf, "is not validated", func(wf *platformApi.ArangoPlatformWorkflow) (bool, error) {
@@ -276,8 +276,8 @@ func workflowCondition(wf *platformApi.ArangoPlatformWorkflow, condition sharedA
 }
 
 // waitForWorkflow reads the workflow until the operator reports it as ready, or the call ends. As in the direct Helm
-// call, the error of a failed install fails the call.
-func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, call string) (*platformApi.ArangoPlatformWorkflow, error) {
+// call, the error of a failed install fails the call. It also tells if the error is the one of the operator.
+func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, call string) (*platformApi.ArangoPlatformWorkflow, bool, error) {
 	generation := wf.GetGeneration()
 
 	return i.pollWorkflow(ctx, wf, "is not ready", func(wf *platformApi.ArangoPlatformWorkflow) (bool, error) {
@@ -290,8 +290,10 @@ func (i *implementation) waitForWorkflow(ctx context.Context, wf *platformApi.Ar
 }
 
 // pollWorkflow reads the workflow until it is done, or the call ends. The state describes the release in the error of
-// the ended call.
-func (i *implementation) pollWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, state string, done func(wf *platformApi.ArangoPlatformWorkflow) (bool, error)) (*platformApi.ArangoPlatformWorkflow, error) {
+// the ended call. It tells if the error is the one of the done function, and not the one of the poll. The workflow is read
+// again if the read fails, unless the read is not allowed: the workflow is not known then, and a single failed read must
+// not fail a call whose release is being installed.
+func (i *implementation) pollWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, state string, done func(wf *platformApi.ArangoPlatformWorkflow) (bool, error)) (*platformApi.ArangoPlatformWorkflow, bool, error) {
 	name := wf.GetName()
 
 	ticker := time.NewTicker(workflowWaitInterval)
@@ -299,29 +301,33 @@ func (i *implementation) pollWorkflow(ctx context.Context, wf *platformApi.Arang
 
 	for {
 		if ok, err := done(wf); err != nil {
-			return nil, err
+			return nil, true, err
 		} else if ok {
-			return wf, nil
+			return wf, false, nil
 		}
 
 		select {
 		case <-ctx.Done():
-			return nil, status.Errorf(status.FromContextError(ctx.Err()).Code(), "Release `%s` %s: %s", name, state, ctx.Err().Error())
+			return nil, false, status.Errorf(status.FromContextError(ctx.Err()).Code(), "Release `%s` %s: %s", name, state, ctx.Err().Error())
 		case <-ticker.C:
 		}
 
 		current, err := i.workflows().Get(ctx, name, meta.GetOptions{})
 		if err != nil {
 			if apiErrors.IsNotFound(err) {
-				return nil, status.Errorf(codes.NotFound, "Release `%s` not found", name)
+				return nil, false, status.Errorf(codes.NotFound, "Release `%s` not found", name)
 			}
 
-			if ctx.Err() != nil {
-				// The call ended, which is reported above
-				continue
+			if apiErrors.IsForbidden(err) || apiErrors.IsUnauthorized(err) {
+				return nil, false, workflowError(err, "Unable to read workflow")
 			}
 
-			return nil, status.Errorf(codes.Internal, "Unable to read workflow: %s", err.Error())
+			if ctx.Err() == nil {
+				logger.Err(err).Str("name", name).Warn("Unable to read workflow, it is read again")
+			}
+
+			// The end of the call is reported above
+			continue
 		}
 
 		wf = current
@@ -355,7 +361,7 @@ func (i *implementation) listWorkflows(ctx context.Context, in *pbSchedulerV2.Sc
 		resp, err := i.workflows().List(ctx, opts)
 		if err != nil {
 			logger.Err(err).Warn("Unable to list workflows: List")
-			return nil, status.Errorf(codes.Internal, "Unable to list workflows: List: %s", err.Error())
+			return nil, workflowError(err, "Unable to list workflows: List")
 		}
 
 		for id := range resp.Items {
@@ -410,7 +416,7 @@ func (i *implementation) deploymentWorkflow(ctx context.Context, name, call stri
 		}
 
 		logger.Err(err).Warn("Unable to read workflow: %s", call)
-		return nil, status.Errorf(codes.Internal, "Unable to read workflow: %s: %s", call, err.Error())
+		return nil, workflowError(err, "Unable to read workflow: "+call)
 	}
 
 	if wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName] != i.cfg.Deployment {
@@ -437,7 +443,7 @@ func (i *implementation) uninstallWorkflow(ctx context.Context, in *pbSchedulerV
 		}
 
 		logger.Err(err).Warn("Unable to apply workflow: Uninstall")
-		return nil, status.Errorf(codes.Internal, "Unable to apply workflow: Uninstall: %s", err.Error())
+		return nil, workflowError(err, "Unable to apply workflow: Uninstall")
 	}
 
 	release := newChartReleaseFromWorkflow(wf)
@@ -461,7 +467,7 @@ func (i *implementation) uninstallWorkflow(ctx context.Context, in *pbSchedulerV
 
 			if ctx.Err() == nil {
 				logger.Err(err).Warn("Unable to read workflow: Uninstall")
-				return nil, status.Errorf(codes.Internal, "Unable to read workflow: Uninstall: %s", err.Error())
+				return nil, workflowError(err, "Unable to read workflow: Uninstall")
 			}
 		} else if current.GetUID() != wf.GetUID() {
 			// Another workflow of this name, the removed one is gone
@@ -511,50 +517,105 @@ func setChartReleaseUninstall(in *pbSchedulerV2.SchedulerV2Release, done bool, d
 	}
 }
 
-// ensureWorkflow creates or updates the ArangoPlatformWorkflow with the desired spec, and tells if it was created.
-func (i *implementation) ensureWorkflow(ctx context.Context, name string, spec platformApi.ArangoPlatformWorkflowSpec, extraLabels map[string]string) (*platformApi.ArangoPlatformWorkflow, bool, error) {
+// ensureWorkflow creates or updates the ArangoPlatformWorkflow with the desired spec. It returns the workflow, and the
+// one which was there before the call, if any. A workflow of another deployment, or one which is being removed, is not
+// changed. The update is repeated if the operator changed the workflow meanwhile.
+func (i *implementation) ensureWorkflow(ctx context.Context, name string, spec platformApi.ArangoPlatformWorkflowSpec, extraLabels map[string]string) (*platformApi.ArangoPlatformWorkflow, *platformApi.ArangoPlatformWorkflow, error) {
 	if name == "" {
-		return nil, false, status.Errorf(codes.InvalidArgument, "Name cannot be empty")
+		return nil, nil, status.Errorf(codes.InvalidArgument, "Name cannot be empty")
 	}
 
-	wfLabels := map[string]string{
-		utilConstants.LabelArangoDBDeploymentName: i.cfg.Deployment,
-	}
+	wfLabels := make(map[string]string, len(extraLabels)+1)
 	for k, v := range extraLabels {
 		wfLabels[k] = v
 	}
+	// Set as the last one, so the labels of the request do not assign the workflow to another deployment
+	wfLabels[utilConstants.LabelArangoDBDeploymentName] = i.cfg.Deployment
 
 	client := i.workflows()
 
-	existing, err := client.Get(ctx, name, meta.GetOptions{})
-	if err != nil {
-		if !apiErrors.IsNotFound(err) {
-			return nil, false, err
+	var wf, before *platformApi.ArangoPlatformWorkflow
+
+	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		existing, err := client.Get(ctx, name, meta.GetOptions{})
+		if err != nil {
+			if !apiErrors.IsNotFound(err) {
+				return err
+			}
+
+			before = nil
+
+			wf, err = client.Create(ctx, &platformApi.ArangoPlatformWorkflow{
+				ObjectMeta: meta.ObjectMeta{
+					Name:      name,
+					Namespace: i.cfg.Namespace,
+					Labels:    wfLabels,
+				},
+				Spec: spec,
+			}, meta.CreateOptions{})
+			if apiErrors.IsAlreadyExists(err) {
+				// Created by another call meanwhile, it is updated with the next attempt
+				return apiErrors.NewConflict(platformApi.SchemeGroupVersion.WithResource(platform.ArangoPlatformWorkflowResourcePlural).GroupResource(), name, err)
+			}
+
+			return err
 		}
 
-		wf, err := client.Create(ctx, &platformApi.ArangoPlatformWorkflow{
-			ObjectMeta: meta.ObjectMeta{
-				Name:      name,
-				Namespace: i.cfg.Namespace,
-				Labels:    wfLabels,
-			},
-			Spec: spec,
-		}, meta.CreateOptions{})
+		if existing.GetLabels()[utilConstants.LabelArangoDBDeploymentName] != i.cfg.Deployment {
+			return status.Errorf(codes.AlreadyExists, "Release `%s` is not managed by this deployment", name)
+		}
 
-		return wf, true, err
+		if existing.GetDeletionTimestamp() != nil {
+			return status.Errorf(codes.FailedPrecondition, "Release `%s` is being uninstalled", name)
+		}
+
+		before = existing.DeepCopy()
+
+		existing.Spec = spec
+		if existing.Labels == nil {
+			existing.Labels = map[string]string{}
+		}
+		for k, v := range wfLabels {
+			existing.Labels[k] = v
+		}
+
+		wf, err = client.Update(ctx, existing, meta.UpdateOptions{})
+
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
 	}
 
-	existing.Spec = spec
-	if existing.Labels == nil {
-		existing.Labels = map[string]string{}
-	}
-	for k, v := range wfLabels {
-		existing.Labels[k] = v
+	return wf, before, nil
+}
+
+// restoreWorkflow sets the spec and the labels the workflow had before the call, unless it was changed meanwhile
+func (i *implementation) restoreWorkflow(ctx context.Context, wf, before *platformApi.ArangoPlatformWorkflow) error {
+	client := i.workflows()
+
+	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		current, err := client.Get(ctx, wf.GetName(), meta.GetOptions{})
+		if err != nil {
+			return err
+		}
+
+		if current.GetUID() != wf.GetUID() || current.GetGeneration() != wf.GetGeneration() || current.GetDeletionTimestamp() != nil {
+			return nil
+		}
+
+		current.Spec = *before.Spec.DeepCopy()
+		current.Labels = before.GetLabels()
+
+		_, err = client.Update(ctx, current, meta.UpdateOptions{})
+
+		return err
+	})
+	if apiErrors.IsNotFound(err) {
+		return nil
 	}
 
-	wf, err := client.Update(ctx, existing, meta.UpdateOptions{})
-
-	return wf, false, err
+	return err
 }
 
 // workflowSpec renders the workflow spec from the request. Chart Overrides are

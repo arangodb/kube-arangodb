@@ -26,16 +26,22 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/action"
 	helmRelease "helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/storage/driver"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoTesting "k8s.io/client-go/testing"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
 	sharedApi "github.com/arangodb/kube-arangodb/pkg/apis/shared/v1"
+	fakeClientSet "github.com/arangodb/kube-arangodb/pkg/generated/clientset/versioned/fake"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/kclient"
 )
@@ -111,6 +117,11 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		r.Labels[utilConstants.HelmLabelArangoDBManaged] = "true"
 		// The name of the deployment the release is discovered for wins
 		r.Labels[utilConstants.LabelArangoDBDeploymentName] = "depl-b"
+		// As Helm lists a release, with the labels it keeps for itself
+		for _, label := range driver.GetSystemLabels() {
+			r.Labels[label] = "helm"
+		}
+		require.Contains(t, r.Labels, "status")
 
 		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, r))
 
@@ -189,9 +200,11 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 			deleted    bool
 
 			// existing is a release which was not installed by a workflow
-			existing    bool
-			labels      map[string]string
-			annotations map[string]string
+			existing bool
+			// chart is the chart of the workflow, and releaseChart the one the release was installed from
+			chart, releaseChart string
+			labels              map[string]string
+			annotations         map[string]string
 
 			release *platformApi.ArangoPlatformWorkflowStatusRelease
 
@@ -218,6 +231,21 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 					utilConstants.HelmLabelArangoDBManagedBy: utilConstants.HelmManagedByWorkflows,
 				},
 			},
+			"Missing, installed from the chart of the workflow": {
+				deployment:   "depl-a",
+				chart:        "gral",
+				releaseChart: "gral",
+				expected:     &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app"},
+			},
+			"Release of a workflow with another chart": {deployment: "depl-a", chart: "gral", releaseChart: "other"},
+			"Release of another chart, the workflow was created by the discovery": {
+				deployment:   "depl-a",
+				existing:     true,
+				chart:        "gral",
+				releaseChart: "other",
+				annotations:  map[string]string{utilConstants.AnnotationArangoDBDiscovered: "true"},
+				expected:     &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app"},
+			},
 			"Known":                     {deployment: "depl-a", release: known, expected: known},
 			"Workflow was just created": {deployment: "depl-a", created: time.Now()},
 			"Workflow is being removed": {deployment: "depl-a", deleted: true},
@@ -231,6 +259,9 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 					Spec:       platformApi.ArangoPlatformWorkflowSpec{Deployment: &sharedApi.Object{Name: tc.deployment}},
 					Status:     platformApi.ArangoPlatformWorkflowStatus{Release: tc.release},
 				}
+				if tc.chart != "" {
+					wf.Spec.Chart = &sharedApi.Object{Name: tc.chart}
+				}
 				if tc.deleted {
 					wf.DeletionTimestamp = util.NewType(meta.Now())
 					wf.Finalizers = []string{platformApi.FinalizerArangoPlatformWorkflowRelease}
@@ -239,7 +270,7 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 				_, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Create(context.Background(), wf, meta.CreateOptions{})
 				require.NoError(t, err)
 
-				r := release("app", "")
+				r := release("app", tc.releaseChart)
 				if !tc.existing {
 					r.Labels[utilConstants.HelmLabelArangoDBManagedBy] = utilConstants.HelmManagedByWorkflows
 				}
@@ -272,4 +303,62 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, wf.Spec.Chart)
 	})
+}
+
+// helmList is a Helm client which lists the given releases, and keeps the options of the list
+type helmList struct {
+	helm.Client
+
+	releases []helm.Release
+
+	options action.List
+}
+
+func (h *helmList) List(_ context.Context, mods ...util.Mod[action.List]) ([]helm.Release, error) {
+	util.ApplyMods(&h.options, mods...)
+
+	return h.releases, nil
+}
+
+func Test_discoverDeployment(t *testing.T) {
+	const ns = "test"
+
+	depl := &api.ArangoDeployment{ObjectMeta: meta.ObjectMeta{Name: "depl-a", Namespace: ns}}
+
+	client := kclient.NewFakeClient()
+
+	// The workflow of the first release can not be created
+	fakeClient, ok := client.Arango().(*fakeClientSet.Clientset)
+	require.True(t, ok)
+	fakeClient.PrependReactor("create", "arangoplatformworkflows", func(a clientgoTesting.Action) (bool, runtime.Object, error) {
+		wf := a.(clientgoTesting.CreateAction).GetObject().(*platformApi.ArangoPlatformWorkflow)
+		if wf.GetName() == "a" {
+			return true, nil, errors.Errorf("create is forbidden")
+		}
+
+		return false, nil, nil
+	})
+
+	c := &helmList{releases: []helm.Release{
+		{Name: "a", Labels: map[string]string{}},
+		{Name: "b", Labels: map[string]string{}, Info: helm.ReleaseInfo{Status: helmRelease.StatusFailed}},
+	}}
+
+	h := &handler{client: client.Arango(), helm: c}
+
+	require.NoError(t, h.discoverDeployment(t.Context(), depl))
+
+	// Only the releases of the deployment are listed, also the ones an interrupted or failed action left
+	require.Equal(t, discoverySelector("depl-a"), c.options.Selector)
+	require.Equal(t, action.ListDeployed|action.ListFailed|action.ListPendingInstall|action.ListPendingUpgrade|action.ListPendingRollback, c.options.StateMask)
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	_, err := workflows.Get(t.Context(), "a", meta.GetOptions{})
+	require.True(t, apiErrors.IsNotFound(err))
+
+	// The release which follows the failed one is discovered
+	wf, err := workflows.Get(t.Context(), "b", meta.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, wf.Status.Release)
 }

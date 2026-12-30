@@ -117,7 +117,12 @@ func BindFlags(cmd *cobra.Command) error {
 		}
 
 		featureArgName = GetFeatureArgName(feature.Name())
-		enabled := feature.EnabledByDefault() || isEnabledFeatureFromEnv(featureArgName)
+		// The environment variable wins over the default, so a feature which is enabled by default can be disabled in
+		// a child process, e.g. in a sidecar which gets the features of the operator from the features ConfigMap.
+		enabled := feature.EnabledByDefault()
+		if v, ok := featureFromEnv(featureArgName); ok {
+			enabled = v
+		}
 		f.BoolVar(feature.EnabledPointer(), featureArgName, enabled, z)
 
 		if ok, reason := feature.Deprecated(); ok {
@@ -239,16 +244,23 @@ func GetFeatureArgName(featureName string) string {
 	return fmt.Sprintf("%s.%s", prefixArg, featureName)
 }
 
-// EnabledEnvs returns the environment variables which enable the features in a child process. Features which are
-// not enabled are skipped.
+// EnabledEnvs returns the environment variables which enable the features in a child process. A feature which is
+// enabled by default, but disabled here, is disabled explicitly, as the default of the child process would enable it.
+// Any other feature which is not enabled is skipped.
 func EnabledEnvs(features ...Feature) []core.EnvVar {
 	var envs []core.EnvVar
 
 	for _, f := range features {
-		if f.Enabled() {
+		switch {
+		case f.Enabled():
 			envs = append(envs, core.EnvVar{
 				Name:  util.NormalizeEnv(GetFeatureArgName(f.Name())),
 				Value: Enabled,
+			})
+		case f.EnabledByDefault():
+			envs = append(envs, core.EnvVar{
+				Name:  util.NormalizeEnv(GetFeatureArgName(f.Name())),
+				Value: Disabled,
 			})
 		}
 	}
@@ -259,6 +271,19 @@ func EnabledEnvs(features ...Feature) []core.EnvVar {
 // isEnabledFeatureFromEnv returns true if argument is enabled as an environment variable.
 func isEnabledFeatureFromEnv(arg string) bool {
 	return os.Getenv(util.NormalizeEnv(arg)) == Enabled
+}
+
+// featureFromEnv returns the value of the argument if it is enabled or disabled as an environment variable. Any other
+// value is ignored.
+func featureFromEnv(arg string) (bool, bool) {
+	switch os.Getenv(util.NormalizeEnv(arg)) {
+	case Enabled:
+		return true, true
+	case Disabled:
+		return false, true
+	default:
+		return false, false
+	}
 }
 
 // EnableDependencies enables dependencies for features if it is required.
