@@ -36,4 +36,10 @@ const (
 	// RequirementsFulfilledCondition indicates that the chart's reserved platform requirements
 	// (the ArangoDB and Operator version constraints from its platform.yml) are satisfied.
 	RequirementsFulfilledCondition api.ConditionType = "RequirementsFulfilled"
+
+	// ConfigurationValidCondition indicates that the chart renders with the values of the release.
+	ConfigurationValidCondition api.ConditionType = "ConfigurationValid"
+
+	// InstalledCondition indicates that the release is installed, or upgraded, with the current chart and values.
+	InstalledCondition api.ConditionType = "Installed"
 )

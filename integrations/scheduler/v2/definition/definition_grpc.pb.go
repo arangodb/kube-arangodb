@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -75,9 +75,13 @@ type SchedulerV2Client interface {
 	Status(ctx context.Context, in *SchedulerV2StatusRequest, opts ...grpc.CallOption) (*SchedulerV2StatusResponse, error)
 	// Executes Helm Status Action and fetch Resources from Kubernetes API
 	StatusObjects(ctx context.Context, in *SchedulerV2StatusObjectsRequest, opts ...grpc.CallOption) (*SchedulerV2StatusObjectsResponse, error)
+	// Deprecated: Do not use.
 	// Executes Helm Install Action
+	// Replaced by InstallV2. Fails when the ArangoPlatformWorkflow integration is enabled.
 	Install(ctx context.Context, in *SchedulerV2InstallRequest, opts ...grpc.CallOption) (*SchedulerV2InstallResponse, error)
+	// Deprecated: Do not use.
 	// Executes Helm Upgrade Action
+	// Replaced by UpgradeV2. Fails when the ArangoPlatformWorkflow integration is enabled.
 	Upgrade(ctx context.Context, in *SchedulerV2UpgradeRequest, opts ...grpc.CallOption) (*SchedulerV2UpgradeResponse, error)
 	// Executes Helm Uninstall Action
 	Uninstall(ctx context.Context, in *SchedulerV2UninstallRequest, opts ...grpc.CallOption) (*SchedulerV2UninstallResponse, error)
@@ -159,6 +163,7 @@ func (c *schedulerV2Client) StatusObjects(ctx context.Context, in *SchedulerV2St
 	return out, nil
 }
 
+// Deprecated: Do not use.
 func (c *schedulerV2Client) Install(ctx context.Context, in *SchedulerV2InstallRequest, opts ...grpc.CallOption) (*SchedulerV2InstallResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SchedulerV2InstallResponse)
@@ -169,6 +174,7 @@ func (c *schedulerV2Client) Install(ctx context.Context, in *SchedulerV2InstallR
 	return out, nil
 }
 
+// Deprecated: Do not use.
 func (c *schedulerV2Client) Upgrade(ctx context.Context, in *SchedulerV2UpgradeRequest, opts ...grpc.CallOption) (*SchedulerV2UpgradeResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SchedulerV2UpgradeResponse)
@@ -304,9 +310,13 @@ type SchedulerV2Server interface {
 	Status(context.Context, *SchedulerV2StatusRequest) (*SchedulerV2StatusResponse, error)
 	// Executes Helm Status Action and fetch Resources from Kubernetes API
 	StatusObjects(context.Context, *SchedulerV2StatusObjectsRequest) (*SchedulerV2StatusObjectsResponse, error)
+	// Deprecated: Do not use.
 	// Executes Helm Install Action
+	// Replaced by InstallV2. Fails when the ArangoPlatformWorkflow integration is enabled.
 	Install(context.Context, *SchedulerV2InstallRequest) (*SchedulerV2InstallResponse, error)
+	// Deprecated: Do not use.
 	// Executes Helm Upgrade Action
+	// Replaced by UpgradeV2. Fails when the ArangoPlatformWorkflow integration is enabled.
 	Upgrade(context.Context, *SchedulerV2UpgradeRequest) (*SchedulerV2UpgradeResponse, error)
 	// Executes Helm Uninstall Action
 	Uninstall(context.Context, *SchedulerV2UninstallRequest) (*SchedulerV2UninstallResponse, error)

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2024 ArangoDB GmbH, Cologne, Germany
+// Copyright 2024-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -43,9 +43,15 @@ service SchedulerV2 {
   // Executes Helm Status Action and fetch Resources from Kubernetes API
   rpc StatusObjects(SchedulerV2StatusObjectsRequest) returns (SchedulerV2StatusObjectsResponse);
   // Executes Helm Install Action
-  rpc Install(SchedulerV2InstallRequest) returns (SchedulerV2InstallResponse);
+  // Replaced by InstallV2. Fails when the ArangoPlatformWorkflow integration is enabled.
+  rpc Install(SchedulerV2InstallRequest) returns (SchedulerV2InstallResponse) {
+    option deprecated = true;
+  }
   // Executes Helm Upgrade Action
-  rpc Upgrade(SchedulerV2UpgradeRequest) returns (SchedulerV2UpgradeResponse);
+  // Replaced by UpgradeV2. Fails when the ArangoPlatformWorkflow integration is enabled.
+  rpc Upgrade(SchedulerV2UpgradeRequest) returns (SchedulerV2UpgradeResponse) {
+    option deprecated = true;
+  }
   // Executes Helm Uninstall Action
   rpc Uninstall(SchedulerV2UninstallRequest) returns (SchedulerV2UninstallResponse);
   // Executes Helm Test Action

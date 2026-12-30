@@ -23,6 +23,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"slices"
 	goStrings "strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/utils/ptr"
 
 	api "github.com/arangodb/kube-arangodb/pkg/apis/deployment/v1"
 	platformApi "github.com/arangodb/kube-arangodb/pkg/apis/platform/v1"
@@ -46,11 +48,16 @@ import (
 	"github.com/arangodb/kube-arangodb/pkg/platform/labels"
 	"github.com/arangodb/kube-arangodb/pkg/util"
 	utilConstants "github.com/arangodb/kube-arangodb/pkg/util/constants"
+	"github.com/arangodb/kube-arangodb/pkg/util/errors"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/helm"
 	"github.com/arangodb/kube-arangodb/pkg/util/k8sutil/patcher"
 )
 
 var logger = logging.Global().RegisterAndGetLogger("platform-workflow-operator", logging.Info)
+
+// retryInterval is the minimal interval between the attempts of a failed dry run, install or upgrade of the same chart
+// and values
+const retryInterval = 15 * time.Second
 
 type handler struct {
 	client     arangoClientSet.Interface
@@ -129,7 +136,7 @@ func (h *handler) Handle(ctx context.Context, item operation.Item) error {
 		item.Namespace,
 		item.Name)
 
-	updated, err := operator.WithArangoPlatformWorkflowUpdateStatusInterfaceRetry(ctx, h.client.PlatformV1().ArangoPlatformWorkflows(object.GetNamespace()), object, *status, meta.UpdateOptions{})
+	updated, err := h.updateStatus(ctx, object, status)
 	if err != nil {
 		return err
 	}
@@ -140,19 +147,51 @@ func (h *handler) Handle(ctx context.Context, item operation.Item) error {
 	return reconcileErr
 }
 
+// updateStatus saves the status of the workflow. Without a release, the status is saved only if the workflow did not change
+// since it was read, as the discovery may have set the release meanwhile. The workflow is handled again then. A status with
+// a release is always saved, as it is the only information that the workflow installed it.
+func (h *handler) updateStatus(ctx context.Context, object *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus) (*platformApi.ArangoPlatformWorkflow, error) {
+	client := h.client.PlatformV1().ArangoPlatformWorkflows(object.GetNamespace())
+
+	if object.Status.Release != nil || status.Release != nil {
+		return operator.WithArangoPlatformWorkflowUpdateStatusInterfaceRetry(ctx, client, object, *status, meta.UpdateOptions{})
+	}
+
+	object = object.DeepCopy()
+	object.Status = *status
+
+	updated, err := util.WithKubernetesContextTimeoutP2A2(ctx, client.UpdateStatus, object, meta.UpdateOptions{})
+	if apiErrors.IsConflict(err) {
+		return nil, operator.Reconcile("Workflow changed")
+	}
+
+	return updated, err
+}
+
 func (h *handler) finalizer(ctx context.Context, extension *platformApi.ArangoPlatformWorkflow) (string, error) {
 	for _, finalizer := range extension.GetFinalizers() {
 		switch finalizer {
 		case platformApi.FinalizerArangoPlatformWorkflowRelease:
-			// A discovered (chart-less) workflow only reflects an existing release; it does not own it, so
-			// it must NOT uninstall the release on delete.
-			if extension.Spec.Chart != nil {
-				if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
-					in.IgnoreNotFound = true
-					in.Wait = true
-					in.Timeout = 20 * time.Minute
-				}); err != nil {
+			// The status has the release only if the workflow installed it, or if the discovery found it. Another
+			// release of this name is left in place.
+			if extension.Status.Release != nil {
+				release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
+				if err != nil {
 					return "", err
+				}
+
+				if release != nil && !isDeploymentRelease(release, extension.Status.Deployment) {
+					// The release of the workflow was replaced by another one of the same name
+					h.eventRecorder.Warning(extension, "Release Not Uninstalled", "Release %s does not belong to the workflow anymore, it is left in place", extension.GetName())
+					logger.Str("namespace", extension.GetNamespace()).Str("name", extension.GetName()).Warn("Release does not belong to the workflow anymore, it is left in place")
+				} else if release != nil {
+					if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
+						in.IgnoreNotFound = true
+						in.Wait = true
+						in.Timeout = 20 * time.Minute
+					}); err != nil {
+						return "", err
+					}
 				}
 			}
 
@@ -341,7 +380,7 @@ func (h *handler) HandleDiscovery(ctx context.Context, item operation.Item, exte
 	}
 
 	if release == nil {
-		status.Release = nil
+		status.Release, status.Values = nil, nil
 		changed := status.Conditions.Update(platformApi.DiscoveredCondition, false, "Release not found", "Release not found")
 		changed = status.Conditions.Update(platformApi.ReleaseReadyCondition, false, "Release not found", "Release not found") || changed
 		if changed {
@@ -355,7 +394,7 @@ func (h *handler) HandleDiscovery(ctx context.Context, item operation.Item, exte
 	// platform-managed and carry the same deployment name. A same-named release that we do not manage (or
 	// that belongs to another deployment) must not be reflected as if it were ours.
 	if !labels.IsPlatformManaged(release) || labels.DeploymentName(release) != status.Deployment.GetName() {
-		status.Release = nil
+		status.Release, status.Values = nil, nil
 		changed := status.Conditions.Update(platformApi.DiscoveredCondition, false, "Release not managed", "Release not managed")
 		changed = status.Conditions.Update(platformApi.ReleaseReadyCondition, false, "Release not managed", "Release not managed") || changed
 		if changed {
@@ -369,6 +408,11 @@ func (h *handler) HandleDiscovery(ctx context.Context, item operation.Item, exte
 
 	if s := extractReleaseStatus(release, ""); !status.Release.Compare(s) {
 		status.Release = s
+		changed = true
+	}
+
+	if values := sharedApi.Any(release.Values); !status.Values.Equals(values) {
+		status.Values = values
 		changed = true
 	}
 
@@ -490,7 +534,7 @@ func (h *handler) HandleChart(ctx context.Context, item operation.Item, extensio
 		return false, operator.Stop("Chart Not Ready")
 	}
 
-	return operator.HandleP5WithCondition(ctx, &status.Conditions, platformApi.ReleaseReadyCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), item, extension, status, depl, chart, h.HandleChartInfo, h.HandleRequirements, h.HandleValues, h.HandleRelease)
+	return operator.HandleP5WithCondition(ctx, &status.Conditions, platformApi.ReleaseReadyCondition, operator.NewDefaultHash(), operator.NewObjectRevision(extension), item, extension, status, depl, chart, h.HandleChartInfo, h.HandleRequirements, h.HandleValues, h.HandleConfiguration, h.HandleRelease)
 }
 
 // HandleRequirements evaluates the chart's platform requirements - the reserved ArangoDB and Operator
@@ -503,6 +547,8 @@ func (h *handler) HandleRequirements(ctx context.Context, item operation.Item, e
 		requirements = info.Details.GetPlatform().GetRequirements()
 	}
 
+	revision := operator.NewObjectRevision(extension).Revision()
+
 	failures := platform.EvaluateRequirements(h.Charts(), item.Namespace, requirements, depl)
 
 	if len(failures) > 0 {
@@ -510,14 +556,14 @@ func (h *handler) HandleRequirements(ctx context.Context, item operation.Item, e
 
 		// Gate the install/upgrade: stop before HandleValues/HandleRelease so an incompatible chart is
 		// never rendered or released against this deployment.
-		if status.Conditions.Update(platformApi.RequirementsFulfilledCondition, false, message, message) {
+		if status.Conditions.UpdateWithRevision(platformApi.RequirementsFulfilledCondition, false, message, message, revision) {
 			return true, operator.Stop("Requirements not fulfilled")
 		}
 
 		return false, operator.Stop("Requirements not fulfilled")
 	}
 
-	if status.Conditions.Update(platformApi.RequirementsFulfilledCondition, true, "Requirements fulfilled", "Requirements fulfilled") {
+	if status.Conditions.UpdateWithRevision(platformApi.RequirementsFulfilledCondition, true, "Requirements fulfilled", "Requirements fulfilled", revision) {
 		return true, operator.Reconcile("Condition Changed")
 	}
 
@@ -548,7 +594,30 @@ func (h *handler) HandleChartInfo(ctx context.Context, item operation.Item, exte
 	return false, nil
 }
 
+// HandleValues sets the requested values in the status until the workflow has a release. The status keeps the values of the
+// release then, so values which are refused, or which are not deployed yet, are not reported as the ones of the release.
 func (h *handler) HandleValues(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
+	if status.Release != nil {
+		return false, nil
+	}
+
+	values, err := requestedValues(extension, status, depl)
+	if err != nil {
+		return false, err
+	}
+
+	if !status.Values.Equals(values) {
+		status.Values = values
+
+		logger.WrapObj(item).Str("checksum", status.Values.SHA256()).Info("Values Changed")
+		return true, operator.Reconcile("Values Changed")
+	}
+
+	return false, nil
+}
+
+// requestedValues returns the values the release should have: the ones of the platform, the chart and the workflow
+func requestedValues(extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment) (sharedApi.Any, error) {
 	vs, err := types.Service{
 		Platform: types.ServicePlatform{
 			Deployment: types.ServicePlatformDeployment{
@@ -560,26 +629,164 @@ func (h *handler) HandleValues(ctx context.Context, item operation.Item, extensi
 		},
 	}.Values()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
-	nw, err := helm.NewMergeRawValues(helm.MergeMaps, vs, helm.Values(extension.Status.ChartInfo.Overrides), helm.Values(extension.Spec.Values))
+	values, err := helm.NewMergeRawValues(helm.MergeMaps, vs, helm.Values(status.ChartInfo.Overrides), helm.Values(extension.Spec.Values))
+	if err != nil {
+		return nil, err
+	}
+
+	return sharedApi.Any(values), nil
+}
+
+// errReleaseExists is returned if the name of the workflow is used by a release which is not in its status. The status
+// is set by the install, by the discovery for a release which existed before (see discover), or for a release the
+// workflow installed without saving its status (see isWorkflowRelease). As the install of Helm, the workflow does not
+// take over any other release.
+func errReleaseExists(name string) error {
+	return errors.Errorf("cannot re-use a name that is still in use: release %s already exists and does not belong to the workflow", name)
+}
+
+// isDeploymentRelease tells if the release is managed by the platform for the deployment
+func isDeploymentRelease(release *helm.Release, deployment *sharedApi.Object) bool {
+	return labels.IsPlatformManaged(release) && labels.DeploymentName(release) == deployment.GetName()
+}
+
+// isWorkflowRelease tells if the release, which is not in the status, was installed by this workflow: by a workflow of
+// its name, for its deployment and from its chart. The status misses the release if it was not saved, e.g. if the
+// operator was restarted during the install.
+func isWorkflowRelease(release *helm.Release, status *platformApi.ArangoPlatformWorkflowStatus) bool {
+	return isDeploymentRelease(release, status.Deployment) && labels.IsManagedByWorkflow(release) && labels.Chart(release) == status.Chart.GetName()
+}
+
+// takeOverRelease sets the release the workflow installed in its status. Its hash is not known, so it is upgraded to the
+// requested chart and values, and a pending one is recovered.
+func (h *handler) takeOverRelease(item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, release *helm.Release) (bool, error) {
+	status.Release, status.Values = extractReleaseStatus(release, ""), sharedApi.Any(release.Values)
+
+	h.eventRecorder.Normal(extension, "Release Taken Over", "Release with version %d, which was installed by the workflow, is taken over", release.Version)
+	logger.WrapObj(item).Info("Release of the workflow is taken over")
+
+	return true, operator.Reconcile("Release Taken Over")
+}
+
+// HandleConfiguration runs the dry run of the release with the accepted chart and the merged values, and reflects
+// the outcome in the ConfigurationValid condition. The release is not installed or upgraded while the configuration is
+// invalid. The valid configuration is checked again only if the chart or the values changed, the invalid one also once
+// retryInterval passed. The revision tells for which specification of the workflow the condition was
+// evaluated.
+func (h *handler) HandleConfiguration(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
+	values, err := requestedValues(extension, status, depl)
 	if err != nil {
 		return false, err
 	}
 
-	if !status.Values.Equals(sharedApi.Any(nw)) {
-		status.Values = sharedApi.Any(nw)
+	checksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, values.SHA256())
+	revision := operator.NewObjectRevision(extension).Revision()
 
-		logger.WrapObj(item).Str("checksum", status.Values.SHA256()).Info("Values Changed")
-		return true, operator.Reconcile("Values Changed")
+	current, _ := status.Conditions.Get(platformApi.ConfigurationValidCondition)
+
+	if current.IsTrue() && current.Hash == checksum {
+		if status.Conditions.UpdateWithHashAndRevision(platformApi.ConfigurationValidCondition, true, current.Reason, current.Message, checksum, revision) {
+			return true, operator.Reconcile("Condition Changed")
+		}
+
+		return false, nil
 	}
 
-	return false, nil
+	if waitForRetry(status.Conditions, platformApi.ConfigurationValidCondition, checksum, revision) {
+		return false, operator.Stop("Configuration is invalid")
+	}
+
+	release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
+	if err != nil {
+		return false, err
+	}
+
+	if release != nil && status.Release == nil {
+		if isWorkflowRelease(release, status) {
+			return h.takeOverRelease(item, extension, status, release)
+		}
+
+		err := errReleaseExists(extension.GetName())
+
+		logger.WrapObj(item).Err(err).Warn("Release already exists")
+
+		updateFailedCondition(&status.Conditions, platformApi.ConfigurationValidCondition, "Release already exists", err, checksum, revision)
+
+		return true, operator.Reconcile("Condition Changed")
+	}
+
+	if _, err := h.helm.Install(ctx, helm.Chart(status.ChartInfo.Definition), helm.Values(values), func(in *action.Install) {
+		in.ReleaseName = extension.GetName()
+		in.Namespace = extension.GetNamespace()
+
+		in.DryRun = true
+		// Allow the lookup function in the templates, same as during the install
+		in.DryRunOption = "server"
+		// Render an existing release as an upgrade. The upgrade action refuses the dry run of a pending release
+		in.IsUpgrade = release != nil
+	}); err != nil {
+		logger.WrapObj(item).Err(err).Warn("Configuration is invalid")
+
+		updateFailedCondition(&status.Conditions, platformApi.ConfigurationValidCondition, "Configuration is invalid", err, checksum, revision)
+
+		return true, operator.Reconcile("Condition Changed")
+	}
+
+	status.Conditions.UpdateWithHashAndRevision(platformApi.ConfigurationValidCondition, true, "Configuration is valid", "Configuration is valid", checksum, revision)
+
+	return true, operator.Reconcile("Condition Changed")
 }
 
+// waitForRetry tells if the condition failed for the same checksum and revision within the retryInterval
+func waitForRetry(conditions sharedApi.ConditionList, condition sharedApi.ConditionType, checksum string, revision *int64) bool {
+	c, ok := conditions.Get(condition)
+
+	return ok && !c.IsTrue() && c.Hash == checksum && ptr.Equal(c.Revision, revision) && time.Since(c.LastUpdateTime.Time) < retryInterval
+}
+
+// updateFailedCondition sets the condition to false with the error as the message, and starts the next retryInterval
+func updateFailedCondition(conditions *sharedApi.ConditionList, condition sharedApi.ConditionType, reason string, err error, checksum string, revision *int64) {
+	message := err.Error()
+
+	// The order of the schema validation errors is random, keep the message if only the order differs
+	if c, ok := conditions.Get(condition); ok && equalLines(c.Message, message) {
+		message = c.Message
+	}
+
+	if !conditions.UpdateWithHashAndRevision(condition, false, reason, message, checksum, revision) {
+		conditions.Touch(condition)
+	}
+}
+
+// equalLines checks if both messages have the same lines, in any order
+func equalLines(a, b string) bool {
+	al, bl := goStrings.Split(a, "\n"), goStrings.Split(b, "\n")
+
+	slices.Sort(al)
+	slices.Sort(bl)
+
+	return slices.Equal(al, bl)
+}
+
+// HandleRelease installs and upgrades the release, and reflects the outcome in the Installed condition. A failed
+// install or upgrade is repeated once retryInterval passed, or if the workflow, the chart or the values changed. A failed
+// install is uninstalled and a failed upgrade is rolled back, so they do not leave a part of their resources. The atomic
+// option of Helm is not used for this, as it also waits for the resources to become ready.
 func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, status *platformApi.ArangoPlatformWorkflowStatus, depl *api.ArangoDeployment, chart *platformApi.ArangoPlatformChart) (bool, error) {
-	expectedChecksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, status.Values.SHA256())
+	values, err := requestedValues(extension, status, depl)
+	if err != nil {
+		return false, err
+	}
+
+	expectedChecksum := util.SHA256FromStringArray(status.ChartInfo.Checksum, values.SHA256())
+	revision := operator.NewObjectRevision(extension).Revision()
+
+	if waitForRetry(status.Conditions, platformApi.InstalledCondition, expectedChecksum, revision) {
+		return false, operator.Stop("Release is not installed")
+	}
 
 	release, err := h.helm.Status(ctx, extension.Name, helm.WithoutResources)
 	if err != nil {
@@ -589,22 +796,41 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 	if release == nil {
 		// Install
 		logger.WrapObj(item).Info("Install Helm Release")
-		release, err = h.helm.Install(ctx, helm.Chart(status.ChartInfo.Definition), helm.Values(status.Values), func(in *action.Install) {
+		release, err = h.helm.Install(ctx, helm.Chart(status.ChartInfo.Definition), helm.Values(values), func(in *action.Install) {
 			in.ReleaseName = extension.GetName()
 			in.Namespace = extension.GetNamespace()
 
-			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService))
+			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService), labels.WithManagedBy(utilConstants.HelmManagedByWorkflows))
 		}, withInstallActionOverrides(extension.Spec.Install))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Install Failed", "Release Install failed: %s", err.Error())
-			return false, err
+			logger.WrapObj(item).Err(err).Warn("Release Install failed")
+
+			status.Release, status.Values = h.cleanupInstall(ctx, item, extension), values
+
+			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release install failed", err, expectedChecksum, revision)
+
+			return true, operator.Reconcile("Release Install Failed")
 		}
 
-		status.Release = extractReleaseStatus(release, expectedChecksum)
+		status.Release, status.Values = extractReleaseStatus(release, expectedChecksum), values
 
 		h.eventRecorder.Normal(extension, "Release Installed", "Release installed with version %d on chart %s (%s)", status.Release.Version, status.ChartInfo.Details.Name, status.ChartInfo.Details.Version)
 
 		return true, operator.Reconcile("Release Installed")
+	} else if status.Release == nil {
+		if isWorkflowRelease(release, status) {
+			return h.takeOverRelease(item, extension, status, release)
+		}
+
+		// The release was installed after the check of the configuration
+		err := errReleaseExists(extension.GetName())
+
+		logger.WrapObj(item).Err(err).Warn("Release already exists")
+
+		updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release already exists", err, expectedChecksum, revision)
+
+		return true, operator.Reconcile("Condition Changed")
 	} else if !labels.IsPlatformManaged(release) {
 		return false, operator.Stop("Release already installed")
 	}
@@ -614,9 +840,10 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 	// ("another operation (install/upgrade/rollback) is in progress") until the pending state is
 	// cleared, so the reconcile would otherwise retry the upgrade forever.
 	switch release.Info.Status {
-	case helmRelease.StatusPendingInstall:
+	case helmRelease.StatusPendingInstall, helmRelease.StatusUninstalling, helmRelease.StatusUninstalled:
 		// The initial install never completed and has no previous revision to roll back to - remove it
-		// so it can be re-installed on the next reconcile.
+		// so it can be re-installed on the next reconcile. The same applies to an uninstall which did not complete, e.g.
+		// the one of a failed install: Helm refuses to upgrade such a release.
 		logger.WrapObj(item).Warn("Release stuck in %s, uninstalling to recover", release.Info.Status)
 		if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
 			in.IgnoreNotFound = true
@@ -631,7 +858,22 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		// Roll back to the last deployed revision to clear the pending state; the next reconcile will
 		// re-run the upgrade if it is still needed.
 		logger.WrapObj(item).Warn("Release stuck in %s, rolling back to recover", release.Info.Status)
-		if err := h.helm.Rollback(ctx, extension.GetName()); err != nil {
+
+		// Without the version, Helm rolls back to the revision before the pending one. This is the failed upgrade if its
+		// rollback was interrupted.
+		deployed, err := h.helm.Deployed(ctx, extension.GetName())
+		if err != nil {
+			h.eventRecorder.Warning(extension, "Release Recovery Failed", "Failed to recover release stuck in %s: %s", release.Info.Status, err.Error())
+			return false, err
+		}
+
+		if err := h.helm.Rollback(ctx, extension.GetName(), func(in *action.Rollback) {
+			if deployed != nil {
+				in.Version = deployed.Version
+			}
+			in.Timeout = extension.Spec.Upgrade.GetTimeout()
+			in.MaxHistory = extension.Spec.Upgrade.GetMaxHistory()
+		}); err != nil {
 			h.eventRecorder.Warning(extension, "Release Recovery Failed", "Failed to recover release stuck in %s: %s", release.Info.Status, err.Error())
 			return false, err
 		}
@@ -640,21 +882,13 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		return true, operator.Reconcile("Recovered pending release")
 	}
 
-	if status.Release == nil || status.Release.Version != release.Version {
-		// status.Release == nil means we are seeing this release for the first time. For a release we
-		// installed ourselves the status is populated at install time, so this is an out-of-band release
-		// adopted from discovery: we have no trusted desired-state hash and cannot assume it matches.
-		adopted := status.Release == nil
-
+	if status.Release.Version != release.Version {
 		logger.WrapObj(item).Info("Fetch Helm Release Info")
 
-		status.Release = extractReleaseStatus(release, expectedChecksum)
-
-		if adopted {
-			// Clear the hash so the upgrade path below runs once and converges the adopted release to the
-			// desired chart and values on the next reconcile.
-			status.Release.Hash = ""
-		}
+		// Keep the hash of the configuration which was applied the last time: a new version of the release does not
+		// mean that the current one is applied, as Helm creates a version also when it rolls a failed upgrade back.
+		// A discovered release has no hash, so the upgrade below converges it to the desired chart and values.
+		status.Release = extractReleaseStatus(release, status.Release.Hash)
 
 		return true, operator.Reconcile("Release Fetched")
 	}
@@ -663,32 +897,47 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		// We need to run an upgrade
 		logger.WrapObj(item).Info("Upgrade Helm Release")
 
-		_, err = h.helm.Upgrade(ctx, extension.GetName(), helm.Chart(status.ChartInfo.Definition), helm.Values(status.Values), func(in *action.Upgrade) {
+		upgrade, err := h.helm.Upgrade(ctx, extension.GetName(), helm.Chart(status.ChartInfo.Definition), helm.Values(values), func(in *action.Upgrade) {
 			in.Namespace = extension.GetNamespace()
 
-			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService))
+			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService), labels.WithManagedBy(utilConstants.HelmManagedByWorkflows))
 		}, withUpgradeActionOverrides(extension.Spec.Upgrade))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Upgrade Failed", "Release upgrade failed: %s", err.Error())
+			logger.WrapObj(item).Err(err).Warn("Release upgrade failed")
 
-			return false, err
+			h.rollbackUpgrade(ctx, item, extension, release)
+
+			// The release has the chart and the values of another revision now, or the ones of a failed one. The hash
+			// is removed, so the upgrade is repeated also if the status said that the requested ones were applied.
+			if status.Release != nil {
+				status.Release.Hash = ""
+			}
+
+			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release upgrade failed", err, expectedChecksum, revision)
+
+			return true, operator.Reconcile("Release Upgrade Failed")
 		}
 
-		status.Release = extractReleaseStatus(release, expectedChecksum)
+		status.Release, status.Values = extractReleaseStatus(upgrade.After, expectedChecksum), values
 
 		h.eventRecorder.Normal(extension, "Release Upgraded", "Release upgraded with version %d on chart %s (%s)", status.Release.Version, status.ChartInfo.Details.Name, status.ChartInfo.Details.Version)
 
 		return true, operator.Reconcile("Release Upgraded")
 	}
 
-	if s := extractReleaseStatus(release, expectedChecksum); !s.Compare(status.Release) {
+	if s := extractReleaseStatus(release, expectedChecksum); !s.Compare(status.Release) || !status.Values.Equals(values) {
 		logger.WrapObj(item).Info("Release Update")
-		status.Release = s
+		status.Release, status.Values = s, values
 		return true, operator.Reconcile("Release Updated")
 	}
 
 	switch status.Release.Info.Status {
 	case helmRelease.StatusDeployed:
+		if status.Conditions.UpdateWithHashAndRevision(platformApi.InstalledCondition, true, "Release is installed", "Release is installed", expectedChecksum, revision) {
+			return true, operator.Reconcile("Condition Changed")
+		}
+
 		return false, nil
 
 	case helmRelease.StatusUnknown:
@@ -698,22 +947,93 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 		// Try to upgrade
 		logger.WrapObj(item).Info("Upgrade Helm Release")
 
-		_, err = h.helm.Upgrade(ctx, extension.GetName(), helm.Chart(status.ChartInfo.Definition), helm.Values(status.Values), func(in *action.Upgrade) {
+		upgrade, err := h.helm.Upgrade(ctx, extension.GetName(), helm.Chart(status.ChartInfo.Definition), helm.Values(values), func(in *action.Upgrade) {
 			in.Namespace = extension.GetNamespace()
 
-			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService))
+			in.Labels = labels.GetLabels(status.Deployment.GetName(), status.Chart.GetName(), labels.WithDeploymentName(status.Deployment.GetName()), labels.WithType(utilConstants.HelmTypeService), labels.WithManagedBy(utilConstants.HelmManagedByWorkflows))
 		}, withUpgradeActionOverrides(extension.Spec.Upgrade))
 		if err != nil {
 			h.eventRecorder.Warning(extension, "Release Upgrade Failed", "Release upgrade failed: %s", err.Error())
+			logger.WrapObj(item).Err(err).Warn("Release upgrade failed")
 
-			return false, err
+			h.rollbackUpgrade(ctx, item, extension, release)
+
+			// The release has the chart and the values of another revision now, or the ones of a failed one. The hash
+			// is removed, so the upgrade is repeated also if the status said that the requested ones were applied.
+			if status.Release != nil {
+				status.Release.Hash = ""
+			}
+
+			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release upgrade failed", err, expectedChecksum, revision)
+
+			return true, operator.Reconcile("Release Upgrade Failed")
 		}
 
-		status.Release = extractReleaseStatus(release, expectedChecksum)
+		status.Release, status.Values = extractReleaseStatus(upgrade.After, expectedChecksum), values
 
 		h.eventRecorder.Normal(extension, "Release Upgraded", "Release upgraded with version %d on chart %s (%s)", status.Release.Version, status.ChartInfo.Details.Name, status.ChartInfo.Details.Version)
 
 		return true, operator.Reconcile("Release Upgraded")
+	}
+}
+
+// cleanupInstall uninstalls the release a failed install left. It returns the release if it is still there, so it belongs
+// to the workflow. A release which is not failed was installed by someone else at the same time, and is left in place.
+func (h *handler) cleanupInstall(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow) *platformApi.ArangoPlatformWorkflowStatusRelease {
+	release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
+	if err != nil {
+		h.eventRecorder.Warning(extension, "Release Cleanup Failed", "Cleanup of the failed install failed: %s", err.Error())
+		logger.WrapObj(item).Err(err).Warn("Cleanup of the failed install failed")
+		return nil
+	}
+
+	if release == nil || release.Info.Status != helmRelease.StatusFailed || !labels.IsPlatformManaged(release) {
+		return nil
+	}
+
+	if _, err := h.helm.Uninstall(ctx, extension.GetName(), func(in *action.Uninstall) {
+		in.IgnoreNotFound = true
+		// The next install must not find the resources which are still being removed
+		in.Wait = true
+		in.Timeout = extension.Spec.Install.GetTimeout()
+	}); err != nil {
+		h.eventRecorder.Warning(extension, "Release Cleanup Failed", "Cleanup of the failed install failed: %s", err.Error())
+		logger.WrapObj(item).Err(err).Warn("Cleanup of the failed install failed")
+		return extractReleaseStatus(release, "")
+	}
+
+	return nil
+}
+
+// rollbackUpgrade rolls a failed upgrade back to the last deployed revision of the release. This is not always the one
+// before the upgrade, as an earlier failed upgrade may not have been rolled back. It is not rolled back if there is no
+// deployed revision, or if the upgrade failed before it changed the release.
+func (h *handler) rollbackUpgrade(ctx context.Context, item operation.Item, extension *platformApi.ArangoPlatformWorkflow, before *helm.Release) {
+	release, err := h.helm.Status(ctx, extension.GetName(), helm.WithoutResources)
+	if err == nil {
+		if release == nil || release.Version == before.Version || release.Info.Status != helmRelease.StatusFailed {
+			return
+		}
+
+		var deployed *helm.Release
+
+		deployed, err = h.helm.Deployed(ctx, extension.GetName())
+		if err == nil {
+			if deployed == nil {
+				return
+			}
+
+			err = h.helm.Rollback(ctx, extension.GetName(), func(in *action.Rollback) {
+				in.Version = deployed.Version
+				in.Timeout = extension.Spec.Upgrade.GetTimeout()
+				in.MaxHistory = extension.Spec.Upgrade.GetMaxHistory()
+			})
+		}
+	}
+
+	if err != nil {
+		h.eventRecorder.Warning(extension, "Release Rollback Failed", "Rollback of the failed upgrade failed: %s", err.Error())
+		logger.WrapObj(item).Err(err).Warn("Rollback of the failed upgrade failed")
 	}
 }
 

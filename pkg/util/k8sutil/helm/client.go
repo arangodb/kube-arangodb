@@ -27,6 +27,7 @@ import (
 	"sync"
 
 	"helm.sh/helm/v3/pkg/action"
+	"helm.sh/helm/v3/pkg/storage/driver"
 	apiErrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -80,6 +81,8 @@ type Client interface {
 	StatusObjects(ctx context.Context, name string, mods ...util.Mod[action.Status]) (*Release, []ResourceObject, error)
 
 	Status(ctx context.Context, name string, mods ...util.Mod[action.Status]) (*Release, error)
+	// Deployed returns the last deployed revision of the release, or nil if it has none
+	Deployed(ctx context.Context, name string) (*Release, error)
 	List(ctx context.Context, mods ...util.Mod[action.List]) ([]Release, error)
 	Install(ctx context.Context, chart Chart, values Values, mods ...util.Mod[action.Install]) (*Release, error)
 	Upgrade(ctx context.Context, name string, chart Chart, values Values, mods ...util.Mod[action.Upgrade]) (*UpgradeResponse, error)
@@ -118,6 +121,22 @@ func (c *client) Status(ctx context.Context, name string, mods ...util.Mod[actio
 	result, err := act.Run(name)
 	if err != nil {
 		if err.Error() == "release: not found" {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	if r, err := fromHelmRelease(result); err != nil {
+		return nil, err
+	} else {
+		return &r, nil
+	}
+}
+
+func (c *client) Deployed(ctx context.Context, name string) (*Release, error) {
+	result, err := c.helm.Releases.Deployed(name)
+	if err != nil {
+		if errors.Is(err, driver.ErrNoDeployedReleases) {
 			return nil, nil
 		}
 		return nil, err

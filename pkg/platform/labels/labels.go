@@ -60,6 +60,11 @@ func Type(r *helm.Release) utilConstants.HelmType {
 	return utilConstants.HelmType(Label(r, utilConstants.HelmLabelArangoDBType))
 }
 
+// IsManagedByWorkflow reports whether the release was installed or upgraded by an ArangoPlatformWorkflow.
+func IsManagedByWorkflow(r *helm.Release) bool {
+	return Label(r, utilConstants.HelmLabelArangoDBManagedBy) == utilConstants.HelmManagedByWorkflows
+}
+
 // WithDeploymentName adds the deployment-name release label used by the SchedulerV2 integration to
 // discover releases. Kept 1:1 with SchedulerV2 so workflow-installed releases match its selector.
 func WithDeploymentName(deployment string) util.ModR[map[string]string] {
@@ -73,6 +78,14 @@ func WithDeploymentName(deployment string) util.ModR[map[string]string] {
 func WithType(t utilConstants.HelmType) util.ModR[map[string]string] {
 	return func(m map[string]string) map[string]string {
 		m[utilConstants.HelmLabelArangoDBType] = t.String()
+		return m
+	}
+}
+
+// WithManagedBy tells on a release what installed it.
+func WithManagedBy(managedBy string) util.ModR[map[string]string] {
+	return func(m map[string]string) map[string]string {
+		m[utilConstants.HelmLabelArangoDBManagedBy] = managedBy
 		return m
 	}
 }

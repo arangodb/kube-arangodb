@@ -55,6 +55,10 @@ func (i *implementation) Alive(ctx context.Context, in *pbSharedV1.Empty) (*pbSh
 }
 
 func (i *implementation) List(ctx context.Context, in *pbSchedulerV2.SchedulerV2ListRequest) (*pbSchedulerV2.SchedulerV2ListResponse, error) {
+	if i.workflowEnabled() {
+		return i.listWorkflows(ctx, in)
+	}
+
 	var mods []util.Mod[action.List]
 
 	mods = append(mods, in.GetOptions().Options()...)
@@ -97,6 +101,10 @@ func (i *implementation) Status(ctx context.Context, in *pbSchedulerV2.Scheduler
 		return nil, status.Errorf(codes.InvalidArgument, "Name cannot be empty")
 	}
 
+	if i.workflowEnabled() {
+		return i.statusWorkflow(ctx, in)
+	}
+
 	resp, err := i.client.Status(ctx, in.GetName())
 	if err != nil {
 		logger.Err(err).Warn("Unable to run action: Status")
@@ -137,6 +145,12 @@ func (i *implementation) Install(ctx context.Context, in *pbSchedulerV2.Schedule
 		return nil, status.Errorf(codes.InvalidArgument, "Name cannot be empty")
 	}
 
+	// The workflow references the chart by the name of an ArangoPlatformChart, so a chart sent in the request
+	// can not be managed by it. Calling Helm directly would bypass the workflow.
+	if i.workflowEnabled() {
+		return nil, status.Errorf(codes.FailedPrecondition, "Install is not supported when the ArangoPlatformWorkflow integration is enabled, use InstallV2")
+	}
+
 	var mods []util.Mod[action.Install]
 
 	mods = append(mods, in.GetOptions().Options()...)
@@ -165,6 +179,12 @@ func (i *implementation) Install(ctx context.Context, in *pbSchedulerV2.Schedule
 func (i *implementation) Upgrade(ctx context.Context, in *pbSchedulerV2.SchedulerV2UpgradeRequest) (*pbSchedulerV2.SchedulerV2UpgradeResponse, error) {
 	if in.GetName() == "" {
 		return nil, status.Errorf(codes.InvalidArgument, "Name cannot be empty")
+	}
+
+	// The workflow references the chart by the name of an ArangoPlatformChart, so a chart sent in the request
+	// can not be managed by it. Calling Helm directly would bypass the workflow.
+	if i.workflowEnabled() {
+		return nil, status.Errorf(codes.FailedPrecondition, "Upgrade is not supported when the ArangoPlatformWorkflow integration is enabled, use UpgradeV2")
 	}
 
 	var mods []util.Mod[action.Upgrade]
@@ -209,7 +229,7 @@ func (i *implementation) Uninstall(ctx context.Context, in *pbSchedulerV2.Schedu
 	}
 
 	if i.workflowEnabled() {
-		return i.uninstallWorkflow(ctx, in.GetName())
+		return i.uninstallWorkflow(ctx, in)
 	}
 
 	var mods []util.Mod[action.Uninstall]
