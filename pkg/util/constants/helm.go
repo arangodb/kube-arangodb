@@ -41,6 +41,8 @@ const (
 	// HelmManagedByWorkflows is the value of the HelmLabelArangoDBManagedBy label of a release installed or upgraded by an
 	// ArangoPlatformWorkflow.
 	HelmManagedByWorkflows = "workflows"
+	// HelmManagedByServices is the value of HelmLabelArangoDBManagedBy on the releases of the ArangoPlatformServices
+	HelmManagedByServices = "services"
 
 	// AnnotationArangoDBDiscovered marks an ArangoPlatformWorkflow the discovery created for an existing release
 	AnnotationArangoDBDiscovered = HelmLabelInstallationBase + "/discovered"
