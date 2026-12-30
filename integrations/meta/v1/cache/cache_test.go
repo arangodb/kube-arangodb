@@ -491,10 +491,8 @@ func Test_EncryptedRemoteCache_Required(t *testing.T) {
 		requireValue(t, u, "plain", "value")
 	})
 
-	t.Run("Readable once all objects are encrypted", func(t *testing.T) {
-		changed, err := c.RewrapAll(t.Context())
-		require.NoError(t, err)
-		require.Equal(t, 1, changed)
+	t.Run("Readable once the object is saved again", func(t *testing.T) {
+		require.NoError(t, c.Put(t.Context(), "plain", newTestObject(t, "plain", "value")))
 
 		requireValue(t, c, "plain", "value")
 		requireSets(t, store, "plain", a)
@@ -504,92 +502,32 @@ func Test_EncryptedRemoteCache_Required(t *testing.T) {
 	requireValue(t, c, "plain", "value")
 }
 
-// Test_EncryptedRemoteCache_Rewrap checks how the objects follow a change of the keys, without a new content
-func Test_EncryptedRemoteCache_Rewrap(t *testing.T) {
-	a, b, other := newTestToken(t, "a"), newTestToken(t, "b"), newTestToken(t, "other")
+// Test_EncryptedRemoteCache_Retired checks that the objects which are saved again do not depend on a retired key
+func Test_EncryptedRemoteCache_Retired(t *testing.T) {
+	a, b := newTestToken(t, "a"), newTestToken(t, "b")
 
 	store := tcache.NewRemoteCache[*Object]()
 
 	c := NewEncryptedRemoteCache(store, encryption.NewSet(a))
 	require.NoError(t, c.Put(t.Context(), "key", newTestObject(t, "key", "value")))
+	requireSets(t, store, "key", a)
 
-	before := requireSets(t, store, "key", a)
+	// The retired key still reads the objects, but the new and the changed ones do not depend on it
+	c.SetEncryption(encryption.NewSet(b, encryption.NewDecryptOnly(a)))
+	requireValue(t, c, "key", "value")
 
-	t.Run("Unchanged encryption", func(t *testing.T) {
-		changed, err := c.Rewrap(t.Context(), "key")
-		require.NoError(t, err)
-		require.False(t, changed)
+	require.NoError(t, c.Put(t.Context(), "new", newTestObject(t, "new", "value")))
+	requireSets(t, store, "new", b)
 
-		changed, err = c.Rewrap(t.Context(), "missing")
-		require.NoError(t, err)
-		require.False(t, changed)
-	})
+	obj, _, err := c.Get(t.Context(), "key")
+	require.NoError(t, err)
+	require.NoError(t, c.Put(t.Context(), "key", obj))
+	requireSets(t, store, "key", b)
 
-	t.Run("New key", func(t *testing.T) {
-		c.SetEncryption(encryption.NewSet(b, a))
-
-		changed, err := c.Rewrap(t.Context(), "key")
-		require.NoError(t, err)
-		require.True(t, changed)
-
-		// The content is not encrypted again, and the other fields of the object are kept
-		after := requireSets(t, store, "key", b, a)
-		require.Equal(t, before.GetObject(), after.GetObject())
-		require.Equal(t, before.GetEncryption().GetHash(), after.GetEncryption().GetHash())
-
-		stored, _, err := c.Stored(t.Context(), "key")
-		require.NoError(t, err)
-		require.Equal(t, "rev", stored.GetRev())
-		require.Equal(t, int64(1000), stored.Meta.Updated.Unix())
-
-		changed, err = c.Rewrap(t.Context(), "key")
-		require.NoError(t, err)
-		require.False(t, changed)
-	})
-
-	t.Run("Retired key", func(t *testing.T) {
-		// The retired key still reads the objects, but the new and the changed ones do not depend on it
-		c.SetEncryption(encryption.NewSet(b, encryption.NewDecryptOnly(a)))
-
-		require.NoError(t, c.Put(t.Context(), "new", newTestObject(t, "new", "value")))
-		requireSets(t, store, "new", b)
-
-		changed, err := c.RewrapAll(t.Context())
-		require.NoError(t, err)
-		require.Equal(t, 1, changed)
-
-		requireSets(t, store, "key", b)
-
-		// The key is not needed anymore
-		c.SetEncryption(encryption.NewSet(b))
-		requireValue(t, c, "key", "value")
-		requireValue(t, c, "new", "value")
-	})
-
-	t.Run("Object which can not be decrypted does not stop the others", func(t *testing.T) {
-		require.NoError(t, NewEncryptedRemoteCache(store, encryption.NewSet(other)).Put(t.Context(), "other", newTestObject(t, "other", "value")))
-		require.NoError(t, store.Put(t.Context(), "plain", newTestObject(t, "plain", "value")))
-
-		c.SetEncryption(encryption.NewSet(a, b))
-
-		changed, err := c.RewrapAll(t.Context())
-		require.Error(t, err)
-		require.True(t, encryption.IsNoEncryptionError(errors.ExpandArray(err)[0]))
-		require.Len(t, errors.ExpandArray(err), 1)
-
-		// key, new and plain
-		require.Equal(t, 3, changed)
-		requireSets(t, store, "plain", a, b)
-		requireSets(t, store, "other", other)
-	})
-
-	t.Run("Disabled encryption", func(t *testing.T) {
-		u := NewEncryptedRemoteCache(store, encryption.NewUnencrypted())
-
-		changed, err := u.RewrapAll(t.Context())
-		require.NoError(t, err)
-		require.Zero(t, changed)
-	})
+	// The key is not needed anymore
+	c.SetEncryption(encryption.NewSet(b))
+	requireValue(t, c, "key", "value")
+	requireValue(t, c, "new", "value")
 }
 
 // Test_EncryptedRemoteCache_Move checks that an object is moved only if it can be read
