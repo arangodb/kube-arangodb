@@ -45,15 +45,27 @@ type testClock struct {
 	lock sync.Mutex
 
 	now time.Time
+
+	// real is set if the clock returns the real time
+	real bool
 }
 
 func newTestClock() *testClock {
 	return &testClock{now: time.Unix(1000000, 0)}
 }
 
+// newRealClock returns the clock with the real time, for the tests where the elections run in the background
+func newRealClock() *testClock {
+	return &testClock{real: true}
+}
+
 func (c *testClock) Now() time.Time {
 	c.lock.Lock()
 	defer c.lock.Unlock()
+
+	if c.real {
+		return time.Now()
+	}
 
 	return c.now
 }
