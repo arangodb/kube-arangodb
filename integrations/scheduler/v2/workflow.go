@@ -221,16 +221,43 @@ func (i *implementation) waitForRelease(ctx context.Context, wf, before *platfor
 	return nil, err
 }
 
-// removeWorkflow removes the workflow and waits until it is gone, so its name can be used again
+// removeWorkflow removes the workflow of the call and waits until it is gone, so its name can be used again. The workflow
+// is not removed if it was changed since the call saved it: the refusal is the one of a later call then, and the release
+// can be a working one, which the removal would uninstall. The delete has the resource version of this check as its
+// precondition, so a change in between is not missed, and is repeated if only the status changed.
 func (i *implementation) removeWorkflow(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow) error {
-	if err := i.workflows().Delete(ctx, wf.GetName(), meta.DeleteOptions{
-		Preconditions: meta.NewUIDPreconditions(string(wf.GetUID())),
+	client := i.workflows()
+
+	changed := false
+
+	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		current, err := client.Get(ctx, wf.GetName(), meta.GetOptions{})
+		if err != nil {
+			return err
+		}
+
+		if current.GetUID() != wf.GetUID() || current.GetGeneration() != wf.GetGeneration() {
+			changed = true
+			return nil
+		}
+
+		return client.Delete(ctx, wf.GetName(), meta.DeleteOptions{
+			Preconditions: &meta.Preconditions{
+				UID:             util.NewType(current.GetUID()),
+				ResourceVersion: util.NewType(current.GetResourceVersion()),
+			},
+		})
 	}); err != nil {
 		if apiErrors.IsNotFound(err) {
 			return nil
 		}
 
 		return err
+	}
+
+	if changed {
+		logger.Str("name", wf.GetName()).Info("Workflow was changed by another call, it is not removed")
+		return nil
 	}
 
 	_, _, err := i.pollWorkflow(ctx, wf, "is not removed", func(current *platformApi.ArangoPlatformWorkflow) (bool, error) {

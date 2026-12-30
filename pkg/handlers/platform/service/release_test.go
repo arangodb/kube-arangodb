@@ -706,3 +706,65 @@ func Test_Release_Import(t *testing.T) {
 		require.Equal(t, existing(false), c.release)
 	})
 }
+
+// Test_Release_FailedUpgradeWithAppliedHash checks a release which is failed while the status has the hash of the requested
+// chart and values, as the status of an older operator has it after a failed upgrade, and the one of a failed release which
+// was taken over. The upgrade which fails again is rolled back to the deployed revision, which must not be reported as the
+// requested one.
+func Test_Release_FailedUpgradeWithAppliedHash(t *testing.T) {
+	c := &helmInstalls{}
+	e := newServiceEnv(t, c)
+	e.update(t, `{"database":"a"}`)
+
+	require.True(t, e.reconcile(t).Status.Conditions.IsTrue(platformApi.InstalledCondition))
+
+	// The upgrade to the new values failed
+	e.update(t, `{"database":"b"}`)
+
+	objects := e.h.client.PlatformV1().ArangoPlatformServices("test")
+
+	obj, err := objects.Get(t.Context(), "app", meta.GetOptions{})
+	require.NoError(t, err)
+
+	values, err := requestedValues(obj, &obj.Status, &api.ArangoDeployment{ObjectMeta: meta.ObjectMeta{Name: "deployment"}})
+	require.NoError(t, err)
+
+	failed := *c.release
+	failed.Version = 2
+	failed.Values = helm.Values(values)
+	failed.Info.Status = helmRelease.StatusFailed
+
+	c.deployed, c.release = c.release, &failed
+
+	obj.Status.Release.Version = 2
+	obj.Status.Release.Hash = util.SHA256FromStringArray(obj.Status.ChartInfo.Checksum, values.SHA256())
+	obj.Status.Release.Info.Status = helmRelease.StatusFailed
+
+	_, err = objects.UpdateStatus(t.Context(), obj, meta.UpdateOptions{})
+	require.NoError(t, err)
+
+	c.err = errors.Errorf("upgrade is forbidden")
+
+	obj = e.reconcile(t)
+	require.Equal(t, 1, c.upgrades)
+	require.Equal(t, 1, c.rollbacks)
+	require.False(t, obj.Status.Conditions.IsTrue(platformApi.InstalledCondition))
+
+	// The deployed revision has the old values, so the release is not installed, and the upgrade is repeated
+	e.elapse(t, platformApi.InstalledCondition)
+
+	obj = e.reconcile(t)
+	require.Equal(t, helmRelease.StatusDeployed, c.release.Info.Status)
+	require.Contains(t, string(c.release.Values), `"database":"a"`)
+	require.False(t, obj.Status.Conditions.IsTrue(platformApi.InstalledCondition))
+	require.False(t, obj.Status.Conditions.IsTrue(platformApi.ReadyCondition))
+	require.Equal(t, 2, c.upgrades)
+
+	c.err = nil
+	e.elapse(t, platformApi.InstalledCondition)
+
+	obj = e.reconcile(t)
+	require.True(t, obj.Status.Conditions.IsTrue(platformApi.InstalledCondition))
+	require.True(t, obj.Status.Conditions.IsTrue(platformApi.ReadyCondition))
+	require.Contains(t, string(c.release.Values), `"database":"b"`)
+}

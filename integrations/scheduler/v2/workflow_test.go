@@ -1356,3 +1356,96 @@ func Test_Workflow_Apply(t *testing.T) {
 		})
 	}
 }
+
+// Test_Workflow_Overlap checks the calls for one release which overlap: the call which created the workflow does not remove
+// it if a later call changed it, as the refusal of the later call is not the one of its own request.
+func Test_Workflow_Overlap(t *testing.T) {
+	*features.SchedulerV2Workflow().EnabledPointer() = true
+	t.Cleanup(func() { features.SchedulerV2Workflow().Reset() })
+
+	ctx, c := context.WithCancel(context.Background())
+	defer c()
+
+	scheduler, ns, client, _ := MockClient(t, ctx, func(c Configuration) Configuration {
+		c.Deployment = "test-deployment"
+		return c
+	})
+
+	workflows := client.Arango().PlatformV1().ArangoPlatformWorkflows(ns)
+
+	const (
+		valid   = `{"config":"valid"}`
+		invalid = `{"config":"invalid"}`
+	)
+
+	mockWorkflowOperator(t, client, ns, func(wf *platformApi.ArangoPlatformWorkflow) (sharedApi.ConditionType, bool, string) {
+		if string(wf.Spec.Values) == invalid {
+			return platformApi.ConfigurationValidCondition, false, "database name is required to install the service"
+		}
+
+		return platformApi.ConfigurationValidCondition, true, "Configuration is valid"
+	}, "chart")
+
+	// The preconditions of the deletes of the workflows
+	var lock sync.Mutex
+	var deletes []*meta.Preconditions
+
+	client.Arango().(*versionedFake.Clientset).PrependReactor("delete", platform.ArangoPlatformWorkflowResourcePlural, func(action k8sTesting.Action) (bool, runtime.Object, error) {
+		lock.Lock()
+		defer lock.Unlock()
+
+		deletes = append(deletes, action.(k8sTesting.DeleteActionImpl).DeleteOptions.Preconditions)
+
+		return false, nil, nil
+	})
+
+	t.Run("The workflow which a later call changed is not removed", func(t *testing.T) {
+		var wg sync.WaitGroup
+		var installErr, upgradeErr error
+
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+
+			_, installErr = scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "app", Chart: "chart", Values: [][]byte{[]byte(valid)}})
+		}()
+
+		// The install has created the workflow, and waits for the operator
+		require.Eventually(t, func() bool {
+			_, err := workflows.Get(ctx, "app", meta.GetOptions{})
+			return err == nil
+		}, 5*time.Second, 10*time.Millisecond)
+
+		go func() {
+			defer wg.Done()
+
+			_, upgradeErr = scheduler.UpgradeV2(ctx, &pbSchedulerV2.SchedulerV2UpgradeV2Request{Name: "app", Chart: "chart", Values: [][]byte{[]byte(invalid)}})
+		}()
+
+		wg.Wait()
+
+		// The upgrade is refused
+		tgrpc.AsGRPCError(t, upgradeErr).Code(t, codes.Internal)
+
+		// The install read the refusal of the upgrade, which is not a reason to remove the workflow it created
+		wf, err := workflows.Get(ctx, "app", meta.GetOptions{})
+		require.NoError(t, err, "install: %v", installErr)
+		require.Nil(t, wf.GetDeletionTimestamp())
+		require.Equal(t, valid, string(wf.Spec.Values))
+		require.Empty(t, deletes)
+	})
+
+	t.Run("The refused workflow is removed with the resource version it was checked with", func(t *testing.T) {
+		_, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "refused", Chart: "chart", Values: [][]byte{[]byte(invalid)}})
+		tgrpc.AsGRPCError(t, err).Code(t, codes.Internal)
+
+		_, err = workflows.Get(ctx, "refused", meta.GetOptions{})
+		require.True(t, apiErrors.IsNotFound(err))
+
+		require.Len(t, deletes, 1)
+		require.NotNil(t, deletes[0])
+		require.NotNil(t, deletes[0].UID)
+		require.NotNil(t, deletes[0].ResourceVersion)
+	})
+}

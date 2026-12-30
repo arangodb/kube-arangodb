@@ -774,6 +774,13 @@ func (h *handler) upgradeRelease(ctx context.Context, item operation.Item, exten
 
 		h.rollbackUpgrade(ctx, item, extension, release)
 
+		// The release has the chart and the values of another revision now, or the ones of a failed one. The hash is
+		// removed, so the upgrade is repeated also if the status said that the requested ones were applied already, as
+		// the status of an older operator does, or the one of a release which was taken over.
+		if status.Release != nil {
+			status.Release.Hash = ""
+		}
+
 		updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release upgrade failed", err, checksum, revision)
 
 		return true, operator.Reconcile("Release Upgrade Failed")

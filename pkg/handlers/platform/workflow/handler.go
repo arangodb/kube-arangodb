@@ -908,6 +908,12 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 
 			h.rollbackUpgrade(ctx, item, extension, release)
 
+			// The release has the chart and the values of another revision now, or the ones of a failed one. The hash
+			// is removed, so the upgrade is repeated also if the status said that the requested ones were applied.
+			if status.Release != nil {
+				status.Release.Hash = ""
+			}
+
 			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release upgrade failed", err, expectedChecksum, revision)
 
 			return true, operator.Reconcile("Release Upgrade Failed")
@@ -951,6 +957,12 @@ func (h *handler) HandleRelease(ctx context.Context, item operation.Item, extens
 			logger.WrapObj(item).Err(err).Warn("Release upgrade failed")
 
 			h.rollbackUpgrade(ctx, item, extension, release)
+
+			// The release has the chart and the values of another revision now, or the ones of a failed one. The hash
+			// is removed, so the upgrade is repeated also if the status said that the requested ones were applied.
+			if status.Release != nil {
+				status.Release.Hash = ""
+			}
 
 			updateFailedCondition(&status.Conditions, platformApi.InstalledCondition, "Release upgrade failed", err, expectedChecksum, revision)
 
