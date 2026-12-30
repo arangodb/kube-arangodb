@@ -100,6 +100,7 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		require.NotNil(t, wf.Spec.Deployment)
 		require.Equal(t, "depl-a", wf.Spec.Deployment.GetName())
 		require.Equal(t, "depl-a", wf.GetLabels()[utilConstants.LabelArangoDBDeploymentName])
+		require.Equal(t, "true", wf.GetAnnotations()[utilConstants.AnnotationArangoDBDiscovered])
 	})
 
 	t.Run("The labels of the release are copied to the workflow", func(t *testing.T) {
@@ -168,6 +169,17 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 		require.True(t, apiErrors.IsNotFound(err))
 	})
 
+	t.Run("Release installed by a workflow is not discovered", func(t *testing.T) {
+		h := newHandler()
+
+		r := release("app", "")
+		r.Labels[utilConstants.HelmLabelArangoDBManagedBy] = utilConstants.HelmManagedByWorkflows
+		require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, r))
+
+		_, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
+		require.True(t, apiErrors.IsNotFound(err))
+	})
+
 	t.Run("Release in the status of an existing workflow", func(t *testing.T) {
 		known := &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 7, Hash: "hash"}
 
@@ -175,7 +187,13 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 			deployment string
 			created    time.Time
 			deleted    bool
-			release    *platformApi.ArangoPlatformWorkflowStatusRelease
+
+			// existing is a release which was not installed by a workflow
+			existing    bool
+			labels      map[string]string
+			annotations map[string]string
+
+			release *platformApi.ArangoPlatformWorkflowStatusRelease
 
 			expected *platformApi.ArangoPlatformWorkflowStatusRelease
 		}{
@@ -183,6 +201,22 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 				deployment: "depl-a",
 				created:    time.Now().Add(-discoveryWorkflowAge),
 				expected:   &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app"},
+			},
+			"Missing, the workflow was created by the discovery": {
+				deployment:  "depl-a",
+				existing:    true,
+				annotations: map[string]string{utilConstants.AnnotationArangoDBDiscovered: "true"},
+				expected:    &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app"},
+			},
+			"Release does not belong to the workflow": {deployment: "depl-a", existing: true},
+			"Release does not belong to the workflow, which has the labels of the control plane": {
+				deployment: "depl-a",
+				existing:   true,
+				labels: map[string]string{
+					utilConstants.HelmLabelArangoDBManaged:   "true",
+					utilConstants.HelmLabelArangoDBType:      utilConstants.HelmTypeService.String(),
+					utilConstants.HelmLabelArangoDBManagedBy: utilConstants.HelmManagedByWorkflows,
+				},
 			},
 			"Known":                     {deployment: "depl-a", release: known, expected: known},
 			"Workflow was just created": {deployment: "depl-a", created: time.Now()},
@@ -193,7 +227,7 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 				h := newHandler()
 
 				wf := &platformApi.ArangoPlatformWorkflow{
-					ObjectMeta: meta.ObjectMeta{Name: "app", Namespace: ns, CreationTimestamp: meta.NewTime(tc.created)},
+					ObjectMeta: meta.ObjectMeta{Name: "app", Namespace: ns, CreationTimestamp: meta.NewTime(tc.created), Labels: tc.labels, Annotations: tc.annotations},
 					Spec:       platformApi.ArangoPlatformWorkflowSpec{Deployment: &sharedApi.Object{Name: tc.deployment}},
 					Status:     platformApi.ArangoPlatformWorkflowStatus{Release: tc.release},
 				}
@@ -205,7 +239,11 @@ func Test_ensureDiscoveredWorkflow(t *testing.T) {
 				_, err := h.client.PlatformV1().ArangoPlatformWorkflows(ns).Create(context.Background(), wf, meta.CreateOptions{})
 				require.NoError(t, err)
 
-				require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, release("app", "")))
+				r := release("app", "")
+				if !tc.existing {
+					r.Labels[utilConstants.HelmLabelArangoDBManagedBy] = utilConstants.HelmManagedByWorkflows
+				}
+				require.NoError(t, h.ensureDiscoveredWorkflow(context.Background(), depl, r))
 
 				wf, err = h.client.PlatformV1().ArangoPlatformWorkflows(ns).Get(context.Background(), "app", meta.GetOptions{})
 				require.NoError(t, err)

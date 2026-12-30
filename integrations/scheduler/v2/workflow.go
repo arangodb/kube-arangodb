@@ -613,7 +613,7 @@ func newChartReleaseFromWorkflow(in *platformApi.ArangoPlatformWorkflow) *pbSche
 
 	if len(in.Status.Values) > 0 {
 		rel.Values = in.Status.Values
-	} else if len(in.Spec.Values) > 0 {
+	} else if in.Status.Release == nil && len(in.Spec.Values) > 0 {
 		// The operator did not render the values yet, the requested ones are returned
 		rel.Values = in.Spec.Values
 	}

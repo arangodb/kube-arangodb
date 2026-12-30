@@ -475,6 +475,25 @@ func Test_Workflow_Values(t *testing.T) {
 		check(t, "app", rendered)
 	})
 
+	t.Run("Requested values are not returned for a release without values", func(t *testing.T) {
+		wf, err := workflows.Get(ctx, "app", meta.GetOptions{})
+		require.NoError(t, err)
+
+		wf.Status.Values = nil
+		wf.Status.Release = &platformApi.ArangoPlatformWorkflowStatusRelease{Name: "app", Version: 1}
+
+		_, err = workflows.UpdateStatus(ctx, wf, meta.UpdateOptions{})
+		require.NoError(t, err)
+
+		status, err := scheduler.Status(ctx, &pbSchedulerV2.SchedulerV2StatusRequest{Name: "app"})
+		require.NoError(t, err)
+		require.Empty(t, status.GetRelease().GetValues())
+
+		list, err := scheduler.List(ctx, &pbSchedulerV2.SchedulerV2ListRequest{})
+		require.NoError(t, err)
+		require.Empty(t, list.GetReleases()["app"].GetValues())
+	})
+
 	t.Run("Release without values has none", func(t *testing.T) {
 		resp, err := scheduler.InstallV2(ctx, &pbSchedulerV2.SchedulerV2InstallV2Request{Name: "empty", Chart: "chart"})
 		require.NoError(t, err)

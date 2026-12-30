@@ -83,7 +83,7 @@ func (h *handler) runDiscovery(stopCh <-chan struct{}) {
 }
 
 // discover scans every ArangoDeployment in the operator namespace for platform service Helm releases and
-// creates an ArangoPlatformWorkflow for each release that is not yet owned by one. The release is set in the status of
+// creates an ArangoPlatformWorkflow for each release that is not yet owned by one, and was not installed by one. The release is set in the status of
 // the workflow, as the reconcile handler does not take over a release which is not there.
 func (h *handler) discover(ctx context.Context) error {
 	ns := h.operator.Namespace()
@@ -148,15 +148,25 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 	name := release.Name
 
 	if wf, err := h.client.PlatformV1().ArangoPlatformWorkflows(depl.GetNamespace()).Get(ctx, name, meta.GetOptions{}); err == nil {
-		// Already owned by a workflow. Its status misses the release if it was not saved, e.g. if the operator was
-		// restarted during the install.
 		if wf.Spec.Deployment.GetName() != depl.GetName() || time.Since(wf.GetCreationTimestamp().Time) < discoveryWorkflowAge {
+			return nil
+		}
+
+		// The status misses the release of the workflow if it was not saved, e.g. if the operator was restarted during the
+		// install, or during the discovery. Any other release was installed before the workflow was created, and does not
+		// belong to it.
+		if !platformLabels.IsManagedByWorkflow(release) && wf.GetAnnotations()[utilConstants.AnnotationArangoDBDiscovered] != "true" {
 			return nil
 		}
 
 		return h.setDiscoveredRelease(ctx, wf, release)
 	} else if !apiErrors.IsNotFound(err) {
 		return err
+	}
+
+	if platformLabels.IsManagedByWorkflow(release) {
+		// Installed by a workflow, there is nothing to discover
+		return nil
 	}
 
 	switch release.Info.Status {
@@ -202,6 +212,8 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 			Name:      name,
 			Namespace: depl.GetNamespace(),
 			Labels:    wfLabels,
+			// The labels can be set by the calls of the SchedulerV2
+			Annotations: map[string]string{utilConstants.AnnotationArangoDBDiscovered: "true"},
 		},
 		Spec: spec,
 	}
@@ -219,8 +231,8 @@ func (h *handler) ensureDiscoveredWorkflow(ctx context.Context, depl *api.Arango
 	return h.setDiscoveredRelease(ctx, wf, release)
 }
 
-// setDiscoveredRelease sets the release in the status of the workflow if it is not there, so the workflow takes it over.
-// If the handler replaces the status at the same time, the release is set by the next discovery.
+// setDiscoveredRelease sets the release and its values in the status of the workflow if the release is not there, so the
+// workflow takes it over.
 func (h *handler) setDiscoveredRelease(ctx context.Context, wf *platformApi.ArangoPlatformWorkflow, release *helm.Release) error {
 	client := h.client.PlatformV1().ArangoPlatformWorkflows(wf.GetNamespace())
 
@@ -234,7 +246,7 @@ func (h *handler) setDiscoveredRelease(ctx context.Context, wf *platformApi.Aran
 			return nil
 		}
 
-		current.Status.Release = extractReleaseStatus(release, "")
+		current.Status.Release, current.Status.Values = extractReleaseStatus(release, ""), sharedApi.Any(release.Values)
 
 		_, err = client.UpdateStatus(ctx, current, meta.UpdateOptions{})
 		return err

@@ -35,6 +35,16 @@ const (
 	// HelmLabelArangoDBType set to platform or service
 	HelmLabelArangoDBType = HelmLabelInstallationBase + "/type"
 
+	// HelmLabelArangoDBManagedBy tells what installed the release, see HelmManagedByWorkflows
+	HelmLabelArangoDBManagedBy = HelmLabelInstallationBase + "/managed-by"
+
+	// HelmManagedByWorkflows is the value of the HelmLabelArangoDBManagedBy label of a release installed or upgraded by an
+	// ArangoPlatformWorkflow.
+	HelmManagedByWorkflows = "workflows"
+
+	// AnnotationArangoDBDiscovered marks an ArangoPlatformWorkflow the discovery created for an existing release
+	AnnotationArangoDBDiscovered = HelmLabelInstallationBase + "/discovered"
+
 	HelmLabelTag = HelmLabelBase + "/tag"
 
 	// LabelArangoDBDeploymentName tags a Helm release with the owning ArangoDeployment name. It is kept
