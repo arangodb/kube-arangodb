@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -59,7 +59,7 @@ type MetaV1Client interface {
 	// GetBatch returns the Object from the Meta Store in batches. If TTL is set to 0, result is not cached
 	GetBatch(ctx context.Context, in *ObjectBatchRequest, opts ...grpc.CallOption) (*ObjectBatchResponse, error)
 	// Set saves the object in the Meta Store
-	// Optionally, will check Revision for the conflict management
+	// Optionally, will check Revision for the conflict management, or will save the object only if it does not exist yet
 	Set(ctx context.Context, in *SetRequest, opts ...grpc.CallOption) (*ObjectResponse, error)
 	// Delete deletes the object from the Meta Store
 	Delete(ctx context.Context, in *ObjectRequest, opts ...grpc.CallOption) (*definition.Empty, error)
@@ -158,7 +158,7 @@ type MetaV1Server interface {
 	// GetBatch returns the Object from the Meta Store in batches. If TTL is set to 0, result is not cached
 	GetBatch(context.Context, *ObjectBatchRequest) (*ObjectBatchResponse, error)
 	// Set saves the object in the Meta Store
-	// Optionally, will check Revision for the conflict management
+	// Optionally, will check Revision for the conflict management, or will save the object only if it does not exist yet
 	Set(context.Context, *SetRequest) (*ObjectResponse, error)
 	// Delete deletes the object from the Meta Store
 	Delete(context.Context, *ObjectRequest) (*definition.Empty, error)

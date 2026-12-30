@@ -216,6 +216,10 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (_ *
 
 	key := i.cfg.Key(req.GetKey())
 
+	if req.GetCreate() && req.Revision != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "Key %s cannot be created with revision %s", key, req.GetRevision())
+	}
+
 	var objMeta ObjectMeta
 
 	objMeta.Updated = meta.Now()
@@ -243,7 +247,16 @@ func (i *implementation) Set(ctx context.Context, req *pbMetaV1.SetRequest) (_ *
 
 	obj.Object.Object = nobj
 
-	if err := i.cache.Put(ctx, key, &obj); err != nil {
+	if req.GetCreate() {
+		created, err := i.cache.Create(ctx, key, &obj)
+		if err != nil {
+			return nil, storeError(ctx, key, err)
+		}
+
+		if !created {
+			return nil, status.Errorf(codes.AlreadyExists, "Key %s already exists", key)
+		}
+	} else if err := i.cache.Put(ctx, key, &obj); err != nil {
 		if adbDriverV2Shared.IsPreconditionFailed(err) {
 			logger.Err(err).Str("key", key).Warn("Precondition failed")
 			return nil, status.Errorf(codes.FailedPrecondition, "Key %s cannot be updated with revision %s", key, req.GetRevision())

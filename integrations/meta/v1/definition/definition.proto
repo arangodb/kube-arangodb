@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -39,7 +39,7 @@ service MetaV1 {
   rpc GetBatch (ObjectBatchRequest) returns (ObjectBatchResponse);
 
   // Set saves the object in the Meta Store
-  // Optionally, will check Revision for the conflict management
+  // Optionally, will check Revision for the conflict management, or will save the object only if it does not exist yet
   rpc Set (SetRequest) returns (ObjectResponse);
 
   // Delete deletes the object from the Meta Store
@@ -84,6 +84,9 @@ message SetRequest {
 
   // Secret defines secret for the object encryption
   optional ObjectSecret secret = 5;
+  // Create defines if the object is saved only if it does not exist yet. The existing object is not changed, and the call
+  // fails with AlreadyExists. It cannot be used together with the Revision
+  optional bool create = 6;
 }
 
 // MoveRequest defines request for MetaV1 Object Move Request

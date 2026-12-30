@@ -59,6 +59,23 @@ func (l *localRemoteCache[T]) Put(ctx context.Context, key string, obj T) error 
 	return nil
 }
 
+func (l *localRemoteCache[T]) Create(ctx context.Context, key string, obj T) (bool, error) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	if _, ok := l.objects[key]; ok {
+		return false, nil
+	}
+
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return false, err
+	}
+
+	l.objects[key] = data
+	return true, nil
+}
+
 func (l *localRemoteCache[T]) Get(ctx context.Context, key string) (T, bool, error) {
 	l.lock.Lock()
 	defer l.lock.Unlock()

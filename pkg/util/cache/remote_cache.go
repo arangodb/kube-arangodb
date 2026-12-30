@@ -71,6 +71,10 @@ type RemoteCache[T RemoteCacheObject] interface {
 	// Put puts the key in the cache
 	Put(ctx context.Context, key string, obj T) error
 
+	// Create puts the key in the cache only if it does not exist yet, the existing object is not changed
+	// Returns Created, Error
+	Create(ctx context.Context, key string, obj T) (bool, error)
+
 	// Get gets the key from the cache
 	// Returns T, Exists, Error
 	Get(ctx context.Context, key string) (T, bool, error)
@@ -131,6 +135,32 @@ func (r *remoteCache[T]) Put(ctx context.Context, key string, obj T) error {
 	}
 
 	return nil
+}
+
+func (r *remoteCache[T]) Create(ctx context.Context, key string, obj T) (bool, error) {
+	if k := obj.GetKey(); k != key {
+		return false, errors.Errorf("Invalid key in the object. Got %s, expected %s", k, key)
+	}
+
+	client, err := r.collection.Get(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	// The document is only inserted, which is refused by the unique key if it exists. Any other conflict, like the one
+	// of the concurrent writes, does not say that it exists, so it is returned as an error.
+	if _, err := client.CreateDocumentWithOptions(ctx, obj, &adbDriverV2.CollectionDocumentCreateOptions{}); err != nil {
+		if adbDriverV2Shared.IsArangoErrorWithErrorNum(err, adbDriverV2Shared.ErrArangoUniqueConstraintViolated) {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	// The object which was read before, and is gone meanwhile, is not the created one
+	r.cache.Invalidate(key)
+
+	return true, nil
 }
 
 func (r *remoteCache[T]) cacheRead(ctx context.Context, key string) (T, time.Time, error) {

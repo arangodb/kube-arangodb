@@ -114,6 +114,19 @@ func (e *encryptedRemoteCache) Put(ctx context.Context, key string, obj *Object)
 	return e.RemoteCache.Put(ctx, key, withObject(obj, object))
 }
 
+func (e *encryptedRemoteCache) Create(ctx context.Context, key string, obj *Object) (bool, error) {
+	if obj == nil {
+		return false, errors.Errorf("Object %s is not set", key)
+	}
+
+	object, err := e.encrypt(ctx, obj.Object.Object)
+	if err != nil {
+		return false, newEncryptionError(key, false, err)
+	}
+
+	return e.RemoteCache.Create(ctx, key, withObject(obj, object))
+}
+
 func (e *encryptedRemoteCache) Get(ctx context.Context, key string) (*Object, bool, error) {
 	obj, exists, err := e.RemoteCache.Get(ctx, key)
 	if err != nil || !exists || obj == nil {
