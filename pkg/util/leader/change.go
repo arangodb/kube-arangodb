@@ -20,6 +20,11 @@
 
 package leader
 
+import (
+	"context"
+	"time"
+)
+
 type changeType string
 
 const (
@@ -70,21 +75,41 @@ func (e *election) report(c change) {
 	}
 }
 
-// lead marks this instance as the leader
-func (e *election) lead() {
+// lead marks this instance as the leader, with the lock which was saved at the provided time
+func (e *election) lead(saved time.Time) {
 	previous := e.observed
 
+	parent := e.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+
 	e.leader = true
-	e.renewed = e.now()
+	e.renewed = saved
+
+	// The handlers are stopped once this instance is not the leader anymore, or the lock is not renewed in time. It is
+	// done by the timer, as the round of the election can wait for the store.
+	e.leading, e.release = context.WithCancel(parent)
+	e.deadline = time.AfterFunc(e.remaining(), e.release)
 
 	e.report(change{Type: changeAcquired, Leader: e.cfg.ID, Previous: previous})
 }
 
-// drop marks this instance as not the leader anymore. The leader is the ID of the instance which is the leader now, if
-// it is known.
+// drop marks this instance as not the leader anymore, and stops its handlers. The leader is the ID of the instance
+// which is the leader now, if it is known.
 func (e *election) drop(t changeType, reason, leader string) {
 	e.leader = false
 	e.observed = leader
+
+	if e.deadline != nil {
+		e.deadline.Stop()
+	}
+
+	if e.release != nil {
+		e.release()
+	}
+
+	e.stopping = e.stop()
 
 	e.report(change{Type: t, Leader: leader, Previous: e.cfg.ID, Reason: reason})
 }

@@ -51,5 +51,5 @@ func Test_Election_Collection(t *testing.T) {
 	runElectionFlow(t, func() Store {
 		// Each instance has its own cache, as each process has
 		return cache.NewRemoteCacheWithTTL[*metaCache.Object](collection, 0)
-	}, 3*time.Second, 2*time.Minute)
+	}, 3*time.Second, 300*time.Millisecond, 2*time.Minute)
 }

@@ -44,7 +44,7 @@ type flowInstance struct {
 	checked int
 
 	cancel context.CancelFunc
-	done   chan struct{}
+	done   <-chan struct{}
 }
 
 // reported returns all changes which were reported by the instance
@@ -97,6 +97,9 @@ type electionFlow struct {
 
 	ttl time.Duration
 
+	// timeout is the time in which the handlers need to return
+	timeout time.Duration
+
 	// wait is the time in which the lock of the leader which is gone is removed and acquired by another instance
 	wait time.Duration
 
@@ -104,21 +107,22 @@ type electionFlow struct {
 
 	lock sync.Mutex
 
-	// leaders are the instances which see themselves as the leader
-	leaders map[string]bool
+	// active are the instances with the handler which works
+	active map[string]bool
 
-	// violations are the cases where more than one instance was the leader
+	// violations are the cases where the handlers of more than one instance worked at the same time
 	violations []string
 }
 
-func newElectionFlow(t *testing.T, newStore func() Store, ttl, wait time.Duration) *electionFlow {
+func newElectionFlow(t *testing.T, newStore func() Store, ttl, timeout, wait time.Duration) *electionFlow {
 	f := &electionFlow{
 		t:        t,
 		newStore: newStore,
 		ttl:      ttl,
+		timeout:  timeout,
 		wait:     wait,
 		reader:   newStore(),
-		leaders:  map[string]bool{},
+		active:   map[string]bool{},
 	}
 
 	require.NoError(t, f.reader.Init(t.Context()))
@@ -134,15 +138,24 @@ func (f *electionFlow) start(id string) *flowInstance {
 func (f *electionFlow) startWith(id string, store Store) *flowInstance {
 	f.t.Helper()
 
-	cfg := Configuration{ID: id, Key: testKey, TTL: f.ttl}
+	cfg := Configuration{ID: id, Key: testKey, TTL: f.ttl, Timeout: f.timeout}
 	require.NoError(f.t, cfg.Validate())
 
 	i := &flowInstance{id: id}
 
 	e := newElection(store, cfg)
-	e.hook = func(c change) {
-		f.record(id, c)
 
+	// The handler works for the whole time in which the instance is the leader
+	require.NoError(f.t, e.Register("flow", testInterval, func(ctx context.Context) error {
+		f.enter(id)
+		defer f.leave(id)
+
+		<-ctx.Done()
+
+		return ctx.Err()
+	}))
+
+	e.hook = func(c change) {
 		i.lock.Lock()
 		defer i.lock.Unlock()
 
@@ -152,37 +165,63 @@ func (f *electionFlow) startWith(id string, store Store) *flowInstance {
 	ctx, cancel := context.WithCancel(f.t.Context())
 
 	i.cancel = cancel
-	i.done = make(chan struct{})
+	i.done = e.Done()
 
-	go func() {
-		defer close(i.done)
-
-		e.Run(ctx)
-	}()
+	e.Start(ctx)
 
 	f.t.Cleanup(i.stop)
 
 	return i
 }
 
-// record keeps the instances which see themselves as the leader
-func (f *electionFlow) record(id string, c change) {
+// enter is called by the handler of the instance which starts to work
+func (f *electionFlow) enter(id string) {
 	f.lock.Lock()
 	defer f.lock.Unlock()
 
-	switch c.Type {
-	case changeAcquired:
-		for other := range f.leaders {
-			f.violations = append(f.violations, fmt.Sprintf("%s is the leader while %s is the leader", id, other))
-		}
-
-		f.leaders[id] = true
-	case changeLost, changeDropped:
-		delete(f.leaders, id)
+	for other := range f.active {
+		f.violations = append(f.violations, fmt.Sprintf("the handler of %s works while the handler of %s works", id, other))
 	}
+
+	f.active[id] = true
 }
 
-// requireSingleLeader checks that there was never more than one leader
+// leave is called by the handler of the instance which returns
+func (f *electionFlow) leave(id string) {
+	f.lock.Lock()
+	defer f.lock.Unlock()
+
+	delete(f.active, id)
+}
+
+// working returns the instances with the handler which works
+func (f *electionFlow) working() []string {
+	f.lock.Lock()
+	defer f.lock.Unlock()
+
+	ids := make([]string, 0, len(f.active))
+
+	for id := range f.active {
+		ids = append(ids, id)
+	}
+
+	return ids
+}
+
+// requireWorking checks that only the handler of the provided instances works
+func (f *electionFlow) requireWorking(instances ...*flowInstance) {
+	f.t.Helper()
+
+	ids := make([]string, 0, len(instances))
+
+	for _, i := range instances {
+		ids = append(ids, i.id)
+	}
+
+	require.Equal(f.t, ids, f.working())
+}
+
+// requireSingleLeader checks that the handlers of more than one instance never worked at the same time
 func (f *electionFlow) requireSingleLeader() {
 	f.t.Helper()
 
@@ -270,7 +309,10 @@ func (f *electionFlow) requireElected(instances ...*flowInstance) (*flowInstance
 			}
 		}
 
-		return true
+		// The handler of the leader works
+		working := f.working()
+
+		return len(working) == 1 && working[0] == leader.id
 	}, f.wait, 20*time.Millisecond)
 
 	return leader, followers
@@ -303,8 +345,8 @@ func (f *electionFlow) requireTakeover(i *flowInstance, previous, leader *flowIn
 }
 
 // runElectionFlow runs the instances of the election as the processes which are started, restarted and stopped
-func runElectionFlow(t *testing.T, newStore func() Store, ttl, wait time.Duration) {
-	f := newElectionFlow(t, newStore, ttl, wait)
+func runElectionFlow(t *testing.T, newStore func() Store, ttl, timeout, wait time.Duration) {
+	f := newElectionFlow(t, newStore, ttl, timeout, wait)
 
 	// All instances are started at once, and only one of them is the leader
 	leader, followers := f.requireElected(f.start("a"), f.start("b"), f.start("c"))
@@ -320,11 +362,12 @@ func runElectionFlow(t *testing.T, newStore func() Store, ttl, wait time.Duratio
 
 	rev := f.requireLock(leader)
 
-	// The lock is renewed by the leader, so nothing changes for the time of a few TTLs
-	time.Sleep(2 * ttl)
+	// The lock is renewed by the leader, so nothing changes for more time than its TTL
+	time.Sleep(ttl + ttl/2)
 
 	f.requireNoChanges(leader, followers[0], followers[1])
 	require.NotEqual(t, rev, f.requireLock(leader))
+	f.requireWorking(leader)
 
 	// The instance which is not the leader is restarted, so it has the new ID. The leader is not changed.
 	restarted, follower := followers[0], followers[1]
@@ -343,11 +386,14 @@ func runElectionFlow(t *testing.T, newStore func() Store, ttl, wait time.Duratio
 
 	f.requireNoChanges(leader, follower)
 	f.requireLock(leader)
+	f.requireWorking(leader)
 
-	// The leader is stopped. Its lock is not removed, so it is kept until its TTL.
+	// The leader is stopped, so its handler returned. Its lock is not removed, so it is kept until its TTL.
 	previous := leader
 
 	previous.stop()
+
+	f.requireWorking()
 
 	require.Equal(t, []change{
 		{Type: changeDropped, Previous: previous.id, Reason: "the instance is stopped"},
@@ -376,15 +422,18 @@ func runElectionFlow(t *testing.T, newStore func() Store, ttl, wait time.Duratio
 	require.Equal(t, []change{{Type: changeChanged, Leader: leader.id}}, returned.reported())
 	returned.check()
 
-	time.Sleep(ttl)
+	time.Sleep(ttl / 2)
 
 	f.requireNoChanges(leader, followers[0], returned)
 	f.requireLock(leader)
+	f.requireWorking(leader)
 
 	// All instances are stopped, so there is no leader once the lock is removed
 	followers[0].stop()
 	returned.stop()
 	leader.stop()
+
+	f.requireWorking()
 
 	f.requireNoChanges(followers[0], returned)
 	require.Equal(t, []change{
@@ -410,7 +459,7 @@ func Test_Election_Flow(t *testing.T) {
 
 	runElectionFlow(t, func() Store {
 		return &cachedStore{testStore: store}
-	}, 2*time.Second, 15*time.Second)
+	}, 3*time.Second, 300*time.Millisecond, 20*time.Second)
 }
 
 // partitionStore is the store of the instance which can lose the connection to it
@@ -472,14 +521,17 @@ func (p *partitionStore) Get(ctx context.Context, key string) (*metaCache.Object
 func Test_Election_Flow_Partition(t *testing.T) {
 	t.Parallel()
 
-	const ttl = 2 * time.Second
+	const (
+		ttl     = 3 * time.Second
+		timeout = 300 * time.Millisecond
+	)
 
 	store := newTestStore(newRealClock())
 	store.keep = ttl
 
 	f := newElectionFlow(t, func() Store {
 		return &cachedStore{testStore: store}
-	}, ttl, 15*time.Second)
+	}, ttl, timeout, 20*time.Second)
 
 	partition := &partitionStore{Store: f.newStore()}
 
@@ -499,9 +551,21 @@ func Test_Election_Flow_Partition(t *testing.T) {
 	require.Equal(t, []change{{Type: changeChanged, Leader: "a"}}, b.reported())
 	b.check()
 
-	// The leader cannot reach the store. It is the leader until the TTL of the lock it saved, and the other instance is
-	// the leader once the lock is removed.
+	// The leader cannot reach the store. Its handler works until the timeout before the lock it saved expires, and the
+	// other instance is the leader once the lock is removed.
+	f.requireWorking(a)
+
 	partition.set(errors.Errorf("unavailable"))
+
+	unavailable := time.Now()
+
+	require.Eventually(t, func() bool {
+		return len(f.working()) == 0
+	}, f.wait, 5*time.Millisecond)
+
+	// The lock was renewed within the last interval of the election
+	require.Less(t, time.Since(unavailable), ttl-timeout+500*time.Millisecond)
+	require.GreaterOrEqual(t, time.Since(unavailable), ttl-timeout-ttl/3-500*time.Millisecond)
 
 	require.Eventually(t, func() bool {
 		return a.last() == changeDropped
@@ -531,10 +595,11 @@ func Test_Election_Flow_Partition(t *testing.T) {
 	require.Equal(t, []change{{Type: changeChanged, Leader: "b"}}, a.unchecked())
 	a.check()
 
-	time.Sleep(ttl)
+	time.Sleep(ttl / 2)
 
 	f.requireNoChanges(a, b)
 	f.requireLock(b)
+	f.requireWorking(b)
 
 	f.requireSingleLeader()
 }

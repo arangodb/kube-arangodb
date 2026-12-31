@@ -1,7 +1,7 @@
 # Change Log
 
 ## [master](https://github.com/arangodb/kube-arangodb/tree/master) (N/A)
-- (Feature) Add the leader election with the lock in the Meta Store, which logs the changes of the leader
+- (Feature) Add the leader election with the lock in the Meta Store, which logs the changes of the leader and calls the registered handlers while the instance is the leader
 - (Feature) Add the create option to the Set call of the Meta Store, which saves the object only if it does not exist yet
 - (Feature) Add the encryption at rest for the objects of the Meta Store, with tokens and AWS KMS keys (not configurable yet, disabled by default), and refuse objects of the type meta.EncryptedStoreObject in the Meta Store, which only the encryption creates
 - (Improvement) Share the list of the Kubernetes API types between the Helm clients and actions, and do not read the resources of the Helm releases during the reconciliation of the ArangoPlatformService and ArangoPlatformWorkflow, to reduce the number of requests to Kubernetes

@@ -32,6 +32,10 @@ const (
 
 	// MinTTL is the lowest TTL of the leader lock, as the lock is renewed and checked three times within the TTL
 	MinTTL = time.Second
+
+	// DefaultTimeout is the default time in which the handlers need to return once this instance is not the leader
+	// anymore
+	DefaultTimeout = 5 * time.Second
 )
 
 type Configuration struct {
@@ -43,6 +47,11 @@ type Configuration struct {
 
 	// TTL of the lock. The lock is renewed by the leader, and removed by the Meta Store once it is not renewed for this time
 	TTL time.Duration
+
+	// Timeout is the time in which the handlers need to return once this instance is not the leader anymore. The
+	// instance which cannot renew the lock is not the leader anymore this time before the lock expires. If it is not
+	// set, it is the DefaultTimeout, but not more than a third of the TTL.
+	Timeout time.Duration
 }
 
 func (c Configuration) Validate() error {
@@ -58,7 +67,24 @@ func (c Configuration) Validate() error {
 		return errors.Errorf("TTL of the leader election needs to be at least %s, got %s", MinTTL, c.TTL)
 	}
 
+	if c.Timeout < 0 {
+		return errors.Errorf("Timeout of the leader election cannot be negative, got %s", c.Timeout)
+	}
+
+	if c.Timeout > c.TTL/3 {
+		return errors.Errorf("Timeout of the leader election needs to be at most a third of the TTL (%s), got %s", c.TTL/3, c.Timeout)
+	}
+
 	return nil
+}
+
+// GetTimeout is the time in which the handlers need to return once this instance is not the leader anymore
+func (c Configuration) GetTimeout() time.Duration {
+	if c.Timeout > 0 {
+		return c.Timeout
+	}
+
+	return min(DefaultTimeout, c.TTL/3)
 }
 
 // Interval is the time between the attempts to acquire or to renew the lock

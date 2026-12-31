@@ -150,7 +150,7 @@ func (s *testStore) replaceLocked(id string) {
 	other := newElection(s, Configuration{ID: id, Key: testKey, TTL: testTTL})
 	other.now = s.clock.Now
 
-	s.save(other.object(nil))
+	s.save(other.object(s.clock.Now(), nil))
 }
 
 // remove removes the lock
@@ -326,12 +326,15 @@ func Test_Election_Configuration(t *testing.T) {
 
 	require.NoError(t, valid.Validate())
 	require.Equal(t, 10*time.Second, valid.Interval())
+	require.Equal(t, DefaultTimeout, valid.GetTimeout())
 
 	for name, mod := range map[string]func(c *Configuration){
-		"Missing ID":  func(c *Configuration) { c.ID = "" },
-		"Missing key": func(c *Configuration) { c.Key = "" },
-		"Missing TTL": func(c *Configuration) { c.TTL = 0 },
-		"Low TTL":     func(c *Configuration) { c.TTL = MinTTL - 1 },
+		"Missing ID":       func(c *Configuration) { c.ID = "" },
+		"Missing key":      func(c *Configuration) { c.Key = "" },
+		"Missing TTL":      func(c *Configuration) { c.TTL = 0 },
+		"Low TTL":          func(c *Configuration) { c.TTL = MinTTL - 1 },
+		"Negative timeout": func(c *Configuration) { c.Timeout = -1 },
+		"High timeout":     func(c *Configuration) { c.Timeout = c.TTL/3 + 1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := valid
@@ -348,6 +351,24 @@ func Test_Election_Configuration(t *testing.T) {
 	c := valid
 	c.TTL = MinTTL
 	require.NoError(t, c.Validate())
+
+	// The timeout is not more than a third of the TTL
+	require.Equal(t, MinTTL/3, c.GetTimeout())
+
+	c.TTL = 3 * DefaultTimeout
+	require.Equal(t, DefaultTimeout, c.GetTimeout())
+
+	c.TTL = 3*DefaultTimeout - 3
+	require.Equal(t, DefaultTimeout-1, c.GetTimeout())
+
+	c.TTL = DefaultTTL
+	c.Timeout = DefaultTTL / 3
+	require.NoError(t, c.Validate())
+	require.Equal(t, DefaultTTL/3, c.GetTimeout())
+
+	c.Timeout = time.Millisecond
+	require.NoError(t, c.Validate())
+	require.Equal(t, time.Millisecond, c.GetTimeout())
 }
 
 // Test_Election_Leader checks the instance which is alone: it acquires the lock, and renews it
@@ -454,12 +475,18 @@ func Test_Election_Candidates(t *testing.T) {
 	})
 
 	t.Run("The old leader is back", func(t *testing.T) {
+		// It did not renew its lock in time, so it is not the leader before it reads the lock
 		a.step(t.Context())
 
 		require.False(t, a.leader)
-		a.requireChanges(t, change{Type: changeLost, Leader: "b", Previous: "a", Reason: "the lock is acquired by another instance"})
+		a.requireChanges(t, change{Type: changeDropped, Previous: "a", Reason: "the lock is not renewed within its TTL"})
 
 		// It is a candidate now
+		a.step(t.Context())
+
+		require.False(t, a.leader)
+		a.requireChanges(t, change{Type: changeChanged, Leader: "b"})
+
 		a.step(t.Context())
 
 		require.False(t, a.leader)
@@ -487,9 +514,18 @@ func Test_Election_Expired(t *testing.T) {
 	b.step(t.Context())
 	require.False(t, b.leader)
 
-	// And its leader can renew it, if it is back before it is removed
+	// Its leader did not renew it in time, so it is not the leader anymore
+	a.step(t.Context())
+	require.False(t, a.leader)
+	a.requireChanges(t,
+		change{Type: changeAcquired, Leader: "a"},
+		change{Type: changeDropped, Previous: "a", Reason: "the lock is not renewed within its TTL"},
+	)
+
+	// And it is the leader again once it renews the lock, if it is back before the lock is removed
 	a.step(t.Context())
 	require.True(t, a.leader)
+	a.requireChanges(t, change{Type: changeAcquired, Leader: "a"})
 	require.Equal(t, clock.Now().Add(testTTL), requireLock(t, store, "a").TTL.Time)
 
 	clock.Add(testTTL + time.Minute)
@@ -580,7 +616,7 @@ func Test_Election_Lost(t *testing.T) {
 		value, err := anypb.New(wrapperspb.String("invalid"))
 		require.NoError(t, err)
 
-		obj := a.object(nil)
+		obj := a.object(store.clock.Now(), nil)
 		obj.Object.Object = value
 
 		require.NoError(t, store.Put(t.Context(), testKey, obj))
@@ -645,8 +681,10 @@ func Test_Election_Unavailable(t *testing.T) {
 		require.Equal(t, clock.Now().Add(testTTL), requireLock(t, store, "a").TTL.Time)
 	})
 
-	t.Run("The leader is dropped after the TTL of its lock", func(t *testing.T) {
+	t.Run("The leader is dropped the timeout before the TTL of its lock", func(t *testing.T) {
 		store.setError(errors.Errorf("unavailable"))
+
+		require.Equal(t, DefaultTimeout, a.cfg.GetTimeout())
 
 		for elapsed := a.cfg.Interval(); elapsed < testTTL; elapsed += a.cfg.Interval() {
 			clock.Add(a.cfg.Interval())
@@ -655,15 +693,28 @@ func Test_Election_Unavailable(t *testing.T) {
 			require.True(t, a.leader)
 		}
 
-		clock.Add(a.cfg.Interval())
+		// The lock was renewed two intervals ago
+		clock.Add(a.cfg.Interval() - DefaultTimeout - 1)
+
+		a.step(t.Context())
+		require.True(t, a.leader)
+
+		clock.Add(1)
 
 		a.step(t.Context())
 		require.False(t, a.leader)
 		a.requireChanges(t, change{Type: changeDropped, Previous: "a", Reason: "the lock is not renewed within its TTL"})
 
-		// The lock is gone meanwhile, so any of the instances acquires it
+		// The lock is kept for the timeout, in which the handlers of the instance return
 		store.setError(nil)
 
+		b.step(t.Context())
+		require.False(t, b.leader)
+		b.requireChanges(t)
+
+		clock.Add(DefaultTimeout)
+
+		// The lock is gone then, so any of the instances acquires it
 		b.step(t.Context())
 		require.True(t, b.leader)
 		b.requireChanges(t, change{Type: changeAcquired, Leader: "b", Previous: "a"})
@@ -682,18 +733,23 @@ func Test_Election_Created(t *testing.T) {
 	a := newTestInstance(t, store, "a")
 
 	// Saved, but the instance does not know about it
-	_, err := store.Create(t.Context(), testKey, a.object(nil))
+	_, err := store.Create(t.Context(), testKey, a.object(clock.Now(), nil))
 	require.NoError(t, err)
 
+	clock.Add(a.cfg.Interval())
+
+	// The instance is the leader once it saves the lock again, so it knows when the lock expires
 	a.step(t.Context())
 	require.True(t, a.leader)
 	a.requireChanges(t, change{Type: changeAcquired, Leader: "a"})
+	require.Equal(t, 1, store.puts)
+	require.Equal(t, clock.Now().Add(testTTL), requireLock(t, store, "a").TTL.Time)
 
 	clock.Add(a.cfg.Interval())
 
 	a.step(t.Context())
 	require.True(t, a.leader)
-	require.Equal(t, 1, store.puts)
+	require.Equal(t, 2, store.puts)
 }
 
 // Test_Election_Gone checks the candidate which sees that the lock is gone
@@ -747,13 +803,9 @@ func Test_Election_New(t *testing.T) {
 	e, err := New(store, Configuration{ID: "a", Key: testKey, TTL: MinTTL})
 	require.NoError(t, err)
 
-	done := make(chan struct{})
+	e.Start(ctx)
 
-	go func() {
-		defer close(done)
-
-		e.Run(ctx)
-	}()
+	done := e.Done()
 
 	puts := func() int {
 		store.lock.Lock()
@@ -815,13 +867,9 @@ func Test_Election_Background(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	done := make(chan struct{})
+	e.Start(ctx)
 
-	go func() {
-		defer close(done)
-
-		e.Run(ctx)
-	}()
+	done := e.Done()
 
 	reported := func() []change {
 		lock.Lock()
