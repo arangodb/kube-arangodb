@@ -48,8 +48,21 @@ func Test_Election_Collection(t *testing.T) {
 		WithTTLIndex("system_meta_store_object_ttl", 0, "ttl").
 		Get()
 
-	runElectionFlow(t, func() Store {
+	newStore := func() Store {
 		// Each instance has its own cache, as each process has
 		return cache.NewRemoteCacheWithTTL[*metaCache.Object](collection, 0)
-	}, 3*time.Second, 300*time.Millisecond, 2*time.Minute)
+	}
+
+	t.Run("Flow", func(t *testing.T) {
+		runElectionFlow(t, newStore, 3*time.Second, 300*time.Millisecond, 2*time.Minute)
+	})
+
+	// The expiration is saved in seconds, so the TTL is longer to have the time in which the lock is still saved
+	t.Run("Restart of the only instance", func(t *testing.T) {
+		runElectionFlowRestart(t, newStore, 6*time.Second, 300*time.Millisecond, 2*time.Minute, "a")
+	})
+
+	t.Run("Restart with other instances", func(t *testing.T) {
+		runElectionFlowRestart(t, newStore, 6*time.Second, 300*time.Millisecond, 2*time.Minute, "a", "b", "c")
+	})
 }

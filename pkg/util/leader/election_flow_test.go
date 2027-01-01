@@ -250,6 +250,20 @@ func (f *electionFlow) read() (*pbLeader.Lock, string, bool) {
 	return &lock, obj.GetRev(), true
 }
 
+// expires returns the time at which the saved lock expires
+func (f *electionFlow) expires() time.Time {
+	f.t.Helper()
+
+	f.reader.Invalidate(f.t.Context(), testKey)
+
+	obj, exists, err := f.reader.Get(f.t.Context(), testKey)
+	require.NoError(f.t, err)
+	require.True(f.t, exists)
+	require.NotNil(f.t, obj.TTL)
+
+	return obj.TTL.Time
+}
+
 // requireLock checks that the lock of the instance is saved, and returns the revision of its object
 func (f *electionFlow) requireLock(i *flowInstance) string {
 	f.t.Helper()
@@ -460,6 +474,102 @@ func Test_Election_Flow(t *testing.T) {
 	runElectionFlow(t, func() Store {
 		return &cachedStore{testStore: store}
 	}, 3*time.Second, 300*time.Millisecond, 20*time.Second)
+}
+
+// runElectionFlowRestart runs the leader which is restarted at once, while its lock is still saved. It is the new
+// instance, as the ID is the one of the run, so it does not get the lock of its previous run: the lock is not changed
+// until it expires, and only then one of the instances is elected.
+func runElectionFlowRestart(t *testing.T, newStore func() Store, ttl, timeout, wait time.Duration, ids ...string) {
+	f := newElectionFlow(t, newStore, ttl, timeout, wait)
+
+	instances := make([]*flowInstance, 0, len(ids))
+
+	for _, id := range ids {
+		instances = append(instances, f.start(id))
+	}
+
+	previous, others := f.requireElected(instances...)
+
+	for _, i := range instances {
+		i.check()
+	}
+
+	previous.stop()
+
+	restarted := f.start(previous.id + "-restarted")
+
+	require.Equal(t, []change{
+		{Type: changeDropped, Previous: previous.id, Reason: "the instance is stopped"},
+	}, previous.unchecked())
+	previous.check()
+
+	rev := f.requireLock(previous)
+	expires := f.expires()
+
+	// The restarted instance sees its previous run as any other leader
+	require.Eventually(t, func() bool {
+		return len(restarted.reported()) > 0
+	}, wait, 20*time.Millisecond)
+
+	require.Equal(t, []change{{Type: changeChanged, Leader: previous.id}}, restarted.reported())
+	restarted.check()
+
+	// It had the time to get the lock
+	require.Greater(t, time.Until(expires), ttl/3)
+
+	for time.Until(expires) > 200*time.Millisecond {
+		require.Equal(t, rev, f.requireLock(previous), "The lock of the previous run is changed")
+		f.requireWorking()
+		f.requireNoChanges(restarted)
+		f.requireNoChanges(others...)
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	running := append([]*flowInstance{restarted}, others...)
+
+	leader, followers := f.requireElected(running...)
+	require.Len(t, followers, len(others))
+
+	for _, i := range running {
+		f.requireTakeover(i, previous, leader)
+	}
+
+	f.requireLock(leader)
+	f.requireNoChanges(previous)
+
+	for _, i := range running {
+		i.stop()
+	}
+
+	require.Eventually(t, func() bool {
+		_, _, exists := f.read()
+
+		return !exists
+	}, wait, 50*time.Millisecond)
+
+	f.requireSingleLeader()
+}
+
+// Test_Election_Flow_Restart checks the leader which is restarted before its lock expires
+func Test_Election_Flow_Restart(t *testing.T) {
+	t.Parallel()
+
+	for name, ids := range map[string][]string{
+		"The only instance":    {"a"},
+		"With other instances": {"a", "b", "c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newTestStore(newRealClock())
+			store.keep = time.Second
+
+			runElectionFlowRestart(t, func() Store {
+				return &cachedStore{testStore: store}
+			}, 3*time.Second, 300*time.Millisecond, 20*time.Second, ids...)
+		})
+	}
 }
 
 // partitionStore is the store of the instance which can lose the connection to it
