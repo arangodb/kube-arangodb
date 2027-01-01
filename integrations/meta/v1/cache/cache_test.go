@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2026 ArangoDB GmbH, Cologne, Germany
+// Copyright 2026-2027 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -22,6 +22,7 @@ package cache
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -528,6 +529,69 @@ func Test_EncryptedRemoteCache_Retired(t *testing.T) {
 	c.SetEncryption(encryption.NewSet(b))
 	requireValue(t, c, "key", "value")
 	requireValue(t, c, "new", "value")
+}
+
+// Test_EncryptedRemoteCache_Create checks that the object which is created only if it does not exist is encrypted as the
+// saved one
+func Test_EncryptedRemoteCache_Create(t *testing.T) {
+	a := newTestToken(t, "a")
+
+	store := tcache.NewRemoteCache[*Object]()
+
+	c := NewEncryptedRemoteCache(store, encryption.NewSet(a))
+
+	created, err := c.Create(t.Context(), "key", newTestObject(t, "key", "very-secret-value"))
+	require.NoError(t, err)
+	require.True(t, created)
+
+	requireValue(t, c, "key", "very-secret-value")
+	requireSets(t, store, "key", a)
+
+	stored, exists, err := store.Get(t.Context(), "key")
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	data, err := json.Marshal(stored)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "very-secret-value")
+
+	t.Run("The existing object is not changed", func(t *testing.T) {
+		created, err := c.Create(t.Context(), "key", newTestObject(t, "key", "other"))
+		require.NoError(t, err)
+		require.False(t, created)
+
+		requireValue(t, c, "key", "very-secret-value")
+
+		current, _, err := store.Get(t.Context(), "key")
+		require.NoError(t, err)
+		require.Equal(t, stored.Object.Object.GetValue(), current.Object.Object.GetValue())
+	})
+
+	t.Run("The object is not created if it can not be encrypted", func(t *testing.T) {
+		broken := NewEncryptedRemoteCache(store, encryption.NewSet())
+
+		created, err := broken.Create(t.Context(), "broken", newTestObject(t, "broken", "value"))
+		require.True(t, IsEncryptionError(err))
+		require.False(t, created)
+
+		created, err = c.Create(t.Context(), "nil", nil)
+		require.Error(t, err)
+		require.False(t, created)
+
+		for _, key := range []string{"broken", "nil"} {
+			_, exists, err := store.Get(t.Context(), key)
+			require.NoError(t, err)
+			require.False(t, exists)
+		}
+	})
+
+	t.Run("The object is created as it is with the disabled encryption", func(t *testing.T) {
+		created, err := NewEncryptedRemoteCache(store, encryption.NewUnencrypted()).Create(t.Context(), "plain", newTestObject(t, "plain", "value"))
+		require.NoError(t, err)
+		require.True(t, created)
+
+		requireValue(t, store, "plain", "value")
+	})
 }
 
 // Test_EncryptedRemoteCache_Move checks that an object is moved only if it can be read

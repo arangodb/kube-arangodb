@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2026 ArangoDB GmbH, Cologne, Germany
+// Copyright 2026-2027 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -112,6 +112,19 @@ func (e *encryptedRemoteCache) Put(ctx context.Context, key string, obj *Object)
 	}
 
 	return e.RemoteCache.Put(ctx, key, withObject(obj, object))
+}
+
+func (e *encryptedRemoteCache) Create(ctx context.Context, key string, obj *Object) (bool, error) {
+	if obj == nil {
+		return false, errors.Errorf("Object %s is not set", key)
+	}
+
+	object, err := e.encrypt(ctx, obj.Object.Object)
+	if err != nil {
+		return false, newEncryptionError(key, false, err)
+	}
+
+	return e.RemoteCache.Create(ctx, key, withObject(obj, object))
 }
 
 func (e *encryptedRemoteCache) Get(ctx context.Context, key string) (*Object, bool, error) {

@@ -1,7 +1,7 @@
 //
 // DISCLAIMER
 //
-// Copyright 2025-2026 ArangoDB GmbH, Cologne, Germany
+// Copyright 2025-2027 ArangoDB GmbH, Cologne, Germany
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -57,6 +57,23 @@ func (l *localRemoteCache[T]) Put(ctx context.Context, key string, obj T) error 
 
 	l.objects[key] = data
 	return nil
+}
+
+func (l *localRemoteCache[T]) Create(ctx context.Context, key string, obj T) (bool, error) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	if _, ok := l.objects[key]; ok {
+		return false, nil
+	}
+
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return false, err
+	}
+
+	l.objects[key] = data
+	return true, nil
 }
 
 func (l *localRemoteCache[T]) Get(ctx context.Context, key string) (T, bool, error) {
